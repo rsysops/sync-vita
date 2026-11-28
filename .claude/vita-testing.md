@@ -8,11 +8,11 @@ Project facts for the `vita-testing` skill.
 MOUNT=/media/ryan/352C-A00F        # ux0: over VitaShell's USB mode (lsusb 054c:05d3)
 VITA_IP=192.168.1.241              # VitaShell's FTP server
 FTP_PORT=1337
-VITACTL=/home/ryan/Documents/Loisirs/Jeux/PSVita/Dev/sync-vita/linux/vitactl.py
+VITACTL=/home/ryan/Documents/Loisirs/Jeux/PSVita/Dev/sync-vita/src/linux/vitactl.py
 ```
 
 From plugin build 119 the plugin itself is the first link: `$VITACTL ls ux0:`
-(the udev rule in `linux/70-vitasync.rules` is installed, with its line for
+(the udev rule in `src/linux/70-vitasync.rules` is installed, with its line for
 `/dev/bus/usb`). Measured: push 10.5 MB/s, pull 15 MB/s.
 
 ## Folder on ux0:
@@ -28,8 +28,8 @@ Default: **release**.
 
 | flavour | build command | build output |
 |---|---|---|
-| release | `./build-vita.sh` | `VitaSync/VitaSync.skprx` |
-| debug | `./build-vita.sh DEBUG=1` | `VitaSync/VitaSync.skprx` |
+| release | `./build-vita.sh` | `src/VitaSync/VitaSync.skprx` |
+| debug | `./build-vita.sh DEBUG=1` | `src/VitaSync/VitaSync.skprx` |
 
 Both flavours write the same file, so the last build wins. There's no `.vpk`,
 `.self`, title ID or app: VitaSync is a kernel plugin.
@@ -48,7 +48,7 @@ if the plugin imports the user-mode `SceLibKernel`.
 1. `$VITACTL pull ur0:tai/VitaSync.skprx "$DEST/VitaSync-previous.skprx"`:
    the rollback copy stays on the PC (never on the Vita);
 2. ask the user, then
-   `$VITACTL push --yes VitaSync/VitaSync.skprx ur0:tai/VitaSync.skprx`
+   `$VITACTL push --yes src/VitaSync/VitaSync.skprx ur0:tai/VitaSync.skprx`
    (it replaces the file the running plugin was loaded from: fine, the
    plugin runs from memory);
 3. the user powers the Vita off, powers it on, and runs henlo with "Mount

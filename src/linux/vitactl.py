@@ -121,7 +121,7 @@ RING_SEGMENTS = 20        # watch keeps this many 1 s pieces of full-rate video
 RING_FILES = RING_SEGMENTS + 2   # never list the piece being written
 RECORD_BEFORE_MAX_S = 15
 INPUT_COMMANDS = ("press", "hold", "stick", "touch", "touch2", "swipe", "pinch", "kill")
-UDEV_HINT = ("install the udev rule: sudo cp linux/70-vitasync.rules /etc/udev/rules.d/ "
+UDEV_HINT = ("install the udev rule: sudo cp src/linux/70-vitasync.rules /etc/udev/rules.d/ "
              "&& sudo udevadm control --reload && sudo udevadm trigger")
 
 
@@ -1093,7 +1093,7 @@ def cmd_status():
 #
 # The plugin's vendor interface 5 (one bulk IN, one bulk OUT endpoint; the
 # Vita numbers them itself, so they're read from sysfs), claimed through
-# usbdevfs. Protocol: VitaSync/include/files.h (keep both in step).
+# usbdevfs. Protocol: src/VitaSync/include/files.h (keep both in step).
 # Deleting or overwriting anything asks first; without a terminal it needs
 # --yes. Nothing recursive deletes or overwrites.
 

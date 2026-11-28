@@ -1,15 +1,15 @@
 # Vita plugin build artifacts (VitaSync)
-VitaSync/**/*.o
-VitaSync/**/*.d
-VitaSync/**/*.elf
-VitaSync/**/*.velf
-VitaSync/**/*.self
-VitaSync/**/*.suprx
-VitaSync/**/*.skprx
-VitaSync/**/*.bin
-VitaSync/**/*.map
-VitaSync/build/
-VitaSync/taiHEN/
+src/VitaSync/**/*.o
+src/VitaSync/**/*.d
+src/VitaSync/**/*.elf
+src/VitaSync/**/*.velf
+src/VitaSync/**/*.self
+src/VitaSync/**/*.suprx
+src/VitaSync/**/*.skprx
+src/VitaSync/**/*.bin
+src/VitaSync/**/*.map
+src/VitaSync/build/
+src/VitaSync/taiHEN/
 
 # OS clutter
 .DS_Store

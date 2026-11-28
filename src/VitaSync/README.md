@@ -2,7 +2,7 @@
 
 The PS Vita side of VitaSync: a taiHEN kernel plugin (`VitaSync.skprx`) that
 turns the Vita's USB port into one USB device, `054c:1337`, named "PSVita".
-How to install and use it: [the main README](../README.md).
+How to install and use it: [the main README](../../README.md).
 
 It grew from **xerpi**'s [vita-udcd-uvc](https://github.com/xerpi/vita-udcd-uvc),
 through **jeff**'s [VitaSync](https://github.com/jeff20001-new/VitaSync).
@@ -17,7 +17,7 @@ through **jeff**'s [VitaSync](https://github.com/jeff20001-new/VitaSync).
 | 5 | Vendor | file transfer (protocol in `include/files.h`) |
 
 Linux binds its own drivers to the camera, the sound card and the HID
-interface; `linux/vitactl.py` talks to the file interface directly.
+interface; `src/linux/vitactl.py` talks to the file interface directly.
 
 ## How the video works
 
@@ -37,7 +37,7 @@ almost nothing.
 - `include/usb_descriptors.h`: every USB descriptor, including the HID
   report.
 
-Build from the repository's root with `../build-vita.sh` (Docker,
+Build with `./build-vita.sh` from the repository's root (Docker,
 vitasdk).
 
 If the Vita misbehaves with the plugin, hold **L** while plugins load (at

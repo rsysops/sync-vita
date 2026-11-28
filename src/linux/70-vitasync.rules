@@ -1,5 +1,5 @@
 # VitaSync (PS Vita with the VitaSync plugin, USB 054c:1337).
-# Install: sudo cp linux/70-vitasync.rules /etc/udev/rules.d/
+# Install: sudo cp src/linux/70-vitasync.rules /etc/udev/rules.d/
 #          sudo udevadm control --reload && sudo udevadm trigger
 
 # Let the logged-in user send input through the HID interface.

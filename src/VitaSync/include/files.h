@@ -7,7 +7,7 @@
  * File transfer over USB (build 119): the PC lists, reads and writes files
  * on the Vita through the plugin's vendor interface (bulk EP5 IN, EP6 OUT).
  * The Vita's own filesystem driver does all the IO, in one kernel thread.
- * linux/vitactl.py speaks the same protocol (keep both in step).
+ * src/linux/vitactl.py speaks the same protocol (keep both in step).
  *
  * One command at a time, PC-driven, little-endian:
  *

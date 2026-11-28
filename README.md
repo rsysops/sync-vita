@@ -45,7 +45,7 @@ VitaSync stands on the work of:
 1. **Build the plugin** (Docker image `vitasdk/vitasdk:2026.08`):
 
    ```bash
-   ./build-vita.sh          # writes VitaSync/VitaSync.skprx
+   ./build-vita.sh          # writes src/VitaSync/VitaSync.skprx
    ```
 
 2. **Copy it to the Vita.** With VitaShell (USB transfer or FTP), put
@@ -64,27 +64,27 @@ VitaSync stands on the work of:
    and keep its USB awake:
 
    ```bash
-   sudo cp linux/70-vitasync.rules /etc/udev/rules.d/
+   sudo cp src/linux/70-vitasync.rules /etc/udev/rules.d/
    sudo udevadm control --reload && sudo udevadm trigger
    ```
 
 To update the plugin later, no VitaShell needed: copy the new build over the
-old one with `./linux/vitactl.py push --yes VitaSync/VitaSync.skprx
+old one with `./src/linux/vitactl.py push --yes src/VitaSync/VitaSync.skprx
 ur0:tai/VitaSync.skprx`, then restart the Vita.
 
 ## Use
 
-All commands are `./linux/vitactl.py <command>`; `--help` lists them all.
+All commands are `./src/linux/vitactl.py <command>`; `--help` lists them all.
 
 ### Video
 
 ```bash
-./linux/vitactl.py watch start                  # keep the screen in $XDG_RUNTIME_DIR/vitactl/latest.png
-./linux/vitactl.py watch start --size 864x488   # smaller, 60 frames/s
-./linux/vitactl.py shot menu.png                # the next frame
-./linux/vitactl.py record 10 clip.mkv --before 5   # the next 10 s and the 5 s before
-./linux/vitactl.py analyze clip.mkv             # frame rate, freezes, sudden changes, input delays
-./linux/vitactl.py watch stop
+./src/linux/vitactl.py watch start                  # keep the screen in $XDG_RUNTIME_DIR/vitactl/latest.png
+./src/linux/vitactl.py watch start --size 864x488   # smaller, 60 frames/s
+./src/linux/vitactl.py shot menu.png                # the next frame
+./src/linux/vitactl.py record 10 clip.mkv --before 5   # the next 10 s and the 5 s before
+./src/linux/vitactl.py analyze clip.mkv             # frame rate, freezes, sudden changes, input delays
+./src/linux/vitactl.py watch stop
 ```
 
 | `--size` | frames/s |
@@ -102,7 +102,7 @@ camera at a time, so stop `watch` first. `status` gives the device
 (`video: /dev/videoN`):
 
 ```bash
-./linux/vitactl.py watch stop
+./src/linux/vitactl.py watch stop
 ffplay -f v4l2 -input_format nv12 -video_size 960x544 \
        -fflags nobuffer -flags low_delay -framedrop /dev/video2
 ffplay -nodisp -f alsa -fflags nobuffer hw:CARD=PSVita,DEV=0   # the sound, in another terminal
@@ -130,14 +130,14 @@ others it stays silent until the PC stops listening, and `status` says so).
 ### Input
 
 ```bash
-./linux/vitactl.py press CROSS             # also START SELECT UP DOWN LEFT RIGHT L R
+./src/linux/vitactl.py press CROSS             # also START SELECT UP DOWN LEFT RIGHT L R
                                            # TRIANGLE CIRCLE SQUARE PS VOLUP VOLDOWN
-./linux/vitactl.py hold L R 2000           # milliseconds
-./linux/vitactl.py stick L 128 0 1000      # 0-255, 128 = centre
-./linux/vitactl.py touch 480 272           # screen pixels (960x544)
-./linux/vitactl.py swipe 480 450 480 100   # one finger moving
-./linux/vitactl.py pinch 480 272 100 400   # two fingers spreading: zoom in
-./linux/vitactl.py touch --rear 480 272    # the rear touchpad, behind that pixel
+./src/linux/vitactl.py hold L R 2000           # milliseconds
+./src/linux/vitactl.py stick L 128 0 1000      # 0-255, 128 = centre
+./src/linux/vitactl.py touch 480 272           # screen pixels (960x544)
+./src/linux/vitactl.py swipe 480 450 480 100   # one finger moving
+./src/linux/vitactl.py pinch 480 272 100 400   # two fingers spreading: zoom in
+./src/linux/vitactl.py touch --rear 480 272    # the rear touchpad, behind that pixel
 ```
 
 Input works with or without the video. `kill` quits the running game (games
@@ -146,11 +146,11 @@ that read the touch screen).
 ### Files
 
 ```bash
-./linux/vitactl.py ls ux0:data
-./linux/vitactl.py push myfile.txt ux0:data/         # into a folder
-./linux/vitactl.py pull ur0:data/somefile.log .
-./linux/vitactl.py push -r myfolder ux0:data/        # a whole folder
-./linux/vitactl.py mkdir | rm | rmdir | mv | stat ...
+./src/linux/vitactl.py ls ux0:data
+./src/linux/vitactl.py push myfile.txt ux0:data/         # into a folder
+./src/linux/vitactl.py pull ur0:data/somefile.log .
+./src/linux/vitactl.py push -r myfolder ux0:data/        # a whole folder
+./src/linux/vitactl.py mkdir | rm | rmdir | mv | stat ...
 ```
 
 - The Vita reads and writes every file itself: the memory card is never
@@ -166,8 +166,8 @@ that read the touch screen).
 
 ### Scripts and status
 
-`./linux/vitactl.py run steps.txt` runs one command per line, plus `wait ms`.
-`./linux/vitactl.py status` shows the devices, the video, and what the plugin
+`./src/linux/vitactl.py run steps.txt` runs one command per line, plus `wait ms`.
+`./src/linux/vitactl.py status` shows the devices, the video, and what the plugin
 reports (its build number, input, sound).
 
 ## Troubleshooting
@@ -192,10 +192,10 @@ Open problems are listed in [TODO.md](TODO.md).
 - `./build-vita.sh DEBUG=1` adds a log in `ur0:data/VitaSync_log.txt`;
   `./build-vita.sh PROBE=1` logs every USB call to
   `ur0:data/VitaSync_probe.txt`. All flavours write the same
-  `VitaSync/VitaSync.skprx`.
-- [VitaSync/README.md](VitaSync/README.md): what the plugin exposes over USB.
-  The file transfer protocol is in `VitaSync/include/files.h`, the input
-  report in `VitaSync/include/usb_descriptors.h`.
+  `src/VitaSync/VitaSync.skprx`.
+- [src/VitaSync/README.md](src/VitaSync/README.md): what the plugin exposes over USB.
+  The file transfer protocol is in `src/VitaSync/include/files.h`, the input
+  report in `src/VitaSync/include/usb_descriptors.h`.
 - [TESTING.md](TESTING.md): an end-to-end test of video, sound, input, the
   file transfer over USB and VitaShell's FTP.
 - `.claude/skills/vita-testing/`: a Claude Code skill that tests homebrew

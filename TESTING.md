@@ -1,6 +1,6 @@
 # End-to-end test scenario
 
-A scenario for Claude (or anyone) to run with `linux/vitactl.py`, to check that
+A scenario for Claude (or anyone) to run with `src/linux/vitactl.py`, to check that
 everything works together: video, sound (plugin build 101+), input, the
 plugin's own file transfer over USB (build 121+), and VitaShell's FTP server
 running alongside them. Each step has **do** (the commands), **pass** (what must be

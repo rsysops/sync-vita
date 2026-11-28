@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 IMAGE="vitasdk/vitasdk:2026.08"
 
 docker run --rm \
-    -v "$PWD/VitaSync:/src" \
+    -v "$PWD/src/VitaSync:/src" \
     -w /src \
     --user "$(id -u):0" \
     "$IMAGE" \
@@ -25,4 +25,4 @@ docker run --rm \
         fi
     ' make "$@"
 
-echo "Build complete: VitaSync/VitaSync.skprx"
+echo "Build complete: src/VitaSync/VitaSync.skprx"

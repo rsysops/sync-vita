@@ -85,5 +85,5 @@ probe flavour writes its lines directly instead.
 
 * The USB product ID `0x1337` comes from vita-udcd-uvc (`UVC_USB_PID`); it
   could become VitaSync's own (any value Sony doesn't use, e.g. `0x5653`).
-  Needs `vitactl.py` (`find_hidraw`), `linux/70-vitasync.rules` (reinstall)
+  Needs `vitactl.py` (`find_hidraw`), `src/linux/70-vitasync.rules` (reinstall)
   and the docs.

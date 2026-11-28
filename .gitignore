@@ -14,3 +14,6 @@ src/VitaSync/taiHEN/
 # OS clutter
 .DS_Store
 Thumbs.db
+
+# Local settings of the vita-testing skill (IP, paths)
+.claude/vita-testing.md

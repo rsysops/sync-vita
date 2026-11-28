@@ -67,7 +67,7 @@ with sync-vita, then **6** connected again? and **7** bring the results back.
   command, not the next. With the plugin link, `--yes` is added only then.
 - **USB transfer freeze:** with plugin build 110 or older (`$VITACTL status`
   shows the build), opening USB transfer after the video or input was used in
-  that boot freezes the Vita until it's forced off (sync-vita's `TODO.md`).
+  that boot freezes the Vita until it's forced off (fixed in build 111).
   In such a boot, use **FTP only**, unless the Vita has been rebooted since.
   From build 111 USB transfer works then; rarely, VitaShell hangs ~30 s (PS
   frees it), and after a hang while closing, the Vita hasn't re-read `ux0:`:

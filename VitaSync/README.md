@@ -1,55 +1,44 @@
-# PSVita UDCD USB Video Class plugin
+# VitaSync plugin
 
-## What's this?
+The PS Vita side of VitaSync: a taiHEN kernel plugin (`VitaSync.skprx`) that
+turns the Vita's USB port into one USB device, `054c:1337`, named "PSVita".
+How to install and use it: [the main README](../README.md).
 
-This is a kernel plugin that lets you stream your PSVita screen to your computer via USB.
+It grew from **xerpi**'s [vita-udcd-uvc](https://github.com/xerpi/vita-udcd-uvc),
+through **jeff**'s [VitaSync](https://github.com/jeff20001-new/VitaSync).
 
-## How does it work?
+## What the PC sees
 
-The plugin uses the [SceUdcd](https://wiki.henkaku.xyz/vita/SceUdcd) module of the PSVita OS to setup
-the necessary USB descriptors to simulate and behave as an [USB Video Class](https://en.wikipedia.org/wiki/USB_video_device_class) device (like a webcam or an USB video capture card).
+| Interface | Class | What it carries |
+|---|---|---|
+| 0, 1 | Video (UVC) | the Vita's screen, NV12, 960x544 to 480x272, up to 60 frames/s |
+| 2 | HID | input from the PC (buttons, sticks, touch, PS, volume) and a status report from the Vita every ~0.5 s |
+| 3, 4 | Audio (UAC 1.0) | the Vita's sound, 48 kHz stereo 16-bit |
+| 5 | Vendor | file transfer (protocol in `include/files.h`) |
 
-The [hardware color space converter](https://wiki.henkaku.xyz/vita/IFTU_Registers) of the PSVita's SoC is used to perform the conversion to the destination pixel format; then the USB
-controller directly performs a DMA transfer from the physical address of the resulting converted framebuffer, and therefore, saving CPU usage and power consumption.
+Linux binds its own drivers to the camera, the sound card and the HID
+interface; `linux/vitactl.py` talks to the file interface directly.
 
-## Supported formats and resolutions
+## How the video works
 
-* 960x544 @ 30 FPS and (less than) 60 FPS
-* 896x504 @ 30 FPS and (almost) 60 FPS
-* 864x488 @ 30 FPS and 60 FPS
-* 480x272 @ 30 FPS and 60 FPS
-* 1280x720 @ 30 FPS
+As in xerpi's original: the plugin uses the system's USB device driver
+(`SceUdcd`) to present the USB Video Class descriptors, converts the current
+frame with the Vita's hardware colour converter (IFTU), and the USB
+controller sends the result straight from memory by DMA, so the CPU does
+almost nothing.
 
-## Download and installation
+## Source
 
-**Download**:
+- `src/main.c`: USB device, video, input, stepping aside for VitaShell's USB
+  transfer and taking USB back afterwards.
+- `src/audio.c`, `src/speaker.c`: sound capture, and playing it on the Vita's
+  own speaker meanwhile.
+- `src/files.c`: file transfer.
+- `include/usb_descriptors.h`: every USB descriptor, including the HID
+  report.
 
-* Build it from the repository's root: `./build-vita.sh` (Docker, vitasdk image).
+Build from the repository's root with `../build-vita.sh` (Docker,
+vitasdk).
 
-**Compilation**
-
-* [vitasdk](https://vitasdk.org/) is needed (`build-vita.sh` uses its Docker image).
-
-**Installation**:
-
-1. Copy `VitaSync.skprx` to your PSVita
-2. Add `VitaSync.skprx` to taiHEN's config (`ur0:/tai/config.txt` or `ux0:/tai/config.txt`):
-```
-*KERNEL
-ur0:tai/VitaSync.skprx
-```
-3. Reboot your PSVita.
-
-## Troubleshooting
-
-If the video looks glitched, try to change the video player configuration to use the *NV12* format or switch to another player (like PotPlayer or OBS). If the colors look wrong, set color range to full and color space to BT.601 (Rec. 601).
-
-On Linux I recommend using *mplayer* (`mplayer tv:// -tv driver=v4l2:device=/dev/videoX:width=960:height=544`).
-
-**Audio noise fix:**
-
-* Disable USB power supply (Settings > System)
-
-Note: Remember that if anything goes wrong (like PSVita not booting) you can always press L at boot to skip plugin loading.
-
-Note 2: No, it *doesn't* stream audio. For that use a 3.5mm jack to jack adapter (a ferrite bead might help reduce the electromagnetic noise).
+If the Vita misbehaves with the plugin, hold **L** while plugins load (at
+boot, or when leaving henlo's menu) to skip them.

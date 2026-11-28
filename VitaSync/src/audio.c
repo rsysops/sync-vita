@@ -306,8 +306,8 @@ static int usb_thread(SceSize args, void *argp)
 
 		/* Keep the Vita awake while the PC captures its sound: cancel
 		 * the power-save timers every 10 s. Done here and not in
-		 * uvc_thread, which can stall after the video stops (TODO.md);
-		 * uvc_thread does the same while the video streams. */
+		 * uvc_thread, which stalled after a video stop before build
+		 * 115; uvc_thread does the same while the video streams. */
 		{
 			SceUInt64 now = ksceKernelGetSystemTimeWide();
 

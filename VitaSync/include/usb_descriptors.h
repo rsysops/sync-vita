@@ -192,7 +192,7 @@ static struct __attribute__((packed)) {
 		},
 		/* 1280x720 was removed in build 106: upscaled, 30 frames/s at
 		 * most, and the size being started when an experimental build
-		 * hung the plugin (TODO.md). */
+		 * hung the plugin (build 106's commit). */
 	},
 	.format_uncompressed_nv12_color_matching = {
 		.bLength			= sizeof(video_streaming_descriptors.format_uncompressed_nv12_color_matching),

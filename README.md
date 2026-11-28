@@ -1,92 +1,91 @@
-# VitaSync — PS Vita streaming & control over USB
+# VitaSync
 
-See and hear the PS Vita on a Linux PC **and** control the console (buttons,
-sticks, front and rear touch, PS and volume) over USB, from the command line.
+See and hear your PS Vita on a Linux PC, control it, and copy files to and
+from it, all over its USB cable and from the command line. VitaSync is a
+kernel plugin for the Vita plus a small Linux tool, `vitactl.py`.
 
-Prototype based on a modified fork of **`vita-udcd-uvc` 1.7** (`xerpi/vita-udcd-uvc`, MIT license).
-Keeping the Vita's speaker on during sound capture uses the technique and
-hardware values found by **vitastream** (`devnoname120/vitastream`, GPL-3.0).
+## Thanks
 
-## What's in it
+VitaSync stands on the work of:
 
-- `VitaSync/` — Vita kernel plugin (`VitaSync.skprx`): UVC video, USB audio
-  (the Vita's sound), vendor HID (input) and file transfer. Device name
-  `PSVita`, USB ID `054c:1337`.
-- `linux/` — `vitactl.py`, the command-line tool (screen, recordings, input,
-  files), and the udev rule it needs.
-- `TESTING.md` — an end-to-end test scenario; `TODO.md` — known problems and
-  next steps.
-- `.claude/skills/vita-testing/` — a Claude Code skill to test homebrew on the
-  Vita with all this.
+- **xerpi**, [vita-udcd-uvc](https://github.com/xerpi/vita-udcd-uvc): the USB
+  video plugin VitaSync grew from. It makes the Vita a USB camera through the
+  system's USB device driver and converts the screen with the Vita's own
+  hardware.
+- **jeff**, [VitaSync](https://github.com/jeff20001-new/VitaSync): started
+  VitaSync from that plugin, added control of the Vita over USB, and wrote a
+  Windows app, which lives in his repository.
+- **devnoname120**, [vitastream](https://github.com/devnoname120/vitastream):
+  the technique and hardware values that keep the Vita's speaker playing while
+  its sound goes to the PC.
 
-## Installing the plugin on the Vita
+## What it does
 
-1. Build it: `./build-vita.sh` (see below).
-2. Copy `VitaSync/VitaSync.skprx` into `ur0:tai/` (VitaShell).
-3. Add to `ur0:tai/config.txt`:
+- **Video:** the Vita shows up as an ordinary USB camera called "PSVita",
+  53 to 60 frames per second depending on the size.
+- **Sound:** the Vita is also a USB sound card carrying everything it plays.
+  The person holding the Vita still hears it.
+- **Input:** buttons, both sticks, front and rear touch (one or two fingers),
+  PS and volume, sent from the PC.
+- **Files:** list, copy, rename and delete files on the Vita over the same
+  cable, without VitaShell, even while a game runs.
+- **VitaShell still works:** opening its USB transfer takes USB away from the
+  plugin, and the plugin takes it back by itself a few seconds after you close
+  it.
+
+## Requirements
+
+- A PS Vita that loads taiHEN plugins (HENkaku, henlo and the like).
+- A Linux PC with Python 3 and `ffmpeg`.
+- Docker, to build the plugin.
+- The Vita's USB cable.
+
+## Install
+
+1. **Build the plugin** (Docker image `vitasdk/vitasdk:2026.08`):
+
+   ```bash
+   ./build-vita.sh          # writes VitaSync/VitaSync.skprx
+   ```
+
+2. **Copy it to the Vita.** With VitaShell (USB transfer or FTP), put
+   `VitaSync.skprx` in `ur0:tai/`, and add it to `ur0:tai/config.txt`:
 
    ```
    *KERNEL
    ur0:tai/VitaSync.skprx
    ```
 
-4. Reboot the Vita completely (and run henlo, if that's how plugins load).
+3. **Restart the Vita** completely (and run henlo, if that's how your plugins
+   load). The plugin takes over USB about 40 s later: `lsusb` shows
+   `054c:1337`.
 
-The plugin takes USB over about 40 s after boot.
-
-## Video troubleshooting
-
-If `vitactl.py watch start` fails, follow the advice it prints and try once
-more; don't retry in a loop (repeated quick attempts once crashed the Vita).
-Unplugging and replugging the cable often helps; otherwise power the Vita off
-and on.
-
-## Linux
-
-On Linux, build the plugin with `./build-vita.sh` (Docker, `vitasdk/vitasdk:2026.08`;
-`./build-vita.sh DEBUG=1` adds a log in `ur0:data/VitaSync_log.txt`).
-
-`linux/vitactl.py` (Python 3, standard library and `ffmpeg`) saves the Vita's
-screen, records it, and sends input.
-
-1. Once, let your user send input and copy files, and keep the Vita's USB
-   awake (reinstall it if you installed it before build 119):
+4. **Once, on the PC**, let your user reach the Vita over USB (input, files)
+   and keep its USB awake:
 
    ```bash
    sudo cp linux/70-vitasync.rules /etc/udev/rules.d/
    sudo udevadm control --reload && sudo udevadm trigger
    ```
 
-2. Start the video, then send input. Input also works without the video, but
-   `shot` and the heartbeat in `status` need it, and the plugin releases all
-   input when the stream stops.
+To update the plugin later, no VitaShell needed: copy the new build over the
+old one with `./linux/vitactl.py push --yes VitaSync/VitaSync.skprx
+ur0:tai/VitaSync.skprx`, then restart the Vita.
 
-   ```bash
-   ./linux/vitactl.py watch start     # screen kept in $XDG_RUNTIME_DIR/vitactl/latest.png
-   ./linux/vitactl.py watch start --size 864x488   # smaller video, more frames/s (below)
-   ./linux/vitactl.py watch start --audio          # also the Vita's sound, kept for `record`
-   ./linux/vitactl.py press CROSS     # SELECT START UP RIGHT DOWN LEFT L R TRIANGLE CIRCLE CROSS SQUARE
-                                      # PS VOLUP VOLDOWN, L3 R3 (PS TV and controllers only)
-   ./linux/vitactl.py hold L R 2000
-   ./linux/vitactl.py stick L 128 0 1000
-   ./linux/vitactl.py touch 480 272   # screenshot pixels (960x544)
-   ./linux/vitactl.py touch2 300 272 660 272         # two fingers
-   ./linux/vitactl.py swipe 480 450 480 100          # one finger moving (300 ms)
-   ./linux/vitactl.py pinch 480 272 100 400          # two fingers spreading: zoom in
-   ./linux/vitactl.py touch --rear --force 64 480 272   # rear touchpad, behind that pixel
-   ./linux/vitactl.py shot menu.png   # the next frame, taken after the last input
-   ./linux/vitactl.py record 3 clip.mkv --before 2   # every frame (~47/s) of the next 3 s
-                                      # and the 2 s before; inputs noted in clip.mkv.json
-   ./linux/vitactl.py analyze clip.mkv   # frame rate, freezes, sudden changes, input delays,
-                                         # with pictures of each in clip-analysis/; with
-                                         # sound: loudness, silences, sudden sounds, waveform
-   ./linux/vitactl.py run steps.txt   # one command per line, plus "wait ms"
-   ./linux/vitactl.py status          # devices, video, and what the plugin reports
-   ./linux/vitactl.py watch stop
-   ```
+## Use
 
-Video sizes and the frames per second measured over USB 2 (plugin build 117,
-2026-11-26). Shots are always 960x544 (scaled up); recordings keep the real size.
+All commands are `./linux/vitactl.py <command>`; `--help` lists them all.
+
+### Video
+
+```bash
+./linux/vitactl.py watch start                  # keep the screen in $XDG_RUNTIME_DIR/vitactl/latest.png
+./linux/vitactl.py watch start --size 864x488   # smaller, 60 frames/s
+./linux/vitactl.py shot menu.png                # the next frame
+./linux/vitactl.py record 10 clip.mkv --before 5   # the next 10 s and the 5 s before
+./linux/vitactl.py analyze clip.mkv             # frame rate, freezes, sudden changes, input delays
+./linux/vitactl.py watch stop
+```
 
 | `--size` | frames/s |
 |---|---|
@@ -95,67 +94,116 @@ Video sizes and the frames per second measured over USB 2 (plugin build 117,
 | 864x488 | 60 |
 | 480x272 | 60 |
 
-Plugin builds 116 and older were slower: 47, 54, 57 and 60.
+Shots are always 960x544; recordings keep the real size.
 
-Plugin builds before 106 also offered 1280x720 (upscaled, 30 frames/s at most);
-it was removed (see TODO.md).
+**Watching live.** Any program that reads a USB camera can show the Vita's
+screen in real time (ffplay, VLC, OBS...). Only one program can read the
+camera at a time, so stop `watch` first. `status` gives the device
+(`video: /dev/videoN`):
 
-**Sound** (plugin build 101+). The Vita is also a USB sound card: Linux lists it
-as `card PSVita` (48 kHz, stereo, 16-bit), carrying the Vita's final mix (games,
-system sounds, music). While the PC has it open, the plugin also plays that
-mix on the Vita's own speaker or headphones (build 107+, firmwares 3.60–3.74),
-so the person holding it still hears everything, and the volume buttons still
-work. On a firmware it doesn't recognise, and in builds 101–106, the Vita is
-silent until the PC closes it; `vitactl.py status` says which. `watch start --audio`
-keeps it open for the ring buffer, so `record` saves sound with the video. For a
-plain WAV:
+```bash
+./linux/vitactl.py watch stop
+ffplay -f v4l2 -input_format nv12 -video_size 960x544 \
+       -fflags nobuffer -flags low_delay -framedrop /dev/video2
+ffplay -nodisp -f alsa -fflags nobuffer hw:CARD=PSVita,DEV=0   # the sound, in another terminal
+```
+
+Any size from the table works (`864x488` for a full 60 frames/s). The Vita
+keeps playing its own sound too. In VLC: Media > Open Capture Device, video
+`/dev/videoN`, audio `hw:CARD=PSVita,DEV=0`, size 960x544, format NV12. If
+the colours look wrong in a program, set full range and BT.601. Input
+commands work meanwhile; `shot` and `record` need `watch`.
+
+### Sound
+
+`watch start --audio` keeps the sound with the video, so `record` saves both.
+On its own, the Vita is the sound card `PSVita` (48 kHz, stereo, 16-bit):
 
 ```bash
 arecord -D hw:CARD=PSVita,DEV=0 -f S16_LE -r 48000 -c 2 -d 10 sound.wav
 ```
 
-**Files** (plugin build 119+). Files go to and from the Vita over the same
-cable, without VitaShell, even while a game runs:
+While the PC listens, the Vita keeps playing its sound on its speaker or
+headphones, and its volume buttons still work (firmwares 3.60 to 3.74; on
+others it stays silent until the PC stops listening, and `status` says so).
+
+### Input
+
+```bash
+./linux/vitactl.py press CROSS             # also START SELECT UP DOWN LEFT RIGHT L R
+                                           # TRIANGLE CIRCLE SQUARE PS VOLUP VOLDOWN
+./linux/vitactl.py hold L R 2000           # milliseconds
+./linux/vitactl.py stick L 128 0 1000      # 0-255, 128 = centre
+./linux/vitactl.py touch 480 272           # screen pixels (960x544)
+./linux/vitactl.py swipe 480 450 480 100   # one finger moving
+./linux/vitactl.py pinch 480 272 100 400   # two fingers spreading: zoom in
+./linux/vitactl.py touch --rear 480 272    # the rear touchpad, behind that pixel
+```
+
+Input works with or without the video. `kill` quits the running game (games
+that read the touch screen).
+
+### Files
 
 ```bash
 ./linux/vitactl.py ls ux0:data
-./linux/vitactl.py push myfile.txt ux0:data/          # into a folder
-./linux/vitactl.py pull ur0:data/VitaSync_log.txt .
-./linux/vitactl.py push -r myfolder ux0:data/         # a whole folder
-./linux/vitactl.py mkdir|rm|rmdir|mv|stat ...
+./linux/vitactl.py push myfile.txt ux0:data/         # into a folder
+./linux/vitactl.py pull ur0:data/somefile.log .
+./linux/vitactl.py push -r myfolder ux0:data/        # a whole folder
+./linux/vitactl.py mkdir | rm | rmdir | mv | stat ...
 ```
 
-The Vita's own filesystem does every read and write (the card is never
-shared with the PC as a disk). Only `ux0:`, `ur0:`, `uma0:`, `imc0:`, `xmc0:`
-and `grw0:` are served; the plugin refuses the system partitions. Deleting or
-replacing a file asks first (`[y/N]`; in scripts, `--yes`), `rmdir` only
-deletes empty folders, and `-r` never replaces anything. A pushed file is
-written under a temporary name and renamed at the end, so an interrupted push
-never leaves a half file in its place. Measured on 2026-11-26: push 10.5 MB/s,
-pull 15 MB/s, and the video keeps running (about 47 frames/s at 960x544 during a
-push). Dates are shown as the Vita reports them, in UTC.
+- The Vita reads and writes every file itself: the memory card is never
+  shared with the PC as a disk.
+- Only `ux0:`, `ur0:`, `uma0:`, `imc0:`, `xmc0:` and `grw0:` are reachable;
+  the system partitions are refused.
+- Deleting or replacing a file asks first (`[y/N]`; in scripts, `--yes`).
+  `rmdir` only deletes empty folders, and `-r` never replaces anything.
+- An interrupted copy never leaves half a file in place of the old one.
+- Speed: about 10 MB/s to the Vita and 15 MB/s from it. The video keeps
+  running meanwhile.
+- Dates are shown as the Vita reports them, in UTC.
 
-Opening VitaShell's USB transfer takes USB away from the plugin; it takes USB
-back by itself about 5 s after the transfer is closed.
+### Scripts and status
 
-[TESTING.md](TESTING.md) is a test scenario that checks video, sound, input and
-VitaShell's FTP together.
+`./linux/vitactl.py run steps.txt` runs one command per line, plus `wait ms`.
+`./linux/vitactl.py status` shows the devices, the video, and what the plugin
+reports (its build number, input, sound).
 
-`.claude/skills/vita-testing/` is a Claude Code skill that tests a homebrew build on the
-Vita, with or without `vitactl.py`. Install it by copying the folder to
-`~/.claude/skills/`; each project describes itself in `.claude/vita-testing.md`.
+## Troubleshooting
 
-> **Known issue:** up to build 110, opening VitaShell's USB transfer after a
-> video capture froze the Vita until it was forced off. Since build 111 the
-> plugin steps aside cleanly before VitaShell takes USB, and the card mounts in
-> about 1 s again (it took 11 s with the plugin before). Twice, on 2026-11-25,
-> VitaShell still hung for about 30 s after input had been sent into it during a
-> capture; PS gets you out. If that happens while closing USB transfer, the
-> Vita doesn't re-read the card: reboot before changing anything on `ux0:`.
-> Details in [TODO.md](TODO.md).
+- **`watch start` fails:** follow its advice and try once more, but don't
+  retry in a loop. Unplugging and replugging the cable often helps; otherwise
+  restart the Vita.
+- **The Vita doesn't boot properly, or a plugin misbehaves:** restart it and
+  hold **L** while plugins load (at boot, or when leaving henlo's menu) to
+  skip them.
+- **VitaShell's USB transfer** works normally. Rarely, VitaShell hangs for
+  about 30 s when you open or close it; PS gets you out. If it happened while
+  closing, restart the Vita before changing anything on `ux0:`.
+- **Bluetooth headset:** don't capture the sound while one is connected; it
+  can leave the Vita's sound distorted until a restart.
+- **The Vita won't go to sleep** while the video runs: `watch stop` first.
+
+Open problems are listed in [TODO.md](TODO.md).
+
+## For developers
+
+- `./build-vita.sh DEBUG=1` adds a log in `ur0:data/VitaSync_log.txt`;
+  `./build-vita.sh PROBE=1` logs every USB call to
+  `ur0:data/VitaSync_probe.txt`. All flavours write the same
+  `VitaSync/VitaSync.skprx`.
+- [VitaSync/README.md](VitaSync/README.md): what the plugin exposes over USB.
+  The file transfer protocol is in `VitaSync/include/files.h`, the input
+  report in `VitaSync/include/usb_descriptors.h`.
+- [TESTING.md](TESTING.md): an end-to-end test of video, sound, input, the
+  file transfer over USB and VitaShell's FTP.
+- `.claude/skills/vita-testing/`: a Claude Code skill that tests homebrew
+  builds on the Vita with all this. Copy the folder to `~/.claude/skills/`;
+  each project describes itself in `.claude/vita-testing.md`.
 
 ## ⚠️ Warning
 
-Prototype not tested as an official release. Test it on a real Vita before use.
-The plugin loads in kernel — risk of hang (fallback: reboot the Vita while
-holding **L** to skip plugins).
+VitaSync is a prototype, not an official release. The plugin runs in the
+Vita's kernel, so a bug can hang the console: restart it and hold **L**
+while plugins load to skip them.

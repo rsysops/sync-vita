@@ -36,7 +36,7 @@
 
 /* Heartbeat (report ID 1 to the PC every ~500 ms), read by vitactl.py
  * status. Build 93 turned it off to test whether it caused the USB transfer
- * freeze (see TODO.md): it froze anyway, so it is on again. */
+ * freeze (fixed in build 111): it froze anyway, so it is on again. */
 #ifndef ENABLE_HEARTBEAT
 #define ENABLE_HEARTBEAT 1
 #endif
@@ -806,7 +806,7 @@ static int ep2_try_send(const unsigned char *pkt)
  * Sleep, power off and reboot: no video frame may be pending when the
  * system takes USB down. Before build 110, a reboot with the cable in hung
  * for ~20 s and then powered the Vita off whenever the video had been used
- * in that boot (TODO.md): either frames were still being sent, or, after a
+ * in that boot: either frames were still being sent, or, after a
  * video stop, uvc_thread was stuck waiting on a frame that never went out.
  * A reboot that never used the video, or with the cable pulled, was fine.
  *
@@ -824,8 +824,8 @@ int ksceKernelUnregisterSysEventHandler(SceUID uid);	/* in the stub, not the hea
 
 static SceUID sysevent_uid = -1;
 static volatile int going_down;	/* between a "going down" event and a resume */
-/* Set while uvc_thread waits for a frame transfer to complete (TODO.md:
- * after a video stop it can wait there forever). */
+/* Set while uvc_thread waits for a frame transfer to complete (before
+ * build 115, after a video stop it could wait there forever). */
 static volatile int uvc_frame_waiting;
 /* Set from just before a frame request is queued until it completes. */
 static volatile int uvc_frame_pending;
@@ -2079,7 +2079,7 @@ static int udcd_stop_current_hook(int bus)
  * passes to uvc_udcd_process_request: uvc_handle_video_abort doesn't run,
  * stream stays 1, and the last frame stays queued with uvc_thread waiting
  * on it. Input (pc_control_apply) and the heartbeat run in uvc_thread, so
- * they stopped too until the next start (TODO.md).
+ * they stopped too until the next start.
  *
  * While the PC streams, uvcvideo keeps reads queued and a frame goes out in
  * ~25 ms. A frame left unread for UVC_STOP_TIMEOUT_MS means the PC stopped

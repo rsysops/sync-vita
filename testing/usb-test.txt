@@ -1,0 +1,7 @@
+sync-vita USB test file
+Marker: VITACTL-USB-4C9E
+Sent over USB by the plugin,
+read on screen by vitactl.py.
+Line 5: 0123456789
+Line 6: ABCDEFGHIJKLMNOPQRSTUVWXYZ
+End of file.

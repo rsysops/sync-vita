@@ -1,8 +1,9 @@
 # End-to-end test scenario
 
 A scenario for Claude (or anyone) to run with `linux/vitactl.py`, to check that
-everything works together: video, sound (plugin build 101+), input, and
-VitaShell's FTP server running alongside them. Each step has **do** (the commands), **pass** (what must be
+everything works together: video, sound (plugin build 101+), input, the
+plugin's own file transfer over USB (build 121+), and VitaShell's FTP server
+running alongside them. Each step has **do** (the commands), **pass** (what must be
 seen) and **record** (what goes in the report). If a step fails, stop there and
 report.
 
@@ -22,7 +23,8 @@ report.
   Look at each one before the next input.
 - **This scenario sends input.** With plugin build 110 or older, files then go
   over FTP only for the rest of the boot: opening USB transfer could freeze the
-  Vita. From build 111, USB transfer works after it (see [TODO.md](TODO.md)).
+  Vita. From build 111, USB transfer works after it (a rare hang is left:
+  [TODO.md](TODO.md)).
 - VitaShell is opened through the **VitaDeploy** app: VitaDeploy > File
   Manager. While its FTP server runs in the background, PS is locked until
   it's closed: SELECT brings the dialog back, and ○ Cancel disconnects.
@@ -86,7 +88,51 @@ report.
 - **Pass:** a shot shows VitaShell's file list (title "VitaShell" top left).
 - **Record:** how VitaDeploy's menu was navigated.
 
-## 5. Set SELECT to FTP
+## 5. Files over USB
+
+The plugin's own file transfer, over the cable: no VitaShell dialog, no
+Wi-Fi.
+
+- **Do:**
+  1. Send the test file and check it on the Vita:
+
+     ```bash
+     $VITACTL push testing/usb-test.txt ux0:downloads/
+     $VITACTL stat ux0:downloads/usb-test.txt
+     ```
+
+  2. Read it on screen: in the File Manager, go to `ux0:downloads/`. The
+     list doesn't refresh by itself after a change from the PC: if you're
+     already there, `press CROSS` on `..` and `press CROSS` on `downloads/`
+     to come back in. Highlight `usb-test.txt`, `$VITACTL press CROSS` to
+     open it, a shot, then `$VITACTL press CIRCLE` to go back.
+  3. Bring it back and compare:
+
+     ```bash
+     $VITACTL pull ux0:downloads/usb-test.txt "$DEST/usb-test.txt"
+     cmp testing/usb-test.txt "$DEST/usb-test.txt" && echo "identical"
+     ```
+
+  4. Clean up: deleting on the Vita asks first. **Claude asks the user**
+     before running it (one OK for this one command), then:
+
+     ```bash
+     $VITACTL rm --yes ux0:downloads/usb-test.txt
+     $VITACTL ls ux0:downloads
+     ```
+
+- **Pass:**
+  - `push` and `stat` report 175 bytes;
+  - the shot shows every line of [testing/usb-test.txt](testing/usb-test.txt),
+    in particular `Marker: VITACTL-USB-4C9E`;
+  - `cmp` says identical;
+  - after `rm`, the listing no longer shows `usb-test.txt`.
+- **Record:** the sizes and speed `push` printed, the text read from the shot,
+  and that it was deleted. If `vitactl.py` says the plugin has no file
+  transfer (older than build 121) or there's no permission (the udev rule),
+  mark the step skipped and say why.
+
+## 6. Set SELECT to FTP
 
 - **Do:** `$VITACTL press START` (VitaShell's settings), then a shot. Move the
   highlight to **SELECT button** (`press DOWN`/`UP`, a shot after each). If it
@@ -96,7 +142,7 @@ report.
   file list again.
 - **Record:** what it was set to before. It stays on FTP; say so in the report.
 
-## 6. FTP in the background
+## 7. FTP in the background
 
 - **Do:** `$VITACTL press SELECT`, then a shot. `$VITACTL press CROSS` (OK,
   keep it in the background), then a shot.
@@ -113,7 +159,7 @@ report.
   - the last frame is still under 1 s old.
 - **Record:** the address shown, the listing's first lines.
 
-## 7. Send the test file
+## 8. Send the test file over FTP
 
 - **Do:**
 
@@ -126,7 +172,7 @@ report.
 - **Pass:** both sizes match (161 bytes).
 - **Record:** the sizes.
 
-## 8. Read it with vitactl
+## 9. Read it on screen
 
 - **Do:**
   1. In the File Manager, go to `ux0:downloads/`. The list doesn't refresh by
@@ -139,7 +185,7 @@ report.
   `Marker: VITACTL-FTP-7F3A`.
 - **Record:** the text as read from the shot, and any line that differs.
 
-## 9. Clean up
+## 10. Clean up the FTP test file
 
 - **Do:**
 
@@ -151,9 +197,9 @@ report.
 - **Pass:** the listing no longer shows `ftp-test.txt`.
 - **Record:** that it was deleted.
 
-## 10. Close FTP
+## 11. Close FTP
 
-- **Do:** `$VITACTL press SELECT` (step 5 set it to FTP): the FTP dialog
+- **Do:** `$VITACTL press SELECT` (step 6 set it to FTP): the FTP dialog
   comes back (shot). `$VITACTL press CIRCLE` (Cancel, disconnect), then a shot.
 
   ```bash
@@ -167,7 +213,7 @@ report.
   - PS reaches LiveArea, which shows PS is unlocked.
 - **Record:** each check.
 
-## 11. Report
+## 12. Report
 
 A short message to the user:
 

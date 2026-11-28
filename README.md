@@ -4,6 +4,17 @@ See and hear your PS Vita on a Linux PC, control it, and copy files to and
 from it, all over its USB cable and from the command line. VitaSync is a
 kernel plugin for the Vita plus a small Linux tool, `vitactl.py`.
 
+<p align="center">
+  <img src="docs/demo.webp" width="960" alt="The Vita's screen on a Linux PC, driven with vitactl.py: LiveArea, then a file sent over VitaShell's FTP">
+</p>
+
+<p align="center"><em>
+  Fully automated: Claude (Anthropic's AI, in Claude Code) drove the Vita with
+  <code>vitactl.py</code>, from the LiveArea tour to the file sent over
+  VitaShell's FTP, and recorded it with <code>vitactl.py record</code>. No
+  hands on the Vita.
+</em></p>
+
 ## Thanks
 
 VitaSync stands on the work of:

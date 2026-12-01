@@ -2,7 +2,7 @@
 
 Only open items. What was fixed (video stop, frame rate, USB transfer freeze
 and slow mount, file transfer, reboot after video) is described in the
-commit messages of plugin builds 110 to 121.
+commit messages of plugin builds 110 to 123.
 
 ## Sound
 

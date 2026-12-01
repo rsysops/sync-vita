@@ -1036,7 +1036,8 @@ def cmd_status():
         note = "" if watch_pid() else " (it may only arrive while video streams: watch start)"
         print(f"heartbeat: none within 1.5 s{note}")
         return
-    # Byte 29: bit 0 front finger, 1 PS, 2 VOL+, 3 VOL-, 4 rear finger.
+    # Byte 29: bit 0 front finger, 1 PS, 2 VOL+, 3 VOL-, 4 rear finger,
+    # 5 stick emulation on (build 123+).
     held = hb[7] | (hb[8] << 8)
     for bit, name in ((0x02, "PS"), (0x04, "VOLUP"), (0x08, "VOLDOWN")):
         if hb[29] & bit:
@@ -1061,8 +1062,9 @@ def cmd_status():
     if build >= 96:
         console |= hb[9]
     note = "" if build >= 96 else " (SELECT, START and D-pad not reported)"
+    emulation = f" (stick emulation {'on' if hb[29] & 0x20 else 'off'})" if build >= 123 else ""
     print(f"console sees: {button_names(console & 0xFFFF)}{note}; "
-          f"sticks L {hb[13]},{hb[14]} R {hb[15]},{hb[16]}")
+          f"sticks L {hb[13]},{hb[14]} R {hb[15]},{hb[16]}{emulation}")
     if build >= 97:
         st = hb[19]
         words = [w for bit, w in ((0x01, "PC listening"), (0x02, "streaming"),

@@ -508,36 +508,41 @@ static void touch_hooks_remove(void)
 	touch_hooks_installed = 0;
 }
 
-/* Real hardware rest position of both sticks, measured at attach time.
- * Forcing an absolute "center = 128" creates a small permanent offset
- * against the console's own calibrated neutral point, which shows up as
- * a constant drift inside games. */
-static unsigned char pc_neutral_lx = 128, pc_neutral_ly = 128;
-static unsigned char pc_neutral_rx = 128, pc_neutral_ry = 128;
+/* Stick emulation replaces both sticks at once, so it is only set while
+ * the PC moves a stick (anything but 128,128): button-only input leaves the
+ * console's own sticks alone. During a stick injection, the stick asked for
+ * gets exactly the PC's values and the other one keeps the console's own,
+ * last read by uvc_thread while no stick emulation ran (pc_real_sticks_update).
+ * Until build 121, every report set both sticks and the release forced
+ * 128,128 (user) and 0,0 (kernel) for 4 samples: games saw a nudge. */
+static volatile int pc_analog_on;
+static volatile unsigned char pc_real_lx = 128, pc_real_ly = 128;
+static volatile unsigned char pc_real_rx = 128, pc_real_ry = 128;
 
-#define PC_CLAMP8(v) ((v) < 0 ? 0 : ((v) > 255 ? 255 : (v)))
+/* uiMake 0: the slot stops at once (nothing is forced afterwards). If the
+ * firmware ignored it, the slot would still expire after the 2 samples
+ * pc_control_apply gives it. */
+static void pc_analog_off(void)
+{
+	if (!pc_analog_on)
+		return;
+	pc_analog_on = 0;
+	ksceCtrlSetAnalogEmulation(0, 0, 128, 128, 128, 128,
+	                           128, 128, 128, 128, 0);
+}
 
-static void pc_ctrl_capture_neutral(void)
+/* uvc_thread only (thread context): the console's own sticks. */
+static void pc_real_sticks_update(void)
 {
 	SceCtrlData pad;
-	int sum_lx = 0, sum_ly = 0, sum_rx = 0, sum_ry = 0;
-	int i, n = 0;
 
-	for (i = 0; i < 8; i++) {
-		memset(&pad, 0, sizeof(pad));
-		if (ksceCtrlPeekBufferPositive(0, &pad, 1) < 0)
-			break;
-		sum_lx += pad.lx; sum_ly += pad.ly;
-		sum_rx += pad.rx; sum_ry += pad.ry;
-		n++;
-	}
-
-	if (n > 0) {
-		pc_neutral_lx = (unsigned char)(sum_lx / n);
-		pc_neutral_ly = (unsigned char)(sum_ly / n);
-		pc_neutral_rx = (unsigned char)(sum_rx / n);
-		pc_neutral_ry = (unsigned char)(sum_ry / n);
-	}
+	if (pc_analog_on)
+		return;
+	memset(&pad, 0, sizeof(pad));
+	if (ksceCtrlPeekBufferPositive(0, &pad, 1) < 0 || pc_analog_on)
+		return;
+	pc_real_lx = pad.lx; pc_real_ly = pad.ly;
+	pc_real_rx = pad.rx; pc_real_ry = pad.ry;
 }
 
 static void pc_control_apply(void)
@@ -549,18 +554,25 @@ static void pc_control_apply(void)
         return;
 
     /* Separate slots: writing the analog emulation into the same slot as
-     * the buttons appears to wipe the button part of the slot. Values are
-     * expressed relative to the console's own stick rest position. */
-    ret_a = ksceCtrlSetAnalogEmulation(0, 0,
-                                       (unsigned char)PC_CLAMP8((int)pc_neutral_lx + (int)pc_lx - 128),
-                                       (unsigned char)PC_CLAMP8((int)pc_neutral_ly + (int)pc_ly - 128),
-                                       (unsigned char)PC_CLAMP8((int)pc_neutral_rx + (int)pc_rx - 128),
-                                       (unsigned char)PC_CLAMP8((int)pc_neutral_ry + (int)pc_ry - 128),
-                                       (unsigned char)PC_CLAMP8((int)pc_neutral_lx + (int)pc_lx - 128),
-                                       (unsigned char)PC_CLAMP8((int)pc_neutral_ly + (int)pc_ly - 128),
-                                       (unsigned char)PC_CLAMP8((int)pc_neutral_rx + (int)pc_rx - 128),
-                                       (unsigned char)PC_CLAMP8((int)pc_neutral_ry + (int)pc_ry - 128),
-                                       2);
+     * the buttons appears to wipe the button part of the slot. */
+    {
+        int left = pc_lx != 128 || pc_ly != 128;
+        int right = pc_rx != 128 || pc_ry != 128;
+
+        if (left || right) {
+            unsigned char lx = left ? pc_lx : pc_real_lx;
+            unsigned char ly = left ? pc_ly : pc_real_ly;
+            unsigned char rx = right ? pc_rx : pc_real_rx;
+            unsigned char ry = right ? pc_ry : pc_real_ry;
+
+            pc_analog_on = 1;
+            ret_a = ksceCtrlSetAnalogEmulation(0, 0, lx, ly, rx, ry,
+                                               lx, ly, rx, ry, 2);
+        } else {
+            pc_analog_off();
+            ret_a = 0;
+        }
+    }
 
     /* Try everything at once: every available slot (they combine), both
      * the user-space and kernel-space masks, and a long uiMake. The
@@ -604,8 +616,7 @@ static void pc_control_release(void)
 	for (slot = 1; slot <= 3; slot++) {
 		ksceCtrlSetButtonEmulation(0, (unsigned char)slot, 0, 0, 60);
 	}
-	ksceCtrlSetAnalogEmulation(0, 0, 128, 128, 128, 128,
-	                           0, 0, 0, 0, 4);
+	pc_analog_off();
 }
 
 /* One finger from the report: 3 bytes, 12-bit X then 12-bit Y (byte 0 =
@@ -925,12 +936,14 @@ static void pc_hid_send_input_heartbeat(void)
 	                         (touch_read_region_hook_uid > 0 ? 8 : 0) |
 	                         (touch_peek2_hook_uid > 0 ? 16 : 0) |
 	                         (touch_read2_hook_uid > 0 ? 32 : 0));
-	/* bit 0 front finger, 1 PS, 2 VOL+, 3 VOL-, 4 rear finger */
+	/* bit 0 front finger, 1 PS, 2 VOL+, 3 VOL-, 4 rear finger,
+	 * 5 stick emulation on (build 123) */
 	hb[29] = (pc_touch_any(SCE_TOUCH_PORT_FRONT) ? 0x01 : 0) |
 	         ((pc_kbuttons & SCE_CTRL_PSBUTTON) ? 0x02 : 0) |
 	         ((pc_kbuttons & SCE_CTRL_VOLUP) ? 0x04 : 0) |
 	         ((pc_kbuttons & SCE_CTRL_VOLDOWN) ? 0x08 : 0) |
-	         (pc_touch_any(SCE_TOUCH_PORT_BACK) ? 0x10 : 0);
+	         (pc_touch_any(SCE_TOUCH_PORT_BACK) ? 0x10 : 0) |
+	         (pc_analog_on ? 0x20 : 0);
 	/* Reads patched per panel since the last heartbeat. */
 	hb[30] = touch_patched_reads[SCE_TOUCH_PORT_FRONT];
 	hb[31] = touch_patched_reads[SCE_TOUCH_PORT_BACK];
@@ -983,11 +996,11 @@ static void pc_hid_send_input_heartbeat(void)
 	                         ((exit_phase & 3) << 6));
 	hb[63] =
 #ifdef USB_PROBE
-		122;
+		124;
 #else
-		121;
+		123;
 #endif
-	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only) */
+	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only) */
 
 	ep2_try_send(hb);
 	touch_patched_reads[SCE_TOUCH_PORT_FRONT] = 0;
@@ -1445,11 +1458,7 @@ static int uvc_udcd_attach(int usb_version, void *user_data)
 	dbg_attach_usb_version = usb_version;
 	dbg_attach_n++;
 #endif
-	/* Measure the sticks' rest position BEFORE enabling anything, while
-	 * the values read are still the untouched hardware ones. */
 	BC(bc_attach_step, 1);
-	pc_ctrl_capture_neutral();
-	BC(bc_attach_step, 2);
 
 	ksceUdcdClearFIFO(&endpoints[1]);
 	ksceUdcdClearFIFO(&endpoints[2]);
@@ -2215,6 +2224,7 @@ static int uvc_thread(SceSize args, void *argp)
 		/* Re-apply the emulated pad continuously: the emulation
 		 * expires after uiMake sampling counts. Must run from real
 		 * thread context, not from the vblank callback. */
+		pc_real_sticks_update();
 		pc_control_apply();
 
 		SceUInt64 now = ksceKernelGetSystemTimeWide();

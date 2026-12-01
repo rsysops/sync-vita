@@ -38,6 +38,15 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   plugin's handler never runs. Not investigated; likely the keep-awake ticks
   in uvc_thread (`ksceKernelPowerTick` every 10 s while streaming) or the
   USB traffic itself. Harmless: `watch stop` first to put the Vita to sleep.
+- **The system keyboard isn't captured.** When a game opens the Vita's
+  on-screen keyboard (`sceImeDialog`, seen 2026-11-29 on build 121 with
+  systemshock-vita's New Game name), shots and recordings show the game's
+  text field over a white page, but no keys. Keys can only be found by
+  touching where they should be and reading the field after each touch,
+  so any test that types text is guesswork. The keyboard is likely drawn
+  by the system on a layer of its own, which the capture doesn't read.
+  To check: open a game's keyboard and compare a `shot` with what the
+  screen shows.
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 

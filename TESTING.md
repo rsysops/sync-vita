@@ -75,7 +75,8 @@ report.
   3. `$VITACTL status`.
 - **Pass:**
   - the swipes change the LiveArea page, then bring it back;
-  - the volume bar shows after VOL+;
+  - the volume bar shows after VOL+ (from build 126, the system's overlay
+    also shows over a running game: volume bar, notifications, keyboard);
   - `status` shows no button held, and front and rear touch up.
 - **Record:** each check, and the plugin's build number from `status`.
 

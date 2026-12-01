@@ -882,6 +882,10 @@ static int sysevent_handler(int resume, int eventid, void *args, void *opt)
 	return 0;
 }
 
+/* Rows bands of the system overlay blended into the last frame (0: none,
+ * see overlay_blend). Shown in the heartbeat. */
+static volatile unsigned int overlay_bands;
+
 static void pc_hid_send_input_heartbeat(void)
 {
 	static unsigned char hb[PC_HID_REPORT_SIZE] __attribute__((aligned(64)));
@@ -937,13 +941,15 @@ static void pc_hid_send_input_heartbeat(void)
 	                         (touch_peek2_hook_uid > 0 ? 16 : 0) |
 	                         (touch_read2_hook_uid > 0 ? 32 : 0));
 	/* bit 0 front finger, 1 PS, 2 VOL+, 3 VOL-, 4 rear finger,
-	 * 5 stick emulation on (build 123) */
+	 * 5 stick emulation on (build 123), 6 system overlay in the picture
+	 * (build 126) */
 	hb[29] = (pc_touch_any(SCE_TOUCH_PORT_FRONT) ? 0x01 : 0) |
 	         ((pc_kbuttons & SCE_CTRL_PSBUTTON) ? 0x02 : 0) |
 	         ((pc_kbuttons & SCE_CTRL_VOLUP) ? 0x04 : 0) |
 	         ((pc_kbuttons & SCE_CTRL_VOLDOWN) ? 0x08 : 0) |
 	         (pc_touch_any(SCE_TOUCH_PORT_BACK) ? 0x10 : 0) |
-	         (pc_analog_on ? 0x20 : 0);
+	         (pc_analog_on ? 0x20 : 0) |
+	         ((stream && overlay_bands) ? 0x40 : 0);
 	/* Reads patched per panel since the last heartbeat. */
 	hb[30] = touch_patched_reads[SCE_TOUCH_PORT_FRONT];
 	hb[31] = touch_patched_reads[SCE_TOUCH_PORT_BACK];
@@ -995,12 +1001,14 @@ static void pc_hid_send_input_heartbeat(void)
 	                         ((kill_result & 3) << 4) |
 	                         ((exit_phase & 3) << 6));
 	hb[63] =
-#ifdef USB_PROBE
-		124;
+#if defined(PLANES_PROBE)
+		128;
+#elif defined(USB_PROBE)
+		127;
 #else
-		123;
+		126;
 #endif
-	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only) */
+	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only) */
 
 	ep2_try_send(hb);
 	touch_patched_reads[SCE_TOUCH_PORT_FRONT] = 0;
@@ -1009,6 +1017,29 @@ static void pc_hid_send_input_heartbeat(void)
 
 static int uvc_frame_init(unsigned int size);
 static int uvc_frame_term();
+
+#if defined(USB_PROBE) || defined(PLANES_PROBE)
+#include <psp2kern/io/fcntl.h>
+#include <psp2kern/io/stat.h>
+#include <stdio.h>
+
+/* Test flavours only: one line appended to a file on ur0:data, synced at
+ * once so a forced power-off keeps it. uvc_thread or hooks only. */
+static void probe_write(const char *file, const char *buf, int len, int truncate)
+{
+	SceUID fd;
+	int st;
+
+	ksceIoMkdir("ur0:data", 6);
+	fd = ksceIoOpen(file, SCE_O_WRONLY | SCE_O_CREAT |
+			(truncate ? SCE_O_TRUNC : SCE_O_APPEND), 6);
+	if (fd < 0)
+		return;
+	ksceIoWrite(fd, buf, len);
+	ksceIoSyncByFd(fd, &st);
+	ksceIoClose(fd);
+}
+#endif
 
 #if defined(DISPLAY_OFF_OLED) || defined(DISPLAY_OFF_LCD)
 static int prev_brightness;
@@ -1690,7 +1721,205 @@ static int frame_convert_to_nv12(int fid, const SceDisplayFrameBufInfo *fb_info,
 	return ksceIftuCsc(&dst, (SceIftuPlaneState *)&src, &params);
 }
 
+/*
+ * System overlay (build 126). The display has two framebuffers per head:
+ * index 0 is the running app's, index 1 belongs to SceShell and is
+ * always set. The shell draws LiveArea itself there, and, over an app,
+ * the keyboard (sceImeDialog), the volume bar, notifications and the
+ * quick menu; elsewhere it is transparent (0,0,0,0). The display blends
+ * it over index 0; the capture used to read index 0 only, so none of
+ * those showed (build 125's probe, 2026-12-01: both 960x544, A8B8G8R8,
+ * pitch 960).
+ *
+ * After IFTU has converted index 0 to NV12 (done when ksceIftuCsc
+ * returns), overlay_blend reads index 1 from the shell's memory
+ * (ksceKernelCopyFromUserProc, one row at a time) and blends it into the
+ * NV12 frame on the CPU, as premultiplied alpha (the shell renders onto a
+ * cleared transparent target). To stay cheap while nothing shows, one row
+ * per band of 8 is sampled, a quarter of the bands each frame (so a new
+ * overlay shows within 4 frames); only bands with content and their
+ * neighbours are blended, and blending them re-checks them. The frame
+ * is uncached memory: where the overlay is opaque, it is only written.
+ */
+#define OVERLAY_MAX_W		960
+#define OVERLAY_MAX_H		544
+#define OVERLAY_BAND		8
+#define OVERLAY_BANDS		(OVERLAY_MAX_H / OVERLAY_BAND)
+
+static unsigned int overlay_row[OVERLAY_MAX_W] __attribute__((aligned(64)));
+static unsigned char overlay_band_on[OVERLAY_BANDS];
+static unsigned char overlay_found[OVERLAY_BANDS];
+static unsigned char overlay_seen[OVERLAY_BANDS];
+static unsigned int overlay_phase;
+static unsigned short overlay_sx[OVERLAY_MAX_W];
+
+static inline unsigned int div255(unsigned int x)
+{
+	return (x + 1 + (x >> 8)) >> 8;
+}
+
+/* Index 1, when it can be blended over index 0: set, owned by a process,
+ * 32-bit, no larger than the screen. */
+static int overlay_get(int head, SceDisplayFrameBufInfo *ov)
+{
+	memset(ov, 0, sizeof(*ov));
+	ov->size = sizeof(*ov);
+	if (ksceDisplayGetProcFrameBufInternal(-1, head, 1, ov) < 0)
+		return 0;
+	return ov->paddr != 0 && ov->pid > 0 && ov->framebuf.base &&
+	       ov->framebuf.pixelformat == SCE_DISPLAY_PIXELFORMAT_A8B8G8R8 &&
+	       ov->framebuf.width > 0 && ov->framebuf.width <= OVERLAY_MAX_W &&
+	       ov->framebuf.height > 0 && ov->framebuf.height <= OVERLAY_MAX_H &&
+	       ov->framebuf.pitch >= ov->framebuf.width;
+}
+
+static int overlay_read_row(const SceDisplayFrameBufInfo *ov, unsigned int sy)
+{
+	const unsigned char *src = (const unsigned char *)ov->framebuf.base +
+		sy * ov->framebuf.pitch * 4;
+
+	return ksceKernelCopyFromUserProc(ov->pid, overlay_row, src,
+					  ov->framebuf.width * 4);
+}
+
+static int overlay_row_has_content(unsigned int w)
+{
+	unsigned int x;
+
+	for (x = 0; x < w; x++)
+		if (overlay_row[x] >> 24)
+			return 1;
+	return 0;
+}
+
+/* Blend one overlay pixel (premultiplied A8B8G8R8: R in the low byte)
+ * into a luma byte. */
+/* Luma of an opaque pixel: nothing of the frame shows through. */
+static inline unsigned int overlay_luma_opaque(unsigned int px)
+{
+	return (77 * (px & 0xFF) + 150 * ((px >> 8) & 0xFF) +
+		29 * ((px >> 16) & 0xFF)) >> 8;
+}
+
+static inline unsigned int overlay_luma(unsigned int px, unsigned int y_old)
+{
+	unsigned int a = px >> 24;
+	unsigned int r = px & 0xFF, g = (px >> 8) & 0xFF, b = (px >> 16) & 0xFF;
+	unsigned int v = ((77 * r + 150 * g + 29 * b) >> 8) + div255(y_old * (255 - a));
+
+	return v > 255 ? 255 : v;
+}
+
+/* Same for a chroma pair (Cb low byte, Cr high byte), JPEG full range like
+ * the IFTU conversion. */
+static inline unsigned int overlay_chroma(unsigned int px, unsigned int uv_old)
+{
+	int a = px >> 24;
+	int r = px & 0xFF, g = (px >> 8) & 0xFF, b = (px >> 16) & 0xFF;
+	int inv = 255 - a;
+	int cb = ((-43 * r - 85 * g + 128 * b) >> 8) + (int)div255(128 * a) +
+		 (int)div255((uv_old & 0xFF) * inv);
+	int cr = ((128 * r - 107 * g - 21 * b) >> 8) + (int)div255(128 * a) +
+		 (int)div255(((uv_old >> 8) & 0xFF) * inv);
+
+	cb = cb < 0 ? 0 : (cb > 255 ? 255 : cb);
+	cr = cr < 0 ? 0 : (cr > 255 ? 255 : cr);
+	return (unsigned int)cb | ((unsigned int)cr << 8);
+}
+
+static void overlay_blend(const SceDisplayFrameBufInfo *ov, unsigned char *nv12,
+			  unsigned int dw, unsigned int dh)
+{
+	unsigned int sw = ov->framebuf.width, sh = ov->framebuf.height;
+	unsigned int nbands = (sh + OVERLAY_BAND - 1) / OVERLAY_BAND;
+	unsigned int k, x, y, active = 0;
+	int cached_sy = -1;
+
+	/* Which bands have something: one row in the middle of each, for a
+	 * quarter of the bands not being blended (those are checked below
+	 * while blending). */
+	overlay_phase = (overlay_phase + 1) & 3;
+	for (k = overlay_phase; k < nbands; k += 4) {
+		unsigned int sy = k * OVERLAY_BAND + OVERLAY_BAND / 2;
+
+		if (overlay_band_on[k])
+			continue;
+		if (sy >= sh)
+			sy = sh - 1;
+		overlay_found[k] = overlay_read_row(ov, sy) >= 0 &&
+				   overlay_row_has_content(sw);
+	}
+	for (k = 0; k < nbands; k++) {
+		overlay_band_on[k] = overlay_found[k] ||
+			(k > 0 && overlay_found[k - 1]) ||
+			(k + 1 < nbands && overlay_found[k + 1]);
+		overlay_seen[k] = 0;
+		active += overlay_band_on[k];
+	}
+	overlay_bands = active;
+	if (!active || dw > OVERLAY_MAX_W || (dw & 3) || (dh & 1))
+		return;
+
+	for (x = 0; x < dw; x++)
+		overlay_sx[x] = (unsigned short)(x * sw / dw);
+
+	for (y = 0; y < dh; y++) {
+		unsigned int sy = y * sh / dh;
+		unsigned int *yrow, *uvrow;
+
+		if (!overlay_band_on[sy / OVERLAY_BAND])
+			continue;
+		if ((int)sy != cached_sy) {
+			if (overlay_read_row(ov, sy) < 0)
+				continue;
+			cached_sy = sy;
+			if (overlay_row_has_content(sw))
+				overlay_seen[sy / OVERLAY_BAND] = 1;
+		}
+		yrow = (unsigned int *)(nv12 + y * dw);
+		uvrow = (y & 1) ? NULL :
+			(unsigned int *)(nv12 + dw * dh + (y / 2) * dw);
+
+		/* Four pixels at a time: one luma word, and on even rows the
+		 * word holding their two chroma pairs. */
+		for (x = 0; x < dw; x += 4) {
+			unsigned int p0 = overlay_row[overlay_sx[x]];
+			unsigned int p1 = overlay_row[overlay_sx[x + 1]];
+			unsigned int p2 = overlay_row[overlay_sx[x + 2]];
+			unsigned int p3 = overlay_row[overlay_sx[x + 3]];
+			unsigned int w;
+
+			if (!((p0 | p1 | p2 | p3) >> 24))
+				continue;
+			if ((p0 & p1 & p2 & p3) >> 24 == 0xFF) {
+				yrow[x / 4] = overlay_luma_opaque(p0) |
+					(overlay_luma_opaque(p1) << 8) |
+					(overlay_luma_opaque(p2) << 16) |
+					(overlay_luma_opaque(p3) << 24);
+			} else {
+				w = yrow[x / 4];
+				yrow[x / 4] = overlay_luma(p0, w & 0xFF) |
+					(overlay_luma(p1, (w >> 8) & 0xFF) << 8) |
+					(overlay_luma(p2, (w >> 16) & 0xFF) << 16) |
+					(overlay_luma(p3, w >> 24) << 24);
+			}
+			if (uvrow) {
+				/* An opaque pixel ignores the old value. */
+				w = ((p0 & p2) >> 24 == 0xFF) ? 0x80808080 : uvrow[x / 4];
+				uvrow[x / 4] = overlay_chroma(p0, w & 0xFFFF) |
+					(overlay_chroma(p2, w >> 16) << 16);
+			}
+		}
+	}
+
+	/* Bands blended this frame: still there if a row read had content. */
+	for (k = 0; k < nbands; k++)
+		if (overlay_band_on[k])
+			overlay_found[k] = overlay_seen[k];
+}
+
 static int convert_and_send_frame_nv12(int fid, const SceDisplayFrameBufInfo *fb_info,
+					const SceDisplayFrameBufInfo *overlay,
 					int dst_width, int dst_height)
 {
 	int ret;
@@ -1698,6 +1927,12 @@ static int convert_and_send_frame_nv12(int fid, const SceDisplayFrameBufInfo *fb
 	ret = frame_convert_to_nv12(fid, fb_info, dst_width, dst_height);
 	if (ret < 0)
 		return ret;
+
+	if (overlay)
+		overlay_blend(overlay, uvc_frame_buffer_addr->data,
+			      dst_width, dst_height);
+	else
+		overlay_bands = 0;
 
 	/* See IFTU_WAIT_US. */
 	if (IFTU_WAIT_US)
@@ -1712,6 +1947,68 @@ static int convert_and_send_frame_nv12(int fid, const SceDisplayFrameBufInfo *fb
 	return 0;
 }
 
+#ifdef PLANES_PROBE
+/*
+ * Display planes probe (make PLANES=1, test only, build id 128; 125 on
+ * build 123's code). The
+ * capture reads framebuffer index 0 of the head; the system keyboard
+ * (sceImeDialog) doesn't show in it. This writes a line to
+ * ur0:data/VitaSync_planes.txt whenever either index changes (return code,
+ * owner, address, size, pitch, format), and captures index 1 instead of
+ * index 0 whenever index 1 has a framebuffer, so a shot shows it alone.
+ */
+#define PLANES_FILE	"ur0:data/VitaSync_planes.txt"
+
+static void planes_probe(int head, SceDisplayFrameBufInfo *capture, int *capture_ret)
+{
+	static SceDisplayFrameBufInfo last[2];
+	static int last_ret[2] = {1, 1};
+	static int started;
+	SceDisplayFrameBufInfo fb[2];
+	int ret[2], i;
+
+	if (going_down)
+		return;
+	if (!started) {
+		char line[64];
+		int n = snprintf(line, sizeof(line), "%8u planes probe build 128, head %d\n",
+				 (unsigned int)(ksceKernelGetSystemTimeWide() / 1000), head);
+		probe_write(PLANES_FILE, line, n, 1);
+		started = 1;
+	}
+	for (i = 0; i < 2; i++) {
+		memset(&fb[i], 0, sizeof(fb[i]));
+		fb[i].size = sizeof(fb[i]);
+		ret[i] = ksceDisplayGetProcFrameBufInternal(-1, head, i, &fb[i]);
+		if (ret[i] != last_ret[i] || fb[i].pid != last[i].pid ||
+		    fb[i].paddr != last[i].paddr ||
+		    fb[i].framebuf.width != last[i].framebuf.width ||
+		    fb[i].framebuf.height != last[i].framebuf.height ||
+		    fb[i].framebuf.pitch != last[i].framebuf.pitch ||
+		    fb[i].framebuf.pixelformat != last[i].framebuf.pixelformat) {
+			char line[200];
+			int n = snprintf(line, sizeof(line),
+				"%8u index %d: ret 0x%08X pid 0x%08X paddr 0x%08X "
+				"%ux%u pitch %u format 0x%08X base 0x%08X res %u\n",
+				(unsigned int)(ksceKernelGetSystemTimeWide() / 1000), i,
+				ret[i], fb[i].pid, (unsigned int)fb[i].paddr,
+				fb[i].framebuf.width, fb[i].framebuf.height,
+				fb[i].framebuf.pitch, fb[i].framebuf.pixelformat,
+				(unsigned int)fb[i].framebuf.base, fb[i].resolution);
+			if (n > (int)sizeof(line) - 1)
+				n = sizeof(line) - 1;
+			probe_write(PLANES_FILE, line, n, 0);
+			last[i] = fb[i];
+			last_ret[i] = ret[i];
+		}
+	}
+	if (ret[1] >= 0 && fb[1].paddr != 0) {
+		*capture = fb[1];
+		*capture_ret = ret[1];
+	}
+}
+#endif
+
 static int send_frame(void)
 {
 	static int fid = 0;
@@ -1721,14 +2018,22 @@ static int send_frame(void)
 		return 0;
 
 	int ret;
-	SceDisplayFrameBufInfo fb_info;
+	SceDisplayFrameBufInfo fb_info, overlay;
+	int has_overlay;
 	int head = ksceDisplayGetPrimaryHead();
 
 	memset(&fb_info, 0, sizeof(fb_info));
 	fb_info.size = sizeof(fb_info);
 	ret = ksceDisplayGetProcFrameBufInternal(-1, head, 0, &fb_info);
+	/* An app on index 0: the shell's overlay (index 1) goes on top.
+	 * Nothing on index 0 (LiveArea): index 1 is the whole picture. */
+	has_overlay = ret >= 0 && fb_info.paddr != 0 && overlay_get(head, &overlay);
 	if (ret < 0 || fb_info.paddr == 0)
 		ret = ksceDisplayGetProcFrameBufInternal(-1, head, 1, &fb_info);
+#ifdef PLANES_PROBE
+	planes_probe(head, &fb_info, &ret);
+	has_overlay = 0;
+#endif
 	if (ret < 0)
 		return ret;
 
@@ -1756,7 +2061,9 @@ static int send_frame(void)
 			}
 		}
 
-		ret = convert_and_send_frame_nv12(fid, &fb_info, dst_width, dst_height);
+		ret = convert_and_send_frame_nv12(fid, &fb_info,
+						  has_overlay ? &overlay : NULL,
+						  dst_width, dst_height);
 		if (ret < 0) {
 			return ret;
 		}
@@ -1872,26 +2179,7 @@ static volatile unsigned int dbg_yield_n, dbg_yield_wait_ms, dbg_unyield_n;
  * ur0:data/VitaSync_probe.txt, synced at once so a forced power-off keeps
  * them. Not while the system goes down (file IO blocks a shutdown).
  */
-#include <psp2kern/io/fcntl.h>
-#include <psp2kern/io/stat.h>
-#include <stdio.h>
-
 #define PROBE_FILE	"ur0:data/VitaSync_probe.txt"
-
-static void probe_write(const char *buf, int len, int truncate)
-{
-	SceUID fd;
-	int st;
-
-	ksceIoMkdir("ur0:data", 6);
-	fd = ksceIoOpen(PROBE_FILE, SCE_O_WRONLY | SCE_O_CREAT |
-			(truncate ? SCE_O_TRUNC : SCE_O_APPEND), 6);
-	if (fd < 0)
-		return;
-	ksceIoWrite(fd, buf, len);
-	ksceIoSyncByFd(fd, &st);
-	ksceIoClose(fd);
-}
 
 /* Time in ms since boot, then the line, then our state. */
 #define PROBE(...) do { \
@@ -1910,7 +2198,7 @@ static void probe_write(const char *buf, int len, int truncate)
 			probe_drv_start_n, probe_drv_stop_n); \
 		if (n__ > (int)sizeof(b__) - 1) \
 			n__ = sizeof(b__) - 1; \
-		probe_write(b__, n__, 0); \
+		probe_write(PROBE_FILE, b__, n__, 0); \
 	} \
 } while (0)
 
@@ -1984,16 +2272,16 @@ static void probe_install(void)
 
 	_Static_assert(sizeof(fns) / sizeof(fns[0]) == PROBE_HOOKS,
 		       "one hook function per probe_hooks entry");
-	n = snprintf(line, sizeof(line), "%8u probe build 122\n",
+	n = snprintf(line, sizeof(line), "%8u probe build 127\n",
 		     (unsigned int)(ksceKernelGetSystemTimeWide() / 1000));
-	probe_write(line, n, 1);
+	probe_write(PROBE_FILE, line, n, 1);
 	for (i = 0; i < PROBE_HOOKS; i++) {
 		probe_hook_uid[i] = taiHookFunctionExportForKernel(KERNEL_PID,
 			&probe_ref[i], probe_hooks[i].module, probe_hooks[i].lib,
 			probe_hooks[i].nid, fns[i]);
 		n = snprintf(line, sizeof(line), "         hook %s: 0x%08X\n",
 			     probe_hooks[i].name, probe_hook_uid[i]);
-		probe_write(line, n, 0);
+		probe_write(PROBE_FILE, line, n, 0);
 	}
 }
 

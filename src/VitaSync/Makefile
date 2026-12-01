@@ -22,6 +22,12 @@ ifeq ($(PROBE), 1)
 	CFLAGS	+= -DUSB_PROBE
 endif
 
+# Test only: logs both display framebuffer indexes and captures index 1
+# when it's set, to ur0:data/VitaSync_planes.txt (see PLANES_PROBE in main.c).
+ifeq ($(PLANES), 1)
+	CFLAGS	+= -DPLANES_PROBE
+endif
+
 ifeq ($(DISPLAY_OFF_OLED), 1)
 	CFLAGS	+= -DDISPLAY_OFF_OLED
 	LIBS	+= -lSceOledForDriver_stub

@@ -1037,7 +1037,8 @@ def cmd_status():
         print(f"heartbeat: none within 1.5 s{note}")
         return
     # Byte 29: bit 0 front finger, 1 PS, 2 VOL+, 3 VOL-, 4 rear finger,
-    # 5 stick emulation on (build 123+).
+    # 5 stick emulation on (build 123+), 6 system overlay in the picture
+    # (build 126+).
     held = hb[7] | (hb[8] << 8)
     for bit, name in ((0x02, "PS"), (0x04, "VOLUP"), (0x08, "VOLDOWN")):
         if hb[29] & bit:
@@ -1065,6 +1066,9 @@ def cmd_status():
     emulation = f" (stick emulation {'on' if hb[29] & 0x20 else 'off'})" if build >= 123 else ""
     print(f"console sees: {button_names(console & 0xFFFF)}{note}; "
           f"sticks L {hb[13]},{hb[14]} R {hb[15]},{hb[16]}{emulation}")
+    if build >= 126 and hb[21]:
+        print("system overlay (keyboard, volume, notifications): " +
+              ("in the picture" if hb[29] & 0x40 else "none"))
     if build >= 97:
         st = hb[19]
         words = [w for bit, w in ((0x01, "PC listening"), (0x02, "streaming"),

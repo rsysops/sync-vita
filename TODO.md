@@ -2,7 +2,7 @@
 
 Only open items. What was fixed (video stop, frame rate, USB transfer freeze
 and slow mount, file transfer, reboot after video) is described in the
-commit messages of plugin builds 110 to 123.
+commit messages of plugin builds 110 to 126.
 
 ## Sound
 
@@ -38,15 +38,16 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   plugin's handler never runs. Not investigated; likely the keep-awake ticks
   in uvc_thread (`ksceKernelPowerTick` every 10 s while streaming) or the
   USB traffic itself. Harmless: `watch stop` first to put the Vita to sleep.
-- **The system keyboard isn't captured.** When a game opens the Vita's
-  on-screen keyboard (`sceImeDialog`, seen 2026-11-29 on build 121 with
-  systemshock-vita's New Game name), shots and recordings show the game's
-  text field over a white page, but no keys. Keys can only be found by
-  touching where they should be and reading the field after each touch,
-  so any test that types text is guesswork. The keyboard is likely drawn
-  by the system on a layer of its own, which the capture doesn't read.
-  To check: open a game's keyboard and compare a `shot` with what the
-  screen shows.
+- **Slow capture while the system overlay shows.** From build 126 the
+  shell's overlay (keyboard, volume bar, notifications) is blended into the
+  capture on the CPU (`overlay_blend` in `main.c`). With the keyboard up the
+  stream falls to ~17 frames/s (52 without it); reading the shell's rows
+  (`ksceKernelCopyFromUserProc`) and the per-pixel blend both cost. Leads:
+  keep a copy of the overlay already converted to luma/chroma/alpha and
+  refresh a quarter of its rows per frame, so opaque areas become word
+  copies. Also check whether the game's own frame rate drops while an
+  overlay shows during a capture (System Shock's counter read 42 with the
+  volume bar up, 60 before), against the same with `watch stop`.
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 

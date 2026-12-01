@@ -11,6 +11,9 @@ src/VitaSync/**/*.map
 src/VitaSync/build/
 src/VitaSync/taiHEN/
 
+# Python bytecode (vitactl.py)
+__pycache__/
+
 # OS clutter
 .DS_Store
 Thumbs.db

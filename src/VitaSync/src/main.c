@@ -4,7 +4,6 @@
 #include <psp2kern/kernel/cpu.h>
 #include <psp2kern/udcd.h>
 #include <psp2kern/display.h>
-#include <psp2kern/appmgr.h>
 #include <psp2kern/ctrl.h>
 #include <psp2kern/kernel/suspend.h>
 #include <psp2kern/lowio/iftu.h>
@@ -229,26 +228,13 @@ static void pc_touch_release_all(void)
 			pc_fingers[p][f].down = 0;
 }
 
-/* ---- Exit game (remplace le bouton PS : �chap maintenu sur le PC) ----
- * Le PID du jeu est captur� dans patch_touch_data (seul endroit o� l'on
- * conna�t le processus APPELANT = le jeu au premier plan). Le kill est
- * TOUJOURS ex�cut� depuis uvc_thread, jamais depuis un rappel USB ou un
- * hook tactile : tuer son propre h�te depuis son contexte = plantage. */
-static volatile SceUID game_pid = -1;      /* dernier poller tactile vu */
-static volatile int exit_game_request;     /* commande PC re�ue (report[18]) */
-static volatile int exit_armed = 1;        /* kill autoris� */
-static volatile int exit_seen_idle = 1;    /* �chap revu rel�ch� depuis dernier kill */
-static volatile unsigned int kill_result;  /* diag: 0=rien 1=ok 2=�chec 3=refus� */
-static volatile unsigned char exit_req_seen;   /* diag: commande re�ue au moins 1x */
-static volatile unsigned char exit_block;      /* diag: raison du blocage (voir thread) */
-static unsigned int exit_cooldown;         /* boucles uvc_thread (~8 ms) */
-/* S�quence de kill en phases (ex�cution diff�r�e, jamais dans un rappel) :
- * 1 = gel vid�o + rendu des �mulations, 2 = kill tir�, syst�me au repos,
- * 0 = repos, vid�o reprise. Le gel �vite de lire le framebuffer d'un
- * processus en cours de d�montage (DMA IFTU sur adresse lib�r�e = panic). */
-static volatile int exit_phase;
-static volatile SceUID exit_target_pid;
-static unsigned int kill_hold;             /* boucles de gel vid�o restantes */
+/* No "quit the game" here any more (build 129). Up to build 126, report
+ * byte 18 made uvc_thread call ksceAppMgrKillProcess on the process
+ * reading touch. On 2026-12-05 (firmware 3.74) that crashed the Vita 3
+ * times out of 3, on 2 games, with and without video: the call returned
+ * 0, then the system went down within 0.7 s, no core dump. vitactl.py's
+ * kill now presses PS and peels the LiveArea page off instead (the
+ * system's own way), and byte 18 is ignored. */
 
 static volatile unsigned char touch_edge_history;
 static volatile unsigned char last_read_count;
@@ -309,12 +295,6 @@ static volatile int touch_hooks_wanted;
 static void patch_touch_data(int port, SceTouchData *data, int count)
 {
 	int i;
-
-	/* Capture du PID du processus qui lit le tactile (le jeu au premier
-	 * plan pendant une session PC). Syscall trivial, contexte thread jeu
-	 * prouv� s�r (on y ex�cute d�j� tout le reste du hook). */
-	if (pc_control_active)
-		game_pid = ksceKernelGetProcessId();
 
 	if ((port != SCE_TOUCH_PORT_FRONT && port != SCE_TOUCH_PORT_BACK) ||
 	    !data || count <= 0)
@@ -603,16 +583,6 @@ static void pc_control_release(void)
 	pc_kbuttons = 0;
 	pc_touch_release_all();
 	pc_lx = pc_ly = pc_rx = pc_ry = 128;
-	/* Session termin�e : on r�autorise un kill et on oublie l'ancien
-	 * PID (le jeu au premier plan peut avoir chang� entre-temps).
-	 * exit_seen_idle repart � 0 : une touche �chap d�j� enfonc�e au
-	 * moment de la reconnexion ne peut rien tuer d'embl�e. */
-	exit_armed = 1;
-	exit_seen_idle = 0;
-	game_pid = -1;
-	exit_req_seen = 0;
-	exit_block = 0;
-	kill_result = 0;
 	for (slot = 1; slot <= 3; slot++) {
 		ksceCtrlSetButtonEmulation(0, (unsigned char)slot, 0, 0, 60);
 	}
@@ -645,7 +615,8 @@ static void pc_apply_finger(int port, int f, int down, const unsigned char *p)
  * Layout: 1-2 buttons, 3-6 sticks, 7 touch flags (bit 0/1 front fingers,
  * bit 2/3 rear fingers), 8-10 front finger 1, 11 kernel buttons (bit 0 PS,
  * bit 1 VOL+, bit 2 VOL-), 12-14 front finger 2, 15-17 rear finger 1,
- * 18 exit game, 19-21 rear finger 2, 22/23 front/rear force (0 = 128). */
+ * 18 unused (quit the game up to build 126), 19-21 rear finger 2, 22/23
+ * front/rear force (0 = 128). */
 static void pc_hid_apply_report(const unsigned char *report)
 {
 	if (report[0] != PC_HID_REPORT_ID_OUTPUT)
@@ -673,16 +644,6 @@ static void pc_hid_apply_report(const unsigned char *report)
 		pc_apply_finger(SCE_TOUCH_PORT_BACK, 0, fl & 0x04, &report[15]);
 		pc_apply_finger(SCE_TOUCH_PORT_BACK, 1, fl & 0x08, &report[19]);
 	}
-
-	/* Commande "quitter le jeu" : le PC ne l'envoie que pendant la
-	 * dur�e de maintien d'�chap (>600 ms). On arme un drapeau consomm�
-	 * par uvc_thread. On note aussi le retour au repos : le r�armement
-	 * apr�s un kill EXIGE d'avoir revu la commande � 0, donc impossible
-	 * de tuer deux processus avec un seul maintien de touche. */
-	if (report[18])
-		exit_game_request = 1;
-	else
-		exit_seen_idle = 1;
 
 	pc_control_active = 1;
 	pc_control_apply();
@@ -905,8 +866,8 @@ static void pc_hid_send_input_heartbeat(void)
 	hb[2] = pc_control_active ? 1 : 0;
 	hb[3] = (unsigned char)(pc_hid_recv_ok & 0xFF);
 	hb[4] = (unsigned char)((pc_hid_recv_ok >> 8) & 0xFF);
-	hb[5] = exit_block;     /* raison du dernier refus exit (sticky) */
-	hb[6] = exit_req_seen;  /* une commande exit est d�j� arriv�e */
+	/* hb[5], hb[6], hb[58], hb[59] low nibble and hb[61] bits 3-7: the
+	 * quit-the-game state up to build 126, now 0. */
 	hb[7] = (unsigned char)(pc_buttons & 0xFF);
 	hb[8] = (unsigned char)((pc_buttons >> 8) & 0xFF);
 	hb[9]  = (unsigned char)(pad.buttons & 0xFF);
@@ -983,10 +944,6 @@ static void pc_hid_send_input_heartbeat(void)
 	hb[55] = (unsigned char)((rx_sequence >> 8) & 0xFF);
 	hb[56] = (unsigned char)((rx_sequence >> 16) & 0xFF);
 	hb[57] = (unsigned char)((rx_sequence >> 24) & 0xFF);
-	/* Exit-game diagnostics: PID of the latest touch poller (2 bytes,
-	 * les PIDs tiennent largement dans 16 bits) + kill state. */
-	hb[58] = (unsigned char)((unsigned int)game_pid & 0xFF);
-	hb[59] = (unsigned char)(((unsigned int)game_pid >> 8) & 0x0F);
 	{
 		/* USB audio: state, packets/4, errors, underruns, last failure
 		 * code (audio.h). */
@@ -996,19 +953,16 @@ static void pc_hid_send_input_heartbeat(void)
 		hb[59] |= (unsigned char)(xruns << 4);
 	}
 	/* Bits 0-1: the Vita's speaker during sound capture (speaker.h). */
-	hb[61] = (unsigned char)((speaker_state() & 3) |
-	                         (exit_game_request ? 8 : 0) |
-	                         ((kill_result & 3) << 4) |
-	                         ((exit_phase & 3) << 6));
+	hb[61] = (unsigned char)(speaker_state() & 3);
 	hb[63] =
 #if defined(PLANES_PROBE)
-		128;
+		131;
 #elif defined(USB_PROBE)
-		127;
+		130;
 #else
-		126;
+		129;
 #endif
-	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only) */
+	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only), 129 no quit-the-game (report byte 18 ignored: ksceAppMgrKillProcess crashed the Vita), 130 = 129 + USB probe (test only), 131 = 129 + display planes probe (test only) */
 
 	ep2_try_send(hb);
 	touch_patched_reads[SCE_TOUCH_PORT_FRONT] = 0;
@@ -1298,8 +1252,6 @@ static void uvc_handle_video_abort(void)
 		/* HID is left alone: the EP3 receive is still queued and
 		 * re-arms itself. Queuing it again here (as before build 111)
 		 * put the same request on EP3 twice. */
-		exit_phase = 0;
-		kill_hold = 0;
 	}
 	/* Even when stream was already 0: after a video stop the last frame
 	 * can stay queued, with uvc_thread waiting on it. */
@@ -1949,8 +1901,8 @@ static int convert_and_send_frame_nv12(int fid, const SceDisplayFrameBufInfo *fb
 
 #ifdef PLANES_PROBE
 /*
- * Display planes probe (make PLANES=1, test only, build id 128; 125 on
- * build 123's code). The
+ * Display planes probe (make PLANES=1, test only, build id 131; 128 on
+ * build 126's code, 125 on build 123's code). The
  * capture reads framebuffer index 0 of the head; the system keyboard
  * (sceImeDialog) doesn't show in it. This writes a line to
  * ur0:data/VitaSync_planes.txt whenever either index changes (return code,
@@ -1971,7 +1923,7 @@ static void planes_probe(int head, SceDisplayFrameBufInfo *capture, int *capture
 		return;
 	if (!started) {
 		char line[64];
-		int n = snprintf(line, sizeof(line), "%8u planes probe build 128, head %d\n",
+		int n = snprintf(line, sizeof(line), "%8u planes probe build 131, head %d\n",
 				 (unsigned int)(ksceKernelGetSystemTimeWide() / 1000), head);
 		probe_write(PLANES_FILE, line, n, 1);
 		started = 1;
@@ -2272,7 +2224,7 @@ static void probe_install(void)
 
 	_Static_assert(sizeof(fns) / sizeof(fns[0]) == PROBE_HOOKS,
 		       "one hook function per probe_hooks entry");
-	n = snprintf(line, sizeof(line), "%8u probe build 127\n",
+	n = snprintf(line, sizeof(line), "%8u probe build 130\n",
 		     (unsigned int)(ksceKernelGetSystemTimeWide() / 1000));
 	probe_write(PROBE_FILE, line, n, 1);
 	for (i = 0; i < PROBE_HOOKS; i++) {
@@ -2622,94 +2574,11 @@ static int uvc_thread(SceSize args, void *argp)
 			pc_control_release();
 			pc_touch_release_all();
 			touch_hooks_wanted = 0;
-			/* Une s�quence exit � moiti� faite ne doit pas tirer
-			 * sur une session morte. */
-			exit_phase = 0;
-			kill_hold = 0;
 		}
-
-		/* Exit game diff�r� : ex�cut� ICI (notre propre thread kernel,
-		 * contexte prouv� s�r) et jamais dans les rappels USB/touch.
-		 * S�curit�s empil�es : �chap doit avoir �t� revu rel�ch�,
-		 * PID obligatoirement propri�taire du framebuffer primaire
-		 * (= processus au premier plan), cooldown entre tentatives.
-		 * Chaque refus laisse une raison lisible au diagnostic :
-		 * 1=verrou rel�chement 2=cooldown 3=hors session
-		 * 4=PID absent (jeu ne lit pas le tactile ?) 5=refus �cran
-		 * 6=�chec KillProcess. */
-		if (exit_game_request) {
-			exit_game_request = 0;
-			exit_req_seen = 1;
-			if (!pc_control_active) {
-				exit_block = 3;
-			} else if (game_pid <= 0) {
-				exit_block = 4;
-			} else if (exit_phase != 0) {
-				exit_block = 0; /* s�quence d�j� en cours */
-			} else if (!exit_seen_idle || !exit_armed || exit_cooldown != 0) {
-				exit_block = exit_cooldown != 0 ? 2 :
-					     (!exit_seen_idle ? 1 : 2);
-			} else {
-				int head = ksceDisplayGetPrimaryHead();
-				SceDisplayFrameBufInfo fb;
-				int owns = 0;
-
-				memset(&fb, 0, sizeof(fb));
-				fb.size = sizeof(fb);
-				if (ksceDisplayGetProcFrameBufInternal(game_pid, head, 0, &fb) >= 0)
-					owns = 1;
-				else {
-					memset(&fb, 0, sizeof(fb));
-					fb.size = sizeof(fb);
-					if (ksceDisplayGetProcFrameBufInternal(game_pid, head, 1, &fb) >= 0)
-						owns = 1;
-				}
-
-				if (!owns) {
-					kill_result = 3; /* pas au 1er plan : refus� */
-					exit_block = 5;
-					exit_cooldown = 125; /* ~1 s */
-				} else {
-					/* Phase 1 : figer la vid�o et rendre les
-					 * �mulations MAINTENANT ; le tir part
-					 * quand kill_hold tombe � z�ro. On
-					 * m�morise la cible car release() purge
-					 * game_pid. */
-					exit_target_pid = game_pid;
-					pc_control_release();
-					pc_touch_release_all();
-					kill_hold = 60; /* ~0,5 s de drain */
-					exit_phase = 1;
-					exit_block = 0;
-				}
-			}
-		}
-
-		if (exit_phase == 1 && kill_hold == 0) {
-			int r = ksceAppMgrKillProcess(exit_target_pid);
-			kill_result = (r == 0) ? 1 : 2;
-			exit_block = (r == 0) ? 0 : 6;
-			exit_phase = 2;
-			kill_hold = 250; /* ~2 s sans vid�o : le syst�me
-					  * d�monte le jeu et affiche la
-					  * LiveArea en paix. */
-			exit_seen_idle = 0;
-			exit_cooldown = 250;
-		}
-		if (exit_phase == 2 && kill_hold == 0)
-			exit_phase = 0; /* reprise de la vid�o */
-
-		/* R�armement : commande revenue au repos + cooldown �coul�. */
-		if (!exit_armed && exit_seen_idle && exit_cooldown == 0)
-			exit_armed = 1;
-		if (exit_cooldown > 0)
-			exit_cooldown--;
-		if (kill_hold > 0)
-			kill_hold--;
 
 		uvc_busy = 1;
 		__sync_synchronize();
-		if (ret == 0 && stream && kill_hold == 0 && !going_down &&
+		if (ret == 0 && stream && !going_down &&
 		    !usb_yielded) {
 			BC(bc_uvc_where, 3);
 			int sf = send_frame();

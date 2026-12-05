@@ -4,7 +4,7 @@ LIBS	= -lSceSysmemForDriver_stub -lSceThreadmgrForDriver_stub \
 	-lSceCpuForDriver_stub -lSceUdcdForDriver_stub \
 	-lSceDisplayForDriver_stub -lSceIftuForDriver_stub \
 	-lSceCtrlForDriver_stub -ltaihenForKernel_stub -lSceTouchForDriver_stub \
-	-lSceAppMgrForDriver_stub -lSceKernelSuspendForDriver_stub \
+	-lSceKernelSuspendForDriver_stub \
 	-lSceSysclibForDriver_stub -ltaihenModuleUtils_stub \
 	-lSceDmacmgrForDriver_stub -lSceIofilemgrForDriver_stub
 # SceSysclibForDriver must always be linked: it gives memset, memmove and

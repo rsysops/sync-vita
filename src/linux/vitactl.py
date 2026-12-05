@@ -27,7 +27,8 @@ send it buttons, sticks and touches over USB.
                                        sound: loudness, silences, sudden sounds and
                                        input-to-sound delays
   vitactl.py run FILE                  run commands from FILE (plus "wait ms")
-  vitactl.py kill                      quit the game (only games that read touch)
+  vitactl.py kill                      quit the game in front: PS, then peel its
+                                       LiveArea page off (run it from the game)
   vitactl.py status                    devices, watch, and what the Vita reports
 
 Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
@@ -789,14 +790,15 @@ def analyze(name):
 
 # Report layout (64 bytes): 0 report ID, 1-2 buttons, 3-6 sticks, 7 touch
 # flags, 8-10 front finger 1, 11 kernel buttons, 12-14 front finger 2,
-# 15-17 rear finger 1, 18 kill, 19-21 rear finger 2, 22/23 front/rear force.
+# 15-17 rear finger 1, 18 unused, 19-21 rear finger 2, 22/23 front/rear force.
+# Byte 18 must stay 0: up to plugin build 126 it made the plugin kill the game
+# with ksceAppMgrKillProcess, which crashed the Vita (2026-12-05, 3 out of 3).
 # Each finger: 12-bit X and Y in panel units, packed in 3 bytes.
 FINGER_SLOTS = {FRONT: ((0x01, 8), (0x02, 12)), REAR: ((0x04, 15), (0x08, 19))}
 FORCE_BYTE = {FRONT: 22, REAR: 23}
 
 
-def report(buttons=0, lx=128, ly=128, rx=128, ry=128, fingers=None, forces=None,
-           kill=False):
+def report(buttons=0, lx=128, ly=128, rx=128, ry=128, fingers=None, forces=None):
     """fingers: {FRONT|REAR: [(x, y), ...]} in panel units, at most 2 per panel.
     forces: {FRONT|REAR: 1-128}; missing means the plugin's default (128)."""
     r = bytearray(64)
@@ -813,7 +815,6 @@ def report(buttons=0, lx=128, ly=128, rx=128, ry=128, fingers=None, forces=None,
     for bit, flag in KERNEL_BUTTON_BITS.items():
         if buttons & bit:
             r[11] |= flag
-    r[18] = 1 if kill else 0
     return bytes(r)
 
 
@@ -995,11 +996,21 @@ def cmd_pinch(args):
     send(touch_steps(port, forces, path, secs))
 
 
+# Quitting a game the way a person does: PS shows the game's LiveArea page,
+# then a finger peels the page off from its top-right corner, which closes
+# the app. The swipe is systemshock-vita's (docs/TESTING.md). KILL_WAIT_S
+# lets LiveArea come up before the swipe.
+KILL_WAIT_S = 1.5
+KILL_PEEL = ((885, 60), (300, 450), 0.6)
+
+
 def cmd_kill():
-    # The plugin only kills once it has seen the command at rest since the
-    # last kill, and it acts on its own thread: neutral, command, neutral.
-    send([(NEUTRAL, 0.3), (report(kill=True), 0.7), (NEUTRAL, 0.3)])
-    print("kill sent; check with a shot (it only works in games that read touch)")
+    send([(report(buttons=BUTTONS["PS"]), 0.15)])
+    time.sleep(KILL_WAIT_S)
+    (x1, y1), (x2, y2), secs = KILL_PEEL
+    send(touch_steps(FRONT, {},
+                     lambda t: [(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)], secs))
+    print("PS and peel sent; check with a shot that LiveArea's page is gone")
 
 
 # ---- status ----

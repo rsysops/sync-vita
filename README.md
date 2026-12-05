@@ -151,8 +151,9 @@ others it stays silent until the PC stops listening, and `status` says so).
 ./src/linux/vitactl.py touch --rear 480 272    # the rear touchpad, behind that pixel
 ```
 
-Input works with or without the video. `kill` quits the running game (games
-that read the touch screen).
+Input works with or without the video. `kill` quits the running game the way
+you would: PS, then it peels the game's LiveArea page off. Run it from inside
+the game.
 
 ### Files
 

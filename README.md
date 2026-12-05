@@ -9,10 +9,9 @@ kernel plugin for the Vita plus a small Linux tool, `vitactl.py`.
 </p>
 
 <p align="center"><em>
-  Fully automated: Claude (Anthropic's AI, in Claude Code) drove the Vita with
-  <code>vitactl.py</code>, from the LiveArea tour to the file sent over
-  VitaShell's FTP, and recorded it with <code>vitactl.py record</code>. No
-  hands on the Vita.
+  Fully automated: Claude drove the Vita with <code>vitactl.py</code>,
+  from the LiveArea tour to the file sent over VitaShell's FTP, and recorded
+  it with <code>vitactl.py record</code>. No hands on the Vita.
 </em></p>
 
 ## Thanks

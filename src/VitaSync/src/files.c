@@ -27,6 +27,11 @@
 #define IDLE_TICK_US		(1000 * 1000)
 #define CANCEL_WAIT_US		(100 * 1000)
 
+/* Mode of the files and folders created. 0777 as VitaShell's FTP: user and
+ * system rw (the Vita keeps 0606 on ux0:). Up to build 129 files were made
+ * with 6, system only: apps couldn't open, replace or delete them. */
+#define CREATE_MODE	0777
+
 /* One physically contiguous block: the request, the response, the data. */
 #define REQ_OFF		0
 #define RESP_OFF	1024
@@ -416,7 +421,7 @@ static int do_put(const char *path, unsigned long long size, unsigned int flags)
 		memcpy(tmp_path, path, n);
 		memcpy(tmp_path + n, ".vstmp", sizeof(".vstmp"));
 	}
-	fd = ksceIoOpen(tmp_path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 6);
+	fd = ksceIoOpen(tmp_path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, CREATE_MODE);
 	if (fd < 0)
 		return respond(fd, 0, 0, NULL);
 
@@ -534,7 +539,7 @@ static int serve(void)
 	case FILES_OP_LIST:	ret = do_list(path); break;
 	case FILES_OP_GET:	ret = do_get(path, q->arg); break;
 	case FILES_OP_PUT:	ret = do_put(path, q->arg, q->flags); break;
-	case FILES_OP_MKDIR:	ret = respond(ksceIoMkdir(path, 0777), 0, 0, NULL); break;
+	case FILES_OP_MKDIR:	ret = respond(ksceIoMkdir(path, CREATE_MODE), 0, 0, NULL); break;
 	case FILES_OP_REMOVE:	ret = do_remove(path); break;
 	case FILES_OP_RMDIR:	ret = respond(ksceIoRmdir(path), 0, 0, NULL); break;
 	case FILES_OP_RENAME:	ret = do_rename(path, path2, q->flags); break;

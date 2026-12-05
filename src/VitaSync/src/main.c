@@ -956,13 +956,13 @@ static void pc_hid_send_input_heartbeat(void)
 	hb[61] = (unsigned char)(speaker_state() & 3);
 	hb[63] =
 #if defined(PLANES_PROBE)
-		131;
+		134;
 #elif defined(USB_PROBE)
-		130;
+		133;
 #else
-		129;
+		132;
 #endif
-	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only), 129 no quit-the-game (report byte 18 ignored: ksceAppMgrKillProcess crashed the Vita), 130 = 129 + USB probe (test only), 131 = 129 + display planes probe (test only) */
+	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only), 129 no quit-the-game (report byte 18 ignored: ksceAppMgrKillProcess crashed the Vita), 130 = 129 + USB probe (test only), 131 = 129 + display planes probe (test only), 132 pushed files readable by apps (created 0777, was 6: system only), 133 = 132 + USB probe (test only), 134 = 132 + display planes probe (test only) */
 
 	ep2_try_send(hb);
 	touch_patched_reads[SCE_TOUCH_PORT_FRONT] = 0;

@@ -33,7 +33,7 @@ send it buttons, sticks and touches over USB.
 
 Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
   vitactl.py ls [PATH]                 list a folder (default ux0:)
-  vitactl.py stat PATH                 size and date
+  vitactl.py stat PATH                 size, date and mode (0606: apps may read/write)
   vitactl.py pull [-r] REMOTE [LOCAL]  copy to the PC (-r: a folder)
   vitactl.py push [-r] LOCAL REMOTE    copy to the Vita (REMOTE ending in / or
                                        an existing folder: into it)
@@ -1396,7 +1396,10 @@ def confirm(question, yes):
 
 def describe(st):
     kind = "folder" if st["is_dir"] else f"{st['size']} bytes"
-    return f"{kind}, {st['mtime']}" if st["mtime"] else kind
+    if st["mtime"]:
+        kind = f"{kind}, {st['mtime']}"
+    # 0400/0200: an app may read/write; 0004/0002: the system only.
+    return f"{kind}, mode {st['mode'] & 0o777:04o}"
 
 
 def cmd_ls(v, path):

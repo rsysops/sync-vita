@@ -49,6 +49,19 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   overlay shows during a capture (System Shock's counter read 42 with the
   volume bar up, 60 before), against the same with `watch stop`.
 
+## Input
+
+- **Taps don't reach the system message box.** A game's `sceMsgDialog`
+  (System Shock's "data files are missing" box, user message, one OK button)
+  ignores `touch` on its OK, while a tap by hand closes it (checked
+  2026-12-06, build 132). The same game's system keyboard (`sceImeDialog`)
+  takes `touch` fine, keys and Enter. So the message box reads the touch
+  panel by a path the hooks in `main.c` don't patch. Lead: find which
+  export the dialog uses (SceShell or SceCommonDialog), for example by
+  logging which hook fires during a tap on each dialog. Buttons work: × takes
+  two presses there, but so it does by hand (the first press only shows
+  the focus).
+
 ## VitaShell's USB transfer: a rare ~30 s hang
 
 Twice on 2026-11-25 (build 111), after input sent into VitaShell during a

@@ -101,6 +101,16 @@ probe flavour writes its lines directly instead.
 
 ## File transfer
 
+- **File transfer stops answering, then the Vita freezes** (twice on
+  2026-12-06, build 132, System Shock's profile build running). Both times
+  after a `record` of 80-90 s (the second time with a `pull` of a ~10 MB
+  file every few seconds during it): then `pull`, `stat` and `ls` gave "no answer from the
+  plugin" or "USB: timed out" while video and input still worked. The
+  first time `watch stop`/`watch start` followed (the UVC probe failed,
+  then the Vita left USB); the second time nothing was sent, and 15 s later
+  the video and the heartbeat had stopped too. A reboot fixed both. Lead:
+  the file thread blocked in a bulk transfer while the video stream runs;
+  try `pull` of a big file in a loop during `record` to reproduce.
 - Show dates in the PC's local time (the Vita reports UTC).
 - `push`/`pull` resuming at an offset (GET already takes one).
 

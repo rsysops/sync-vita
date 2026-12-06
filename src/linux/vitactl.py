@@ -1104,6 +1104,25 @@ def cmd_status():
                        2: "muted (firmware not recognised)",
                        3: "muted (playing it failed)"}[hb[61] & 3]
             print(f"Vita speaker: {speaker}")
+    if build >= 135:
+        print_files_state(hb[5], hb[6], hb[58])
+
+
+FILES_WHERE = ("waits for the PC", "waits for a request", "waits for a response to go",
+               "waits for GET/LIST data to go", "waits for PUT data",
+               "in ksceUdcdReqRecv", "in ksceUdcdReqSend", "in ksceUdcdReqCancelAll",
+               "waits for a cancelled request", "in the filesystem")
+
+
+def print_files_state(st, cancels, timeouts):
+    """Heartbeat bytes 5, 6, 58 (build 135+): the plugin's file thread."""
+    where = FILES_WHERE[st & 0x0F] if (st & 0x0F) < len(FILES_WHERE) else f"state {st & 0x0F}"
+    queued = [w for bit, w in ((0x20, "receive"), (0x10, "send")) if st & bit]
+    print(f"file thread: {where}, {'moving' if st & 0x80 else 'still'}"
+          f"{', queued: ' + ' + '.join(queued) if queued else ''}"
+          f"{'' if st & 0x40 else ', offline'}; since boot: "
+          f"{timeouts} timeouts, {cancels & 0x0F} cancels not returned, "
+          f"{cancels >> 4} returned late")
 
 
 # ---- files over USB (plugin build 119+) ----

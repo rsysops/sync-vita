@@ -61,6 +61,34 @@ static unsigned char req_copy[FILES_REQ_SIZE];
 static char tmp_path[FILES_REQ_SIZE];
 static unsigned int my_gen;
 
+/* Diagnostics (build 135, heartbeat bytes 5, 6 and 58; files_heartbeat()):
+ * where the thread is (FS_*), whether it moved since the last heartbeat,
+ * and counters since boot. Written by the thread and the USB callbacks,
+ * read by the heartbeat: plain bytes, no lock. */
+enum {
+	FS_OFFLINE	= 0,	/* waits for the PC */
+	FS_IDLE		= 1,	/* waits for a request */
+	FS_SEND_WAIT	= 2,	/* waits for a response or listing to go */
+	FS_DATA_WAIT	= 3,	/* waits for GET/LIST data to go */
+	FS_PUT_WAIT	= 4,	/* waits for PUT data to come */
+	FS_UDCD_RECV	= 5,	/* inside ksceUdcdReqRecv */
+	FS_UDCD_SEND	= 6,	/* inside ksceUdcdReqSend */
+	FS_UDCD_CANCEL	= 7,	/* inside ksceUdcdReqCancelAll / ClearFIFO */
+	FS_CANCEL_WAIT	= 8,	/* waits for a cancelled request to come back */
+	FS_IO		= 9,	/* in the filesystem */
+};
+static volatile unsigned char diag_where;
+static volatile unsigned int diag_moves, diag_moves_seen;
+static volatile unsigned int diag_cancel_late;	/* never came back */
+static volatile unsigned int diag_stale_done;	/* came back after that */
+static volatile unsigned int diag_timeouts;	/* 5 s waits that ran out */
+
+static void at(unsigned char where)
+{
+	diag_where = where;
+	diag_moves++;
+}
+
 static const char *const allowed[] = {
 	"ux0:", "ur0:", "uma0:", "imc0:", "xmc0:", "grw0:",
 };
@@ -88,6 +116,8 @@ static int str_starts(const char *s, const char *prefix)
 
 static void out_done(SceUdcdDeviceRequest *r)
 {
+	if (!out_owned)
+		diag_stale_done++;
 	out_rc = r->returnCode;
 	out_len = r->transmitted;
 	out_owned = 0;
@@ -96,6 +126,8 @@ static void out_done(SceUdcdDeviceRequest *r)
 
 static void in_done(SceUdcdDeviceRequest *r)
 {
+	if (!in_owned)
+		diag_stale_done++;
 	in_rc = r->returnCode;
 	in_owned = 0;
 	ksceKernelSetEventFlag(ev_id, EV_IN);
@@ -116,8 +148,11 @@ static unsigned int wait_bits(unsigned int bits, unsigned int timeout_us)
 	SceUInt to = timeout_us;
 
 	if (ksceKernelWaitEventFlag(ev_id, bits, SCE_EVENT_WAITOR |
-				    SCE_EVENT_WAITCLEAR_PAT, &seen, &to) < 0)
+				    SCE_EVENT_WAITCLEAR_PAT, &seen, &to) < 0) {
+		if (timeout_us >= DATA_TIMEOUT_US)
+			diag_timeouts++;
 		return 0;
+	}
 	return seen & bits;
 }
 
@@ -141,6 +176,7 @@ static int queue_out(unsigned char *buf, unsigned int size)
 		.physicalAddress = NULL
 	};
 	out_owned = 1;
+	at(FS_UDCD_RECV);
 	ret = ksceUdcdReqRecv(&out_req);
 	if (ret < 0)
 		out_owned = 0;
@@ -167,6 +203,7 @@ static int queue_in(unsigned char *buf, unsigned int size)
 		.physicalAddress = NULL
 	};
 	in_owned = 1;
+	at(FS_UDCD_SEND);
 	ret = ksceUdcdReqSend(&in_req);
 	if (ret < 0)
 		in_owned = 0;
@@ -182,10 +219,14 @@ static void cancel_out(void)
 
 	if (!out_owned)
 		return;
+	at(FS_UDCD_CANCEL);
 	ksceUdcdReqCancelAll(ep_out);
 	ksceUdcdClearFIFO(ep_out);
+	at(FS_CANCEL_WAIT);
 	for (i = 0; i < CANCEL_WAIT_US / 1000 && out_owned; i++)
 		ksceKernelDelayThread(1000);
+	if (out_owned)
+		diag_cancel_late++;
 	out_owned = 0;
 	clear_bits(EV_OUT);
 }
@@ -196,10 +237,14 @@ static void cancel_in(void)
 
 	if (!in_owned)
 		return;
+	at(FS_UDCD_CANCEL);
 	ksceUdcdReqCancelAll(ep_in);
 	ksceUdcdClearFIFO(ep_in);
+	at(FS_CANCEL_WAIT);
 	for (i = 0; i < CANCEL_WAIT_US / 1000 && in_owned; i++)
 		ksceKernelDelayThread(1000);
+	if (in_owned)
+		diag_cancel_late++;
 	in_owned = 0;
 	clear_bits(EV_IN);
 }
@@ -216,6 +261,7 @@ static int send_wait(unsigned char *buf, unsigned int len)
 
 	if (!still_ours() || queue_in(buf, len) < 0)
 		return FILES_E_TIMEOUT;
+	at(FS_SEND_WAIT);
 	seen = wait_bits(EV_IN | EV_WAKE, DATA_TIMEOUT_US);
 	if (!(seen & EV_IN) || in_rc < 0) {
 		cancel_in();
@@ -266,6 +312,7 @@ static int send_data(unsigned int len)
 		return FILES_E_TIMEOUT;
 	if (!still_ours() || queue_in(mem + DATA_OFF, len) < 0)
 		return FILES_E_TIMEOUT;
+	at(FS_DATA_WAIT);
 	seen = wait_bits(EV_IN | EV_OUT | EV_WAKE, DATA_TIMEOUT_US);
 	if (seen & EV_OUT) {
 		cancel_in();
@@ -370,7 +417,10 @@ static int do_get(const char *path, unsigned long long offset)
 	ret = respond(0, st.st_mode, left, &st.st_mtime);
 	while (ret == 0 && left > 0) {
 		unsigned int n = left > FILES_CHUNK ? FILES_CHUNK : (unsigned int)left;
-		int got = ksceIoRead(fd, mem + DATA_OFF, n);
+		int got;
+
+		at(FS_IO);
+		got = ksceIoRead(fd, mem + DATA_OFF, n);
 
 		/* The file shrank under us: stop; the PC times out. */
 		if (got != (int)n) {
@@ -440,6 +490,7 @@ static int do_put(const char *path, unsigned long long size, unsigned int flags)
 			status = FILES_E_TIMEOUT;
 			break;
 		}
+		at(FS_PUT_WAIT);
 		seen = wait_bits(EV_OUT | EV_WAKE, DATA_TIMEOUT_US);
 		if (!(seen & EV_OUT)) {
 			cancel_out();
@@ -454,6 +505,7 @@ static int do_put(const char *path, unsigned long long size, unsigned int flags)
 		/* After a write error, keep reading what the PC sends (it
 		 * doesn't know yet), then report the error. */
 		if (status == 0) {
+			at(FS_IO);
 			ret = ksceIoWrite(fd, mem + DATA_OFF, n);
 			if (ret != (int)n)
 				status = ret < 0 ? ret : FILES_E_SHORT;
@@ -534,6 +586,7 @@ static int serve(void)
 			return respond(FILES_E_REFUSED, 0, 0, NULL) == 1;
 	}
 
+	at(FS_IO);
 	switch (q->op) {
 	case FILES_OP_STAT:	ret = do_stat(path); break;
 	case FILES_OP_LIST:	ret = do_list(path); break;
@@ -557,6 +610,7 @@ static int files_thread(SceSize args, void *argp)
 	my_gen = online_gen - 1;
 	while (!exiting) {
 		if (!online) {
+			at(FS_OFFLINE);
 			wait_bits(EV_WAKE, IDLE_TICK_US);
 			continue;
 		}
@@ -575,6 +629,7 @@ static int files_thread(SceSize args, void *argp)
 				wait_bits(EV_WAKE, 100 * 1000);
 				continue;
 			}
+			at(FS_IDLE);
 			seen = wait_bits(EV_OUT | EV_WAKE, IDLE_TICK_US);
 			if (!(seen & EV_OUT))
 				continue;
@@ -674,4 +729,24 @@ void files_set_online(int on)
 	online = on ? 1 : 0;
 	online_gen++;
 	ksceKernelSetEventFlag(ev_id, EV_WAKE);
+}
+
+static unsigned char sat(unsigned int v, unsigned int max)
+{
+	return (unsigned char)(v > max ? max : v);
+}
+
+void files_heartbeat(unsigned char *state, unsigned char *cancels,
+		     unsigned char *timeouts)
+{
+	unsigned int moves = diag_moves;
+
+	*state = (unsigned char)((diag_where & 0x0F) |
+				 (in_owned ? 0x10 : 0) | (out_owned ? 0x20 : 0) |
+				 (online ? 0x40 : 0) |
+				 (moves != diag_moves_seen ? 0x80 : 0));
+	diag_moves_seen = moves;
+	*cancels = (unsigned char)(sat(diag_cancel_late, 15) |
+				   (sat(diag_stale_done, 15) << 4));
+	*timeouts = sat(diag_timeouts, 255);
 }

@@ -109,8 +109,19 @@ probe flavour writes its lines directly instead.
   first time `watch stop`/`watch start` followed (the UVC probe failed,
   then the Vita left USB); the second time nothing was sent, and 15 s later
   the video and the heartbeat had stopped too. A reboot fixed both. Lead:
-  the file thread blocked in a bulk transfer while the video stream runs;
-  try `pull` of a big file in a loop during `record` to reproduce.
+  the file thread blocked in a bulk transfer while the video stream runs.
+  **Not reproduced** on 2026-12-06 with build 135 (= 132 + the file
+  thread's state in the heartbeat), in three 10-minute runs of back-to-back
+  90 s `record`s: 131 pulls of a 14 MB file every 3 s; 211 pulls each cut
+  off 0.3-1.5 s in and followed by a full pull; 120 pulls with System
+  Shock's profile build in game. No failure; the thread always reported
+  0 timeouts and 0 cancels not returned. If it comes back, run
+  `vitactl.py status` before rebooting: its "file thread" line (build 135+)
+  says where the thread stopped (in a SceUdcd call, in the filesystem, or
+  waiting) and counts timeouts and cancels. Weak spot in the code, not seen
+  to fire: `cancel_in()`/`cancel_out()` in `files.c` reuse the request
+  after 100 ms even if SceUdcd hasn't returned it (counted as "cancels not
+  returned").
 - Show dates in the PC's local time (the Vita reports UTC).
 - `push`/`pull` resuming at an offset (GET already takes one).
 

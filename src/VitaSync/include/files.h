@@ -119,4 +119,19 @@ void files_fini(void);
  * USB callbacks and hooks. */
 void files_set_online(int online);
 
+/* Heartbeat (build 135), for finding where the file thread stops:
+ * state: bits 0-3 where the thread is (0 waits for the PC, 1 waits for a
+ *        request, 2 waits for a response to go, 3 waits for GET/LIST data
+ *        to go, 4 waits for PUT data, 5 in ksceUdcdReqRecv, 6 in
+ *        ksceUdcdReqSend, 7 in ksceUdcdReqCancelAll/ClearFIFO, 8 waits for
+ *        a cancelled request to come back, 9 in the filesystem), 0x10 a
+ *        send is queued, 0x20 a receive is queued, 0x40 online, 0x80 the
+ *        thread moved since the last call;
+ * cancels: low nibble, cancelled requests that hadn't come back after
+ *        100 ms (their structure was reused anyway); high nibble, requests
+ *        that came back after being given up (max 15 each, since boot);
+ * timeouts: 5 s waits that ran out (max 255, since boot). */
+void files_heartbeat(unsigned char *state, unsigned char *cancels,
+		     unsigned char *timeouts);
+
 #endif

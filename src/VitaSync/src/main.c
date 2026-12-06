@@ -15,6 +15,7 @@
 #include "uvc.h"
 #include "audio.h"
 #include "files.h"
+#include "cast.h"
 #include "speaker.h"
 
 /* Debug log (make DEBUG=1): lines are buffered and written to
@@ -835,6 +836,7 @@ static int sysevent_handler(int resume, int eventid, void *args, void *opt)
 		going_down = 1;		/* uvc_thread sends no more frames */
 		/* No file transfer either: file IO blocks a shutdown. */
 		files_set_online(0);
+		cast_set_online(0);
 		stream = 0;
 		/* Each repeated event cancels again while the frame hasn't
 		 * completed. */
@@ -959,13 +961,13 @@ static void pc_hid_send_input_heartbeat(void)
 	files_heartbeat(&hb[5], &hb[6], &hb[58]);
 	hb[63] =
 #if defined(PLANES_PROBE)
-		137;
+		140;
 #elif defined(USB_PROBE)
-		136;
+		139;
 #else
-		135;
+		138;
 #endif
-	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only), 129 no quit-the-game (report byte 18 ignored: ksceAppMgrKillProcess crashed the Vita), 130 = 129 + USB probe (test only), 131 = 129 + display planes probe (test only), 132 pushed files readable by apps (created 0777, was 6: system only), 133 = 132 + USB probe (test only), 134 = 132 + display planes probe (test only), 135 file thread state in the heartbeat (bytes 5, 6, 58), 136 = 135 + USB probe (test only), 137 = 135 + display planes probe (test only) */
+	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only), 129 no quit-the-game (report byte 18 ignored: ksceAppMgrKillProcess crashed the Vita), 130 = 129 + USB probe (test only), 131 = 129 + display planes probe (test only), 132 pushed files readable by apps (created 0777, was 6: system only), 133 = 132 + USB probe (test only), 134 = 132 + display planes probe (test only), 135 file thread state in the heartbeat (bytes 5, 6, 58), 136 = 135 + USB probe (test only), 137 = 135 + display planes probe (test only), 138 cast interface 6 (bulk OUT, counted only), 139 = 138 + USB probe (test only), 140 = 138 + display planes probe (test only) */
 
 	ep2_try_send(hb);
 	touch_patched_reads[SCE_TOUCH_PORT_FRONT] = 0;
@@ -1343,6 +1345,19 @@ static int uvc_udcd_process_request(int recipient, int arg, SceUdcdEP0DeviceRequ
 			break;
 		}
 		break;
+	case USB_CTRLTYPE_DIR_DEVICE2HOST |
+	     USB_CTRLTYPE_TYPE_VENDOR |
+	     USB_CTRLTYPE_REC_INTERFACE: /* 0xC1 */
+		/* Cast counters (cast.h). */
+		if ((req->wIndex & 0xFF) == CAST_INTERFACE &&
+		    req->bRequest == CAST_REQ_STATS) {
+			static struct cast_stats stats __attribute__((aligned(64)));
+
+			cast_get_stats(&stats);
+			usb_ep0_req_send(&stats, req->wLength < sizeof(stats) ?
+					 req->wLength : sizeof(stats));
+		}
+		break;
 	case USB_CTRLTYPE_DIR_HOST2DEVICE |
 	     USB_CTRLTYPE_TYPE_CLASS |
 	     USB_CTRLTYPE_REC_INTERFACE: /* 0x21 */
@@ -1455,6 +1470,7 @@ static int uvc_udcd_attach(int usb_version, void *user_data)
 	pc_hid_start_receive();
 	BC(bc_attach_step, 9);
 	files_set_online(1);
+	cast_set_online(1);
 
 #if defined(DISPLAY_OFF_OLED)
 	prev_brightness = ksceOledGetBrightness();
@@ -1478,6 +1494,7 @@ static void uvc_udcd_detach(void *user_data)
 	BC(bc_detach_step, 1);
 	audio_set_streaming(0);
 	files_set_online(0);
+	cast_set_online(0);
 	uvc_handle_video_abort();
 	BC(bc_detach_step, 2);
 	ksceUdcdReqCancelAll(&endpoints[3]);
@@ -1534,7 +1551,7 @@ static int uvc_driver_stop(int size, void *p, void *user_data)
 
 static SceUdcdDriver uvc_udcd_driver = {
 	.driverName			= UVC_DRIVER_NAME,
-	.numEndpoints			= 7,
+	.numEndpoints			= 8,
 	.endpoints			= endpoints,
 	.interface			= &interface,
 	.descriptor_hi			= &devdesc_hi,
@@ -2286,6 +2303,8 @@ static void usb_yield(void)
 	files_set_online(0);
 	ksceUdcdReqCancelAll(&endpoints[5]);
 	ksceUdcdReqCancelAll(&endpoints[6]);
+	cast_set_online(0);
+	ksceUdcdReqCancelAll(&endpoints[7]);
 	PROBE("  yield: all requests cancelled");
 }
 
@@ -2980,6 +2999,9 @@ int module_start(SceSize argc, const void *args)
 	/* File transfer (vitactl.py ls/push/pull): optional too. */
 	ret = DCALL(files_init(&endpoints[5], &endpoints[6]));
 
+	/* Cast (PC to Vita): optional too. */
+	ret = DCALL(cast_init(&endpoints[7]));
+
 	/* Last line before uvc_thread runs: from here on only that thread
 	 * writes to the log buffer. */
 	DLOG("module_start: starting uvc_thread\n");
@@ -3036,6 +3058,7 @@ int module_stop(SceSize argc, const void *args)
 
 	audio_fini();
 	files_fini();
+	cast_fini();
 
 	ksceKernelDeleteEventFlag(uvc_event_flag_id);
 	ksceKernelDeleteThread(uvc_thread_id);

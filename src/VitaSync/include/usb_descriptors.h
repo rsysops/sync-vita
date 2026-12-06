@@ -340,9 +340,17 @@ _Static_assert(sizeof(audio_ep_extra) == 9, "audio endpoint extra size");
 #define FILES_EP_OUT		6
 #define FILES_DESC_BYTES	(USB_DT_INTERFACE_SIZE + 2 * USB_DT_ENDPOINT_SIZE)
 
+/*
+ * Cast (build 138): a vendor-specific interface with one bulk OUT endpoint,
+ * PC to Vita. vitactl.py claims it through usbdevfs (src/cast.c).
+ */
+#define CAST_INTERFACE		6
+#define CAST_EP_OUT		7
+#define CAST_DESC_BYTES		(USB_DT_INTERFACE_SIZE + USB_DT_ENDPOINT_SIZE)
+
 /* Endpoint blocks */
 static
-struct SceUdcdEndpoint endpoints[7] = {
+struct SceUdcdEndpoint endpoints[8] = {
 	{USB_ENDPOINT_OUT, 0, 0, 0},
 	{USB_ENDPOINT_IN, 1, 0, 0},
 	{USB_ENDPOINT_IN, 2, 0, 0},
@@ -350,6 +358,7 @@ struct SceUdcdEndpoint endpoints[7] = {
 	{USB_ENDPOINT_IN, AUDIO_EP_IN, 0, 0},
 	{USB_ENDPOINT_IN, FILES_EP_IN, 0, 0},
 	{USB_ENDPOINT_OUT, FILES_EP_OUT, 0, 0},
+	{USB_ENDPOINT_OUT, CAST_EP_OUT, 0, 0},
 };
 
 /* Interface */
@@ -357,7 +366,7 @@ static
 struct SceUdcdInterface interface = {
 	.expectNumber		= -1,
 	.interfaceNumber	= 0,
-	.numInterfaces		= 6
+	.numInterfaces		= 7
 };
 
 /* String descriptors */
@@ -396,7 +405,7 @@ struct SceUdcdDeviceDescriptor devdesc_hi = {
 
 /* Hi-Speed endpoint descriptors */
 static
-struct SceUdcdEndpointDescriptor endpdesc_hi[7] = {
+struct SceUdcdEndpointDescriptor endpdesc_hi[8] = {
 	/* Video Streaming endpoint */
 	{
 		USB_DT_ENDPOINT_SIZE, USB_DT_ENDPOINT,
@@ -428,12 +437,17 @@ struct SceUdcdEndpointDescriptor endpdesc_hi[7] = {
 		USB_DT_ENDPOINT_SIZE, USB_DT_ENDPOINT,
 		USB_ENDPOINT_OUT | FILES_EP_OUT, USB_ENDPOINT_TYPE_BULK, 0x200, 0x00
 	},
+	/* Cast: bulk OUT */
+	{
+		USB_DT_ENDPOINT_SIZE, USB_DT_ENDPOINT,
+		USB_ENDPOINT_OUT | CAST_EP_OUT, USB_ENDPOINT_TYPE_BULK, 0x200, 0x00
+	},
 	{0}
 };
 
 /* Hi-Speed interface descriptor */
 static
-struct SceUdcdInterfaceDescriptor interdesc_hi[8] = {
+struct SceUdcdInterfaceDescriptor interdesc_hi[9] = {
 	{	/* Standard Video Control Interface Descriptor */
 		USB_DT_INTERFACE_SIZE,
 		USB_DT_INTERFACE,
@@ -493,18 +507,25 @@ struct SceUdcdInterfaceDescriptor interdesc_hi[8] = {
 		0xFF, 0x00, 0x00, 0,
 		&endpdesc_hi[4], NULL, 0
 	},
+	{	/* Cast: vendor-specific, bulk OUT */
+		USB_DT_INTERFACE_SIZE, USB_DT_INTERFACE,
+		CAST_INTERFACE, 0, 1,
+		0xFF, 0x00, 0x00, 0,
+		&endpdesc_hi[6], NULL, 0
+	},
 	{0}
 };
 
 /* Hi-Speed settings */
 static
-struct SceUdcdInterfaceSettings settings_hi[6] = {
+struct SceUdcdInterfaceSettings settings_hi[7] = {
 	{&interdesc_hi[0], 0, 1},
 	{&interdesc_hi[1], 0, 1},
 	{&interdesc_hi[2], 0, 1},
 	{&interdesc_hi[3], 0, 1},
 	{&interdesc_hi[4], 0, 2},	/* audio streaming: alternates 0 and 1 */
 	{&interdesc_hi[6], 0, 1},	/* file transfer */
+	{&interdesc_hi[7], 0, 1},	/* cast */
 };
 
 /* Hi-Speed configuration descriptor */
@@ -515,8 +536,8 @@ struct SceUdcdConfigDescriptor confdesc_hi = {
 	    (USB_DT_CONFIG_SIZE + 3 * USB_DT_INTERFACE_SIZE + 3 * USB_DT_ENDPOINT_SIZE +
 		sizeof(video_control_descriptors) +
 		sizeof(video_streaming_descriptors) + sizeof(hiddesc) +
-		AUDIO_DESC_BYTES + FILES_DESC_BYTES),	/* wTotalLength */
-	6,			/* bNumInterfaces */
+		AUDIO_DESC_BYTES + FILES_DESC_BYTES + CAST_DESC_BYTES),	/* wTotalLength */
+	7,			/* bNumInterfaces */
 	1,			/* bConfigurationValue */
 	0,			/* iConfiguration */
 	0x80,			/* bmAttributes */
@@ -556,7 +577,7 @@ struct SceUdcdDeviceDescriptor devdesc_full = {
 
 /* Full-Speed endpoint descriptors */
 static
-struct SceUdcdEndpointDescriptor endpdesc_full[7] = {
+struct SceUdcdEndpointDescriptor endpdesc_full[8] = {
 	{
 		USB_DT_ENDPOINT_SIZE, USB_DT_ENDPOINT,
 		USB_ENDPOINT_IN | 0x01, USB_ENDPOINT_TYPE_BULK, 0x40, 0x00
@@ -585,12 +606,17 @@ struct SceUdcdEndpointDescriptor endpdesc_full[7] = {
 		USB_DT_ENDPOINT_SIZE, USB_DT_ENDPOINT,
 		USB_ENDPOINT_OUT | FILES_EP_OUT, USB_ENDPOINT_TYPE_BULK, 0x40, 0x00
 	},
+	/* Cast: bulk OUT */
+	{
+		USB_DT_ENDPOINT_SIZE, USB_DT_ENDPOINT,
+		USB_ENDPOINT_OUT | CAST_EP_OUT, USB_ENDPOINT_TYPE_BULK, 0x40, 0x00
+	},
 	{0}
 };
 
 /* Full-Speed interface descriptor */
 static
-struct SceUdcdInterfaceDescriptor interdesc_full[8] = {
+struct SceUdcdInterfaceDescriptor interdesc_full[9] = {
 	{	/* Standard Video Control Interface Descriptor */
 		USB_DT_INTERFACE_SIZE,
 		USB_DT_INTERFACE,
@@ -650,18 +676,25 @@ struct SceUdcdInterfaceDescriptor interdesc_full[8] = {
 		0xFF, 0x00, 0x00, 0,
 		&endpdesc_full[4], NULL, 0
 	},
+	{	/* Cast: vendor-specific, bulk OUT */
+		USB_DT_INTERFACE_SIZE, USB_DT_INTERFACE,
+		CAST_INTERFACE, 0, 1,
+		0xFF, 0x00, 0x00, 0,
+		&endpdesc_full[6], NULL, 0
+	},
 	{0}
 };
 
 /* Full-Speed settings */
 static
-struct SceUdcdInterfaceSettings settings_full[6] = {
+struct SceUdcdInterfaceSettings settings_full[7] = {
 	{&interdesc_full[0], 0, 1},
 	{&interdesc_full[1], 0, 1},
 	{&interdesc_full[2], 0, 1},
 	{&interdesc_full[3], 0, 1},
 	{&interdesc_full[4], 0, 2},	/* audio streaming: alternates 0 and 1 */
 	{&interdesc_full[6], 0, 1},	/* file transfer */
+	{&interdesc_full[7], 0, 1},	/* cast */
 };
 
 /* Full-Speed configuration descriptor */
@@ -672,8 +705,8 @@ struct SceUdcdConfigDescriptor confdesc_full = {
 	    (USB_DT_CONFIG_SIZE + 3 * USB_DT_INTERFACE_SIZE + 3 * USB_DT_ENDPOINT_SIZE +
 		sizeof(video_control_descriptors) +
 		sizeof(video_streaming_descriptors) + sizeof(hiddesc) +
-		AUDIO_DESC_BYTES + FILES_DESC_BYTES),	/* wTotalLength */
-	6,			/* bNumInterfaces */
+		AUDIO_DESC_BYTES + FILES_DESC_BYTES + CAST_DESC_BYTES),	/* wTotalLength */
+	7,			/* bNumInterfaces */
 	1,			/* bConfigurationValue */
 	0,			/* iConfiguration */
 	0x80,			/* bmAttributes */

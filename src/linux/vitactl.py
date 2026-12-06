@@ -30,6 +30,8 @@ send it buttons, sticks and touches over USB.
   vitactl.py kill                      quit the game in front: PS, then peel its
                                        LiveArea page off (run it from the game)
   vitactl.py status                    devices, watch, and what the Vita reports
+  vitactl.py cast --bench [SECONDS]    measure the link to the Vita (build 138+;
+                                       default 10 s)
 
 Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
   vitactl.py ls [PATH]                 list a folder (default ux0:)
@@ -1146,6 +1148,7 @@ S_IFDIR = 0o010000
 USBDEVFS_CLAIMINTERFACE = 0x8004550F
 USBDEVFS_RELEASEINTERFACE = 0x80045510
 USBDEVFS_BULK = 0xC0185502      # _IOWR('U', 2, struct usbdevfs_bulktransfer), 64-bit
+USBDEVFS_CONTROL = 0xC0185500   # _IOWR('U', 0, struct usbdevfs_ctrltransfer), 64-bit
 SCE_ERRORS = {
     0x80010002: "no such file or folder",
     0x80010005: "input/output error",
@@ -1181,17 +1184,21 @@ def find_usb_device():
     return None, None
 
 
-class VitaFiles:
-    def __init__(self):
+class VitaUsb:
+    """One of the plugin's vendor interfaces (class ff), claimed through
+    usbdevfs: its bulk endpoints (numbered by the Vita, so read from sysfs),
+    and one transfer buffer of buf_size bytes."""
+
+    def __init__(self, ifnum, what, missing, buf_size):
         import ctypes
         self.ctypes = ctypes
+        self.ifnum, self.what = ifnum, what
         node, path = find_usb_device()
         if not path:
             raise VitaError("Vita not found (no 054c:1337). Is the plugin running? Check lsusb.")
-        intf = f"{node}/{os.path.basename(node)}:1.{FILES_IF}"
+        intf = f"{node}/{os.path.basename(node)}:1.{ifnum}"
         if read_sysfs(intf + "/bInterfaceClass") != "ff":
-            raise VitaError("the plugin has no file transfer (build 119 or newer needed; "
-                            "vitactl.py status shows the build)")
+            raise VitaError(missing)
         self.ep_in = self.ep_out = None
         for ep in glob.glob(intf + "/ep_*"):
             addr = int(read_sysfs(ep + "/bEndpointAddress") or "0", 16)
@@ -1200,24 +1207,20 @@ class VitaFiles:
                     self.ep_in = addr
                 else:
                     self.ep_out = addr
-        if self.ep_in is None or self.ep_out is None:
-            raise VitaError("the plugin's file interface has no bulk endpoints")
         try:
             self.fd = os.open(path, os.O_RDWR)
         except PermissionError:
             raise VitaError(f"no permission on {path}; {UDEV_HINT}")
         try:
-            fcntl.ioctl(self.fd, USBDEVFS_CLAIMINTERFACE, struct.pack("I", FILES_IF))
+            fcntl.ioctl(self.fd, USBDEVFS_CLAIMINTERFACE, struct.pack("I", ifnum))
         except OSError as e:
             os.close(self.fd)
-            raise VitaError(f"can't claim the file interface: {e}")
-        self.seq = int.from_bytes(os.urandom(4), "little") or 1
-        self.buf = ctypes.create_string_buffer(FILES_CHUNK)
-        self.ping()
+            raise VitaError(f"can't claim the {what} interface: {e}")
+        self.buf = ctypes.create_string_buffer(buf_size)
 
     def close(self):
         try:
-            fcntl.ioctl(self.fd, USBDEVFS_RELEASEINTERFACE, struct.pack("I", FILES_IF))
+            fcntl.ioctl(self.fd, USBDEVFS_RELEASEINTERFACE, struct.pack("I", self.ifnum))
         except OSError:
             pass
         os.close(self.fd)
@@ -1242,6 +1245,29 @@ class VitaFiles:
             if e.errno in (errno.ENODEV, errno.EPROTO, errno.ESHUTDOWN):
                 raise VitaError("the Vita went away (USB transfer opened, or unplugged)")
             raise VitaError(f"USB transfer failed: {e}")
+
+    def control_in(self, request, length, timeout_ms=1000):
+        """Vendor IN control request to this interface (0xC1)."""
+        data = self.ctypes.create_string_buffer(length)
+        arg = bytearray(struct.pack("BBHHHIxxxxQ", 0xC1, request, 0, self.ifnum, length,
+                                    timeout_ms, self.ctypes.addressof(data)))
+        try:
+            n = fcntl.ioctl(self.fd, USBDEVFS_CONTROL, arg, True)
+        except OSError as e:
+            raise VitaError(f"{self.what}: control request failed: {e}")
+        return data.raw[:n]
+
+
+class VitaFiles(VitaUsb):
+    def __init__(self):
+        super().__init__(FILES_IF, "file",
+                         "the plugin has no file transfer (build 119 or newer needed; "
+                         "vitactl.py status shows the build)", FILES_CHUNK)
+        if self.ep_in is None or self.ep_out is None:
+            self.close()
+            raise VitaError("the plugin's file interface has no bulk endpoints")
+        self.seq = int.from_bytes(os.urandom(4), "little") or 1
+        self.ping()
 
     def send(self, data, timeout_ms=FILES_TIMEOUT_MS):
         self.ctypes.memmove(self.buf, data, len(data))
@@ -1632,6 +1658,65 @@ def run_file_command(cmd, args):
             cmd_mv(v, args[0], args[1], yes)
 
 
+# ---- cast (PC to Vita, plugin build 138+) ----
+#
+# The plugin's vendor interface 6 (one bulk OUT endpoint). For now the plugin
+# only counts what arrives: `cast --bench` measures the link. Counters: vendor
+# control request CAST_REQ_STATS. Protocol: src/VitaSync/include/cast.h (keep
+# both in step).
+
+CAST_IF = 6
+CAST_REQ_STATS = 0x01
+CAST_BLOCK = 256 * 1024
+
+
+class VitaCast(VitaUsb):
+    def __init__(self):
+        super().__init__(CAST_IF, "cast",
+                         "the plugin has no cast interface (build 138 or newer needed; "
+                         "vitactl.py status shows the build)", CAST_BLOCK)
+        if self.ep_out is None:
+            self.close()
+            raise VitaError("the plugin's cast interface has no bulk OUT endpoint")
+
+    def stats(self):
+        raw = self.control_in(CAST_REQ_STATS, 64)
+        if len(raw) < 28:
+            raise VitaError(f"cast: short stats ({len(raw)} bytes)")
+        proto, transfers, nbytes, errors, last = struct.unpack_from("<IIQIi", raw)
+        online, = struct.unpack_from("<I", raw, 24)
+        return {"protocol": proto, "transfers": transfers, "bytes": nbytes,
+                "errors": errors, "last_error": last & 0xFFFFFFFF, "online": online}
+
+    def write(self, n, timeout_ms=2000):
+        return self._bulk(self.ep_out, n, timeout_ms)
+
+
+def cmd_cast_bench(seconds):
+    with VitaCast() as c:
+        self_test = bytes(range(256)) * (CAST_BLOCK // 256)
+        c.ctypes.memmove(c.buf, self_test, CAST_BLOCK)
+        before = c.stats()
+        sent, slowest, t0 = 0, 0.0, time.monotonic()
+        while time.monotonic() - t0 < seconds:
+            t1 = time.monotonic()
+            n = c.write(CAST_BLOCK)
+            slowest = max(slowest, time.monotonic() - t1)
+            if n != CAST_BLOCK:
+                raise VitaError(f"cast: wrote {n} of {CAST_BLOCK} bytes")
+            sent += n
+        elapsed = time.monotonic() - t0
+        after = c.stats()
+    got = after["bytes"] - before["bytes"]
+    errors = after["errors"] - before["errors"]
+    print(f"cast bench: {sent / 1e6:.1f} MB in {elapsed:.1f} s = {sent / elapsed / 1e6:.2f} MB/s "
+          f"({sent * 8 / elapsed / 1e6:.0f} Mbit/s), slowest 256 KB write {slowest * 1000:.0f} ms")
+    print(f"Vita counted {got / 1e6:.1f} MB in {after['transfers'] - before['transfers']} "
+          f"transfers, {errors} errors" +
+          (f" (last 0x{after['last_error']:08X})" if errors else "") +
+          ("" if got == sent else f"; MISMATCH: sent {sent} bytes, Vita counted {got}"))
+
+
 # ---- dispatch ----
 
 def run_command(argv):
@@ -1643,6 +1728,11 @@ def run_command(argv):
     if cmd in FILE_COMMANDS:
         run_file_command(cmd, args)
         return
+    if cmd == "cast":
+        if args[:1] == ["--bench"]:
+            cmd_cast_bench(float(args[1]) if len(args) > 1 else 10.0)
+            return
+        raise VitaError("usage: cast --bench [SECONDS]")
     if cmd == "watch":
         sub = args[0] if args else ""
         if sub == "start":

@@ -11,6 +11,9 @@ src/VitaSync/**/*.map
 src/VitaSync/build/
 src/VitaSync/taiHEN/
 
+# Cast app build output (build-cast.sh)
+src/VitaCast/build/
+
 # Python bytecode (vitactl.py)
 __pycache__/
 

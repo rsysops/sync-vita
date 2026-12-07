@@ -40,6 +40,9 @@ add_executable(VitaSyncCast
 add_dependencies(VitaSyncCast vsc_stubs)
 target_include_directories(VitaSyncCast PRIVATE ../VitaSync/include)
 
+# Room for vita-elf-create's tables after the code: see sce_gap.ld.
+target_link_options(VitaSyncCast PRIVATE -Wl,-T,${CMAKE_CURRENT_SOURCE_DIR}/sce_gap.ld)
+
 target_link_libraries(VitaSyncCast
   ${VSC_STUBS}/libVitaSync_stub_weak.a
   SceVideodec_stub

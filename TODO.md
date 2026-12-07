@@ -128,7 +128,8 @@ probe flavour writes its lines directly instead.
 ## Cast (PC to Vita)
 
 Works since plugin build 153 with the VitaSync Cast app (`src/VitaCast`):
-picture, sound, gamepad and touchscreen. Still to do:
+picture, sound, gamepad and touchscreen; build 156 adds a mouse and a
+keyboard, the controls map and the long-press right-click. Still to do:
 
 - **Decoder delay.** The Vita's decoder gives each picture back 5 access
   units after it was given (83 ms at 60 frames/s), although the stream says
@@ -150,9 +151,11 @@ picture, sound, gamepad and touchscreen. Still to do:
   plugin counts it gone only after 500 ms without `vsc_next`, so about half
   a second of messages is dropped as "queue full", then "no app". Harmless,
   but it makes the counters look worse than they are.
-- **Rear touchpad as buttons** triggers by accident when the Vita is held
-  (two or three corners at once, seen 2026-12-07). An option to turn it off
-  (app only: `input.c`).
+- **Sticks as the mouse pointer** (a map target for LSTICK/RSTICK, with a
+  speed), and **scrolling**: the mouse report already has a wheel byte.
+- **Learning a gamepad target** in `map learn`: it only learns keys and
+  mouse buttons (no gamepad on the PC to press); gamepad targets go through
+  the file or `map edit`.
 - **Two fingers** on the touchscreen (hid-multitouch: Contact ID, Contact
   Count), for scrolling and pinching.
 - **Sound on both** the PC and the Vita: cast the default output's monitor
@@ -167,3 +170,4 @@ picture, sound, gamepad and touchscreen. Still to do:
   could become VitaSync's own (any value Sony doesn't use, e.g. `0x5653`).
   Needs `vitactl.py` (`find_hidraw`), `src/linux/70-vitasync.rules` (reinstall)
   and the docs.
+* Stop screen diming & hibernation

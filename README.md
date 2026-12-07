@@ -217,10 +217,15 @@ waits), then:
   output until `cast stop`. A file brings its own sound. `--no-sound` leaves
   sound out; `--av-offset MS` (default 100) is how long the Vita holds the
   sound back to match the picture.
-- **Controls:** while a cast plays, the PC has a gamepad, "SONY PSVita", and
-  a touchscreen, "SONY PSVita Touchscreen". A tap on the Vita clicks the same
-  spot of the picture on the PC. As with any touchscreen, the desktop hides
-  the mouse cursor while you use it. SDL games see a standard controller:
+- **Controls:** while a cast plays, the PC has a gamepad, "SONY PSVita", a
+  touchscreen, "SONY PSVita Touchscreen", and (plugin build 156+) a mouse and
+  a keyboard, "SONY PSVita Mouse" and "SONY PSVita Keyboard". A tap on the
+  Vita clicks the same spot of the picture on the PC, a finger that moves
+  drags, and a finger **held still for half a second right-clicks** there
+  (Cinnamon and most X11 desktops have no long-press right-click of their
+  own). As with any touchscreen, the desktop hides the mouse cursor while you
+  use it. Until you change it (next point), SDL games see a standard
+  controller:
 
 | Vita | Linux | SDL (Xbox layout) |
 |---|---|---|
@@ -232,8 +237,37 @@ waits), then:
 | rear touchpad, upper left / upper right | `BTN_TL2` / `BTN_TR2` | triggers (on or off) |
 | rear touchpad, lower left / lower right | `BTN_THUMBL` / `BTN_THUMBR` | stick clicks |
 
+- **Changing what the controls do:** each Vita control can be a gamepad
+  button, a D-pad direction, a key or key combination, a mouse button, or
+  nothing at all (for the rear touchpad, which is easy to touch by
+  accident). The map lives in `~/.config/vitasync/cast-map.conf`:
+  `[default]`, then profiles that change some of its lines. Three ways to
+  edit it:
+
+  ```bash
+  ./src/linux/vitactl.py map edit             # a window: a list per control, or "Press…"
+  ./src/linux/vitactl.py map learn desktop    # press a Vita control, then a key or click on the PC
+  nano ~/.config/vitasync/cast-map.conf       # by hand: CONTROL = TARGET, e.g. START = KEY_ESC
+  ```
+
+  The first two start from `src/linux/cast-map.example.conf`, which lists
+  every control and target and has a `desktop` profile (rear touchpad off,
+  L and R click, START is Esc, the D-pad is the arrow keys). Then:
+
+  ```bash
+  ./src/linux/vitactl.py cast start --map desktop    # cast with a profile
+  ./src/linux/vitactl.py cast map default            # switch while casting
+  ./src/linux/vitactl.py cast map --show             # what each control does now
+  ```
+
+  Key names are Linux's (`KEY_ESC`, `KEY_LEFTALT+KEY_TAB`), so they name
+  places on a **US keyboard**: on AZERTY, `KEY_Q` types "a". Esc, Enter, Tab,
+  Space, the arrows, F1-F12 and the modifiers are the same everywhere.
+  `LONGPRESS_MS` (default 500, 0 for none: the finger then touches at once)
+  and `MOVE_THRESHOLD` tune the long press. A bad line is refused with its
+  line number when the cast starts.
 - **On the Vita:** hold START + SELECT for 1 s to quit the app (the PC sees
-  those presses too). The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.
+  those presses too, unless the map turns them off). The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.
 - `status` shows how a cast goes: what the PC sent, the Vita's queue and
   drops, pictures decoded and shown, and the sound buffer.
 

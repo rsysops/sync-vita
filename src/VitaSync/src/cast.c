@@ -23,6 +23,7 @@
 #include <psp2kern/kernel/sysmem/data_transfers.h>
 #include <psp2kern/kernel/cpu.h>
 #include <psp2kern/udcd.h>
+#include <stddef.h>
 #include <string.h>
 #include "cast.h"
 
@@ -310,8 +311,9 @@ static struct vsc_input in_sent;	/* what the PC has; zeroes: unknown */
 static volatile SceUInt64 in_last_call;
 static volatile int in_lock;
 
-/* Everything released. The touch keeps the position the PC last got: a
- * release at 0,0 moves the PC's pointer to the top left corner. */
+/* Everything released. The touch and the mouse keep the position the PC
+ * last got: a release at 0,0 moves the PC's pointer to the top left
+ * corner (build 150). */
 static void input_neutral(struct vsc_input *in)
 {
 	memset(in, 0, sizeof(*in));
@@ -321,20 +323,39 @@ static void input_neutral(struct vsc_input *in)
 	in->touch.id = CAST_HID_TOUCH_ID;
 	in->touch.x = in_sent.touch.x;
 	in->touch.y = in_sent.touch.y;
+	in->mouse.id = CAST_HID_MOUSE_ID;
+	in->mouse.x = in_sent.mouse.x;
+	in->mouse.y = in_sent.mouse.y;
+	in->keyboard.id = CAST_HID_KEYBOARD_ID;
 }
+
+/* The four reports inside struct vsc_input, gamepad first. */
+static const struct {
+	unsigned short off, len;
+} in_reports[] = {
+	{offsetof(struct vsc_input, pad), sizeof(struct cast_hid_gamepad)},
+	{offsetof(struct vsc_input, keyboard), sizeof(struct cast_hid_keyboard)},
+	{offsetof(struct vsc_input, mouse), sizeof(struct cast_hid_mouse)},
+	{offsetof(struct vsc_input, touch), sizeof(struct cast_hid_touch)},
+};
 
 /* One report per call at most: EP2 stays busy until the host polls it. */
 static void input_send_changes(const struct vsc_input *want)
 {
+	unsigned int i;
+
 	if (__sync_val_compare_and_swap(&in_lock, 0, 1) != 0)
 		return;
 	if (online) {
-		if (memcmp(&want->pad, &in_sent.pad, sizeof(want->pad)) != 0) {
-			if (cast_hid_send(&want->pad, sizeof(want->pad)) == 0)
-				in_sent.pad = want->pad;
-		} else if (memcmp(&want->touch, &in_sent.touch, sizeof(want->touch)) != 0) {
-			if (cast_hid_send(&want->touch, sizeof(want->touch)) == 0)
-				in_sent.touch = want->touch;
+		for (i = 0; i < sizeof(in_reports) / sizeof(in_reports[0]); i++) {
+			const unsigned char *w = (const unsigned char *)want + in_reports[i].off;
+			unsigned char *sent = (unsigned char *)&in_sent + in_reports[i].off;
+
+			if (memcmp(w, sent, in_reports[i].len) == 0)
+				continue;
+			if (cast_hid_send(w, in_reports[i].len) == 0)
+				memcpy(sent, w, in_reports[i].len);
+			break;
 		}
 	}
 	__sync_synchronize();
@@ -365,6 +386,8 @@ int vsc_input(const struct vsc_input *uin)
 	} else {
 		in.pad.id = CAST_HID_GAMEPAD_ID;
 		in.touch.id = CAST_HID_TOUCH_ID;
+		in.mouse.id = CAST_HID_MOUSE_ID;
+		in.keyboard.id = CAST_HID_KEYBOARD_ID;
 		memset(in.reserved, 0, sizeof(in.reserved));
 		in_latest = in;
 		in_last_call = ksceKernelGetSystemTimeWide();
@@ -380,9 +403,12 @@ void cast_set_online(int on)
 		return;
 	/* A new connection: the PC's devices start blank. The gamepad gets a
 	 * centred report (its sticks would read 0, full left and up); the
-	 * touchscreen nothing until a finger comes. */
+	 * touchscreen, the mouse and the keyboard nothing until they're used
+	 * (a mouse report would move the pointer). */
 	memset(&in_sent, 0, sizeof(in_sent));
 	in_sent.touch.id = CAST_HID_TOUCH_ID;
+	in_sent.mouse.id = CAST_HID_MOUSE_ID;
+	in_sent.keyboard.id = CAST_HID_KEYBOARD_ID;
 	if (!on && online)
 		ksceUdcdReqCancelAll(ep_out);
 	online = on ? 1 : 0;

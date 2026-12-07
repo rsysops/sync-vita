@@ -32,9 +32,11 @@ send it buttons, sticks and touches over USB.
   vitactl.py status                    devices, watch, and what the Vita reports
 
 Cast the PC's screen and sound to the Vita, the Vita's controls back as a
-gamepad and touchscreen (plugin build 153+, VitaSync Cast app running):
+gamepad, touchscreen, mouse and keyboard (plugin build 153+, 156+ for the
+mouse and keyboard; VitaSync Cast app running):
   vitactl.py cast start [SOURCE] [--fps N] [--bitrate 8M] [--encoder x264|vaapi]
                        [--qp N] [--no-sound] [--default-sink] [--av-offset MS]
+                       [--map PROFILE|FILE]
                                        SOURCE: nothing (the whole X11 screen), an
                                        area WxH+X+Y, a video file, or --test;
                                        x264 aims at --bitrate, vaapi (Intel GPU)
@@ -44,8 +46,25 @@ gamepad and touchscreen (plugin build 153+, VitaSync Cast app running):
                                        --default-sink makes it the default until
                                        cast stop. --av-offset: sound held back
                                        on the Vita (default 100 ms)
+                                       --map: what the controls do (below)
   vitactl.py cast stop
+  vitactl.py cast map PROFILE|FILE     change what the controls do, live
+  vitactl.py cast map --show [PROFILE|FILE]   print a map (default: the one in use)
+  vitactl.py map learn [PROFILE]       press a Vita control, then the key or mouse
+                                       button it should be (cast running)
+  vitactl.py map edit [PROFILE]        the same in a window (GTK 3)
   vitactl.py cast --bench [SECONDS]    measure the link to the Vita (default 10 s)
+
+  The map file is ~/.config/vitasync/cast-map.conf: [default], then profiles
+  that change some of its lines, as in cast-map.example.conf. A line is
+  CONTROL = TARGET. Controls: CROSS CIRCLE TRIANGLE SQUARE L R SELECT START
+  UP DOWN LEFT RIGHT REAR_UL REAR_UR REAR_LL REAR_LR LONGPRESS (a finger held
+  still on the screen), LSTICK RSTICK TOUCH (on or none). Targets: none;
+  gamepad SOUTH EAST NORTH WEST TL TR TL2 TR2 SELECT START MODE THUMBL THUMBR
+  HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
+  Linux key names, KEY_ESC or KEY_LEFTALT+KEY_TAB (US key positions: on
+  AZERTY, KEY_Q types "a"). Plus LONGPRESS_MS (0: no long press, the finger
+  touches at once) and MOVE_THRESHOLD (front panel units, 1920 across).
 
 Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
   vitactl.py ls [PATH]                 list a folder (default ux0:)
@@ -1674,7 +1693,7 @@ def run_file_command(cmd, args):
             cmd_mv(v, args[0], args[1], yes)
 
 
-# ---- cast (PC to Vita, plugin build 153+) ----
+# ---- cast (PC to Vita, plugin build 153+; mouse and keyboard 156+) ----
 #
 # The plugin's vendor interface 6 (one bulk OUT endpoint): each USB transfer
 # is one message for the VitaSync Cast app (src/VitaCast). Counters: vendor
@@ -1692,7 +1711,7 @@ def run_file_command(cmd, args):
 
 CAST_IF = 6
 CAST_REQ_STATS = 0x01
-CAST_PROTOCOL = 3
+CAST_PROTOCOL = 4
 CAST_STATS_SIZE = 96
 CAST_MSG_MAGIC = 0x31435356            # "VSC1"
 CAST_MSG_MAX = 64 * 1024
@@ -1915,15 +1934,17 @@ def cast_sink_unload_stale():
 CAST_TOUCH_PROP = "Coordinate Transformation Matrix"
 
 
-def cast_touch_ids():
-    """X input ids of the Vita's touchscreen (plugin build 150+)."""
+def cast_pointer_ids():
+    """X input ids of the Vita's touchscreen (plugin build 150+) and mouse
+    (build 156+): both give positions on the Vita's screen."""
     try:
         out = subprocess.run(["xinput", "list"], capture_output=True, text=True,
                              timeout=5).stdout
     except (OSError, subprocess.TimeoutExpired):
         return []
     return [m.group(1) for line in out.splitlines()
-            if "PSVita" in line and "Touchscreen" in line and "pointer" in line
+            if "PSVita" in line and ("Touchscreen" in line or "Mouse" in line)
+            and "pointer" in line
             for m in [re.search(r"id=(\d+)", line)] if m]
 
 
@@ -1947,9 +1968,10 @@ def cast_touch_matrix(source):
 
 
 def cast_touch_map(matrix):
-    """Sets the Vita touchscreen's matrix (None: identity, the whole screen)."""
+    """Sets the matrix of the Vita's touchscreen and mouse (None: identity,
+    the whole screen)."""
     matrix = matrix or [1, 0, 0, 0, 1, 0, 0, 0, 1]
-    for dev in cast_touch_ids():
+    for dev in cast_pointer_ids():
         subprocess.run(["xinput", "set-prop", dev, CAST_TOUCH_PROP,
                         *(f"{v:.6f}" for v in matrix)], capture_output=True, timeout=5)
 
@@ -1958,9 +1980,11 @@ def cast_run(opts):
     """The background sender (cast start runs it). opts: see cmd_cast_start."""
     source, fps, bitrate = opts["source"], opts["fps"], opts["bitrate"]
     encoder, qp = opts["encoder"], opts["qp"]
-    stop = []
+    stop, map_req = [], []
     signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
     signal.signal(signal.SIGINT, lambda *a: stop.append(1))
+    signal.signal(signal.SIGUSR1, lambda *a: map_req.append(1))
+    cur_map = opts["map"]
     sink_module = old_default = None
     afd_r = afd_w = None
     if opts["sound"]:
@@ -1985,7 +2009,8 @@ def cast_run(opts):
         touch = source != "test" and not (source and os.path.exists(source))
         if touch:
             cast_touch_map(cast_touch_matrix(source))
-            print(f"touchscreen: {', '.join(cast_touch_ids()) or 'not found'}", flush=True)
+            print(f"touchscreen and mouse: {', '.join(cast_pointer_ids()) or 'not found'}",
+                  flush=True)
         with VitaCast() as c, open(state_file("cast-ffmpeg.log"), "w") as flog:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=flog,
                                     stdin=subprocess.DEVNULL,
@@ -1997,6 +2022,9 @@ def cast_run(opts):
             c.send_msg(MSG_CONFIG, CAST_CONFIG.pack(
                 CAST_W, CAST_H, fps, CAST_CHANNELS if sound else 0,
                 CAST_RATE if sound else 0, opts["av_offset"], 0))
+            c.send_msg(MSG_INPUT_MAP, map_pack(cur_map))
+            print(f"map: {cur_map['name']}", flush=True)
+            app_was = True
             buf, abuf = bytearray(), bytearray()
             aus = keys = sent_bytes = audio_msgs = 0
             next_stats, t0 = time.monotonic(), time.monotonic()
@@ -2039,16 +2067,32 @@ def cast_run(opts):
                             aus += 1
                             sent_bytes += len(buf)
                         buf.clear()
+                    if map_req:
+                        map_req.clear()
+                        try:
+                            with open(state_file("cast-map.req")) as f:
+                                cur_map = json.load(f)
+                            os.remove(state_file("cast-map.req"))
+                            c.send_msg(MSG_INPUT_MAP, map_pack(cur_map))
+                            print(f"map: {cur_map['name']}", flush=True)
+                        except (OSError, ValueError, KeyError) as e:
+                            print(f"map request: {e}", flush=True)
                     if now >= next_stats:
                         next_stats = now + 0.5
                         st = c.stats()
+                        if st["app"] and not app_was:
+                            # The app came back with its default map.
+                            c.send_msg(MSG_INPUT_MAP, map_pack(cur_map))
+                            print(f"app back: map {cur_map['name']} sent again", flush=True)
+                        app_was = st["app"]
                         st.update({"time": time.time(), "pid": os.getpid(),
                                    "source": source or "screen", "encoder": encoder,
                                    "bitrate": bitrate, "qp": qp, "fps": fps, "aus": aus,
                                    "keyframes": keys, "sent_bytes": sent_bytes,
                                    "sound": sound, "audio_msgs": audio_msgs,
                                    "av_offset": opts["av_offset"],
-                                   "sink": bool(sink_module), "elapsed": now - t0})
+                                   "sink": bool(sink_module), "elapsed": now - t0,
+                                   "map": cur_map})
                         tmp = state_file("cast.json.tmp")
                         with open(tmp, "w") as f:
                             json.dump(st, f)
@@ -2101,6 +2145,7 @@ def cast_pid():
 def cmd_cast_start(args):
     opts = {"source": None, "fps": 60, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
             "sound": True, "default_sink": False, "av_offset": CAST_AV_OFFSET_MS}
+    map_spec = None
     it = iter(args)
     for a in it:
         if a == "--test":
@@ -2123,6 +2168,10 @@ def cmd_cast_start(args):
             opts["av_offset"] = int(next(it, str(CAST_AV_OFFSET_MS)))
             if not 20 <= opts["av_offset"] <= 500:
                 raise VitaError("--av-offset: 20 to 500 ms")
+        elif a == "--map":
+            map_spec = next(it, None)
+            if not map_spec:
+                raise VitaError("--map PROFILE|FILE")
         elif a.startswith("-"):
             raise VitaError(f"cast start: unknown option {a}")
         else:
@@ -2132,6 +2181,7 @@ def cmd_cast_start(args):
     if cast_pid():
         print("cast already running (vitactl.py cast stop first)")
         return
+    opts["map"] = map_load(map_spec)    # a bad map file fails here
     VitaCast().close()      # fails here, in the foreground, if the plugin can't cast
     for name in ("cast.json", "cast.log"):
         try:
@@ -2154,8 +2204,8 @@ def cmd_cast_start(args):
     sound = "no sound" if not opts["sound"] else (
         "sound from the PSVita output" + (" (now the default)" if opts["default_sink"] else "")
         if not source else "with its sound")
-    print(f"casting {source or 'the screen'} at {fps} fps, {quality} ({encoder}), {sound}; "
-          f"`vitactl.py status` shows how it goes")
+    print(f"casting {source or 'the screen'} at {fps} fps, {quality} ({encoder}), {sound}, "
+          f"controls: map {opts['map']['name']}; `vitactl.py status` shows how it goes")
 
 
 def cmd_cast_stop():
@@ -2207,6 +2257,526 @@ def print_cast_state():
               f"{a['audio_padded']} padded frames, {a['audio_overflows']} overflows")
     elif st.get("sound") is False:
         print("        sound: none")
+    if st.get("map"):
+        print(f"        controls: map {st['map']['name']} (vitactl.py cast map --show)")
+
+
+# ---- cast controls map (plugin build 156+, protocol 4) ----
+#
+# What each Vita control does on the PC during a cast: a gamepad button,
+# a D-pad direction, a key or key combination, a mouse button, or nothing.
+# The map file (CAST_MAP_FILE) is INI-like: [default] is the base, every
+# other section a profile that overrides some of its lines. The runner
+# sends the map after CONFIG, again when the app comes back, and when
+# `cast map` asks (request file + SIGUSR1). `map learn` and `map edit`
+# (vitamap.py, GTK 3) write the same file.
+
+MSG_INPUT_MAP = 4
+CAST_MAP_VERSION = 1
+CAST_MAP_HDR = struct.Struct("<HHHH")     # version, count, longpress_ms, move_threshold
+CAST_MAP_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or
+                             os.path.expanduser("~/.config"), "vitasync", "cast-map.conf")
+CAST_MAP_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                "cast-map.example.conf")
+T_NONE, T_PAD, T_HAT, T_KEY, T_MOUSE, T_ON = range(6)
+
+# The Vita's controls in the protocol's order (enum cast_src), with what
+# each does when no map says otherwise (the app's own default).
+MAP_DEFAULTS = {
+    "CROSS": "SOUTH", "CIRCLE": "EAST", "TRIANGLE": "NORTH", "SQUARE": "WEST",
+    "L": "TL", "R": "TR", "SELECT": "SELECT", "START": "START",
+    "UP": "HAT_UP", "DOWN": "HAT_DOWN", "LEFT": "HAT_LEFT", "RIGHT": "HAT_RIGHT",
+    "REAR_UL": "TL2", "REAR_UR": "TR2", "REAR_LL": "THUMBL", "REAR_LR": "THUMBR",
+    "LONGPRESS": "MOUSE_RIGHT", "LSTICK": "on", "RSTICK": "on", "TOUCH": "on",
+}
+MAP_SOURCES = list(MAP_DEFAULTS)
+MAP_ON_OFF = ("LSTICK", "RSTICK", "TOUCH")
+MAP_LABELS = {
+    "CROSS": "Cross", "CIRCLE": "Circle", "TRIANGLE": "Triangle", "SQUARE": "Square",
+    "L": "L", "R": "R", "SELECT": "SELECT", "START": "START",
+    "UP": "D-pad up", "DOWN": "D-pad down", "LEFT": "D-pad left", "RIGHT": "D-pad right",
+    "REAR_UL": "Rear touchpad, upper left", "REAR_UR": "Rear touchpad, upper right",
+    "REAR_LL": "Rear touchpad, lower left", "REAR_LR": "Rear touchpad, lower right",
+    "LONGPRESS": "Long press on the screen", "LSTICK": "Left stick",
+    "RSTICK": "Right stick", "TOUCH": "Front touchscreen",
+}
+MAP_NUMBERS = {"LONGPRESS_MS": (500, 0, 5000), "MOVE_THRESHOLD": (40, 1, 1000)}
+# Gamepad buttons: bit = HID button - 1 = Linux code - BTN_SOUTH.
+PAD_TARGETS = {"SOUTH": 0, "EAST": 1, "C": 2, "NORTH": 3, "WEST": 4, "Z": 5, "TL": 6,
+               "TR": 7, "TL2": 8, "TR2": 9, "SELECT": 10, "START": 11, "MODE": 12,
+               "THUMBL": 13, "THUMBR": 14}
+HAT_TARGETS = {"HAT_UP": 0, "HAT_RIGHT": 1, "HAT_DOWN": 2, "HAT_LEFT": 3}
+MOUSE_TARGETS = {"MOUSE_LEFT": 1, "MOUSE_RIGHT": 2, "MOUSE_MIDDLE": 4}
+KEY_MODIFIERS = {"KEY_LEFTCTRL": (29, 0x01), "KEY_LEFTSHIFT": (42, 0x02),
+                 "KEY_LEFTALT": (56, 0x04), "KEY_LEFTMETA": (125, 0x08),
+                 "KEY_RIGHTCTRL": (97, 0x10), "KEY_RIGHTSHIFT": (54, 0x20),
+                 "KEY_RIGHTALT": (100, 0x40), "KEY_RIGHTMETA": (126, 0x80)}
+# Key names are Linux's (input-event-codes.h), so they name a key's place on
+# a US keyboard: on AZERTY, KEY_Q types "a". Name: (Linux code, HID usage).
+KEYS = {f"KEY_{c}": (code, 0x04 + ord(c) - ord("A")) for c, code in zip(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+    (30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20,
+     22, 47, 17, 45, 21, 44))}
+KEYS.update({f"KEY_{d}": (2 + (d - 1) % 10, 0x1E + (d - 1) % 10) for d in range(1, 11)})
+KEYS["KEY_0"] = KEYS.pop("KEY_10")
+KEYS.update({f"KEY_F{n}": (58 + n if n <= 10 else 76 + n, 0x39 + n) for n in range(1, 13)})
+KEYS.update({
+    "KEY_ENTER": (28, 0x28), "KEY_ESC": (1, 0x29), "KEY_BACKSPACE": (14, 0x2A),
+    "KEY_TAB": (15, 0x2B), "KEY_SPACE": (57, 0x2C), "KEY_MINUS": (12, 0x2D),
+    "KEY_EQUAL": (13, 0x2E), "KEY_LEFTBRACE": (26, 0x2F), "KEY_RIGHTBRACE": (27, 0x30),
+    "KEY_BACKSLASH": (43, 0x31), "KEY_SEMICOLON": (39, 0x33), "KEY_APOSTROPHE": (40, 0x34),
+    "KEY_GRAVE": (41, 0x35), "KEY_COMMA": (51, 0x36), "KEY_DOT": (52, 0x37),
+    "KEY_SLASH": (53, 0x38), "KEY_CAPSLOCK": (58, 0x39), "KEY_SYSRQ": (99, 0x46),
+    "KEY_SCROLLLOCK": (70, 0x47), "KEY_PAUSE": (119, 0x48), "KEY_INSERT": (110, 0x49),
+    "KEY_HOME": (102, 0x4A), "KEY_PAGEUP": (104, 0x4B), "KEY_DELETE": (111, 0x4C),
+    "KEY_END": (107, 0x4D), "KEY_PAGEDOWN": (109, 0x4E), "KEY_RIGHT": (106, 0x4F),
+    "KEY_LEFT": (105, 0x50), "KEY_DOWN": (108, 0x51), "KEY_UP": (103, 0x52),
+    "KEY_NUMLOCK": (69, 0x53), "KEY_KPSLASH": (98, 0x54), "KEY_KPASTERISK": (55, 0x55),
+    "KEY_KPMINUS": (74, 0x56), "KEY_KPPLUS": (78, 0x57), "KEY_KPENTER": (96, 0x58),
+    "KEY_KP1": (79, 0x59), "KEY_KP2": (80, 0x5A), "KEY_KP3": (81, 0x5B),
+    "KEY_KP4": (75, 0x5C), "KEY_KP5": (76, 0x5D), "KEY_KP6": (77, 0x5E),
+    "KEY_KP7": (71, 0x5F), "KEY_KP8": (72, 0x60), "KEY_KP9": (73, 0x61),
+    "KEY_KP0": (82, 0x62), "KEY_KPDOT": (83, 0x63), "KEY_102ND": (86, 0x64),
+    "KEY_COMPOSE": (127, 0x65), "KEY_MUTE": (113, 0x7F), "KEY_VOLUMEUP": (115, 0x80),
+    "KEY_VOLUMEDOWN": (114, 0x81),
+})
+KEY_BY_CODE = {code: name for name, (code, _) in {**KEYS, **KEY_MODIFIERS}.items()}
+# The window's drop-down lists: the usual targets (any KEY_ name can be typed).
+COMMON_KEYS = ("KEY_ESC", "KEY_ENTER", "KEY_SPACE", "KEY_TAB", "KEY_BACKSPACE",
+               "KEY_DELETE", "KEY_UP", "KEY_DOWN", "KEY_LEFT", "KEY_RIGHT", "KEY_HOME",
+               "KEY_END", "KEY_PAGEUP", "KEY_PAGEDOWN", "KEY_F5", "KEY_F11",
+               "KEY_LEFTALT+KEY_TAB", "KEY_LEFTALT+KEY_F4", "KEY_LEFTCTRL+KEY_W",
+               "KEY_LEFTMETA", "KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_LEFTALT",
+               "KEY_VOLUMEUP", "KEY_VOLUMEDOWN", "KEY_MUTE")
+
+
+def map_target(source, text):
+    """(kind, code, mods) for one line's TARGET; ValueError says what's wrong."""
+    t = text.strip().upper().replace(" ", "")
+    if t == "NONE":
+        return (T_NONE, 0, 0)
+    if source in MAP_ON_OFF:
+        if t == "ON":
+            return (T_ON, 0, 0)
+        raise ValueError(f"{source} is on or none")
+    if t in PAD_TARGETS:
+        return (T_PAD, PAD_TARGETS[t], 0)
+    if t in HAT_TARGETS:
+        return (T_HAT, HAT_TARGETS[t], 0)
+    if t in MOUSE_TARGETS:
+        return (T_MOUSE, MOUSE_TARGETS[t], 0)
+    if t.startswith("KEY_"):
+        code = mods = 0
+        for part in t.split("+"):
+            if part in KEY_MODIFIERS:
+                mods |= KEY_MODIFIERS[part][1]
+            elif part in KEYS:
+                if code:
+                    raise ValueError(f"{text}: one key at most, plus modifiers")
+                code = KEYS[part][1]
+            else:
+                raise ValueError(f"unknown key {part}")
+        return (T_KEY, code, mods)
+    raise ValueError(f"unknown target {text.strip()!r}")
+
+
+def map_target_name(kind, code, mods):
+    """The canonical text of an entry."""
+    if kind == T_ON:
+        return "on"
+    for table, k in ((PAD_TARGETS, T_PAD), (HAT_TARGETS, T_HAT), (MOUSE_TARGETS, T_MOUSE)):
+        if kind == k:
+            return next((n for n, c in table.items() if c == code), "none")
+    if kind == T_KEY:
+        parts = [n for n, (_, bit) in KEY_MODIFIERS.items() if mods & bit]
+        parts += [n for n, (_, usage) in KEYS.items() if usage == code][:1]
+        return "+".join(parts) or "none"
+    return "none"
+
+
+def map_file_read(path):
+    """{profile: {NAME: (value, line number)}}; lines before any [section]
+    belong to [default]. VitaError names the bad line."""
+    try:
+        with open(path) as f:
+            lines = f.read().splitlines()
+    except OSError as e:
+        raise VitaError(f"cannot read {path}: {e.strerror}")
+    sections, cur = {}, None
+    for num, raw in enumerate(lines, 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith(";"):
+            continue
+        m = re.fullmatch(r"\[\s*([\w.-]+)\s*\]", line)
+        if m:
+            cur = sections.setdefault(m.group(1).lower(), {})
+            continue
+        if "=" not in line:
+            raise VitaError(f"{path}:{num}: expected CONTROL = TARGET or [profile]")
+        if cur is None:
+            cur = sections.setdefault("default", {})
+        key, value = (s.strip() for s in line.split("=", 1))
+        cur[key.upper()] = (value, num)
+    return sections
+
+
+def map_build(sections, profile, path=None, label=None):
+    """The map of PROFILE: built-in defaults, then [default], then the
+    profile's own lines. Checks every line; VitaError names the bad one."""
+    merged = {k: (v, 0) for k, v in MAP_DEFAULTS.items()}
+    merged.update({k: (str(v[0]), 0) for k, v in MAP_NUMBERS.items()})
+    for sec in dict.fromkeys(("default", profile)):
+        merged.update(sections.get(sec, {}))
+    where = lambda num: f"{path}:{num}: " if path and num else ""
+    text, entries, numbers = {}, [], {}
+    for key, (value, num) in merged.items():
+        if key in MAP_NUMBERS:
+            _, lo, hi = MAP_NUMBERS[key]
+            try:
+                numbers[key] = int(value)
+            except ValueError:
+                numbers[key] = None
+            if numbers[key] is None or not lo <= numbers[key] <= hi:
+                raise VitaError(f"{where(num)}{key}: a number from {lo} to {hi}")
+        elif key not in MAP_DEFAULTS:
+            raise VitaError(f"{where(num)}unknown control {key} (controls: "
+                            f"{' '.join(MAP_SOURCES)} LONGPRESS_MS MOVE_THRESHOLD)")
+    for key in MAP_SOURCES:
+        value, num = merged[key]
+        try:
+            entry = map_target(key, value)
+        except ValueError as e:
+            raise VitaError(f"{where(num)}{key}: {e}")
+        entries.append(entry)
+        text[key] = map_target_name(*entry)
+    return {"name": label or profile, "profile": profile, "entries": entries, "text": text,
+            "longpress_ms": numbers["LONGPRESS_MS"], "move": numbers["MOVE_THRESHOLD"]}
+
+
+def map_load(spec=None):
+    """The map for SPEC: None (the map file's [default], or the built-in
+    map without a file), a profile of the map file, or a file of its own
+    (its [default])."""
+    if spec and (os.sep in spec or os.path.isfile(spec)):
+        if not os.path.isfile(spec):
+            raise VitaError(f"no map file {spec}")
+        m = map_build(map_file_read(spec), "default", spec, os.path.basename(spec))
+    else:
+        profile = (spec or "default").lower()
+        if not os.path.exists(CAST_MAP_FILE):
+            if profile != "default":
+                raise VitaError(f"no profile {spec}: there's no {CAST_MAP_FILE} yet "
+                                "(vitactl.py map edit, or copy cast-map.example.conf there)")
+            return map_build({}, "default", label="default (built in)") | {"spec": None}
+        sections = map_file_read(CAST_MAP_FILE)
+        if profile != "default" and profile not in sections:
+            raise VitaError(f"no profile [{profile}] in {CAST_MAP_FILE} (profiles: "
+                            f"{', '.join(sorted(set(sections) | {'default'}))})")
+        m = map_build(sections, profile, CAST_MAP_FILE)
+    m["spec"] = spec
+    return m
+
+
+def map_pack(m):
+    return CAST_MAP_HDR.pack(CAST_MAP_VERSION, len(m["entries"]), m["longpress_ms"],
+                             m["move"]) + b"".join(struct.pack("<BBBB", k, c, mods, 0)
+                                                    for k, c, mods in m["entries"])
+
+
+def map_print(m):
+    print(f"map: {m['name']}")
+    for key in MAP_SOURCES:
+        print(f"  {key:<10} {m['text'][key]:<22} {MAP_LABELS[key]}")
+    print(f"  LONGPRESS_MS = {m['longpress_ms']}" +
+          (" (no long press)" if not m["longpress_ms"] else "") +
+          f", MOVE_THRESHOLD = {m['move']}")
+
+
+def map_file_ensure():
+    """The map file, from the example the first time."""
+    if not os.path.exists(CAST_MAP_FILE):
+        os.makedirs(os.path.dirname(CAST_MAP_FILE), exist_ok=True)
+        try:
+            shutil.copyfile(CAST_MAP_EXAMPLE, CAST_MAP_FILE)
+        except OSError:
+            with open(CAST_MAP_FILE, "w") as f:
+                f.write("[default]\n")
+        print(f"wrote {CAST_MAP_FILE}")
+    return CAST_MAP_FILE
+
+
+def map_file_set(path, profile, values):
+    """Sets lines of [profile] (value None: removes the line), keeping the
+    rest of the file, comments included; adds the section if missing."""
+    with open(path) as f:
+        lines = f.read().splitlines()
+    start = end = None      # the section's header line and the line after it
+    for i, raw in enumerate(lines):
+        m = re.fullmatch(r"\s*\[\s*([\w.-]+)\s*\]\s*(#.*)?", raw)
+        if m:
+            if start is not None:
+                end = i
+                break
+            if m.group(1).lower() == profile:
+                start = i
+    if start is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines += ["", f"[{profile}]"]
+        start, end = len(lines) - 1, len(lines)
+    elif end is None:
+        end = len(lines)
+    for key, value in values.items():
+        for i in range(start + 1, end):
+            if re.match(rf"\s*{re.escape(key)}\s*=", lines[i], re.I):
+                if value is None:
+                    del lines[i]
+                    end -= 1
+                else:
+                    lines[i] = f"{key} = {value}"
+                break
+        else:
+            if value is None:
+                continue
+            at = end
+            while at > start + 1 and not lines[at - 1].strip():
+                at -= 1
+            lines.insert(at, f"{key} = {value}")
+            end += 1
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(tmp, path)
+
+
+def map_send_request(m):
+    """Hands map M to the running cast; returns once it's sent (or times out)."""
+    pid = cast_pid()
+    if not pid:
+        raise VitaError("cast not running (vitactl.py cast start)")
+    tmp = state_file("cast-map.req.tmp")
+    with open(tmp, "w") as f:
+        json.dump(m, f)
+    os.replace(tmp, state_file("cast-map.req"))
+    os.kill(pid, signal.SIGUSR1)
+    for _ in range(30):
+        time.sleep(0.1)
+        if not os.path.exists(state_file("cast-map.req")):
+            return True
+    return False
+
+
+def cast_state():
+    try:
+        with open(state_file("cast.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def cmd_cast_map(args):
+    if args and args[0] == "--show":
+        if len(args) > 1:
+            map_print(map_load(args[1]))
+        elif cast_pid() and cast_state().get("map"):
+            map_print(cast_state()["map"])
+        else:
+            map_print(map_load(None))
+        return
+    if len(args) != 1:
+        raise VitaError("usage: cast map PROFILE|FILE | cast map --show [PROFILE|FILE]")
+    m = map_load(args[0])
+    if not map_send_request(m):
+        raise VitaError("the cast didn't take the map within 3 s (cast.log may say why)")
+    print(f"cast: map {m['name']} sent")
+
+
+# `map learn`: a map that gives every control its own gamepad button, so
+# the gamepad (js) tells which one was pressed.
+LEARN_PAD = {"CROSS": 0, "CIRCLE": 1, "TRIANGLE": 2, "SQUARE": 3, "L": 4, "R": 5,
+             "SELECT": 6, "START": 7, "REAR_UL": 8, "REAR_UR": 9, "REAR_LL": 10,
+             "REAR_LR": 11, "LONGPRESS": 12}
+BTN_SOUTH, ABS_HAT0X, ABS_HAT0Y = 0x130, 0x10, 0x11
+JS_EVENT = struct.Struct("<IhBB")
+
+
+def learn_map():
+    entries = []
+    for key in MAP_SOURCES:
+        if key in LEARN_PAD:
+            entries.append((T_PAD, LEARN_PAD[key], 0))
+        elif key in ("UP", "DOWN", "LEFT", "RIGHT"):
+            entries.append((T_HAT, HAT_TARGETS[f"HAT_{key}"], 0))
+        else:
+            entries.append((T_NONE, 0, 0))   # sticks and touch quiet while learning
+    return {"name": "learn", "profile": "learn", "spec": "learn", "entries": entries,
+            "text": {k: map_target_name(*e) for k, e in zip(MAP_SOURCES, entries)},
+            "longpress_ms": MAP_NUMBERS["LONGPRESS_MS"][0], "move": MAP_NUMBERS["MOVE_THRESHOLD"][0]}
+
+
+def find_vita_js():
+    """The Vita gamepad's /dev/input/js*, with its button and axis maps."""
+    for path in sorted(glob.glob("/dev/input/js*")):
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        except OSError:
+            continue
+        try:
+            name = array.array("B", bytes(128))
+            fcntl.ioctl(fd, (2 << 30) | (128 << 16) | (ord("j") << 8) | 0x13, name)
+            if name.tobytes().split(b"\0")[0] != b"SONY PSVita":
+                os.close(fd)
+                continue
+            axes = array.array("B", bytes(64))
+            fcntl.ioctl(fd, (2 << 30) | (64 << 16) | (ord("j") << 8) | 0x32, axes)
+            buttons = array.array("H", bytes(1024))
+            fcntl.ioctl(fd, (2 << 30) | (1024 << 16) | (ord("j") << 8) | 0x34, buttons)
+            return fd, list(buttons), list(axes)
+        except OSError:
+            os.close(fd)
+    raise VitaError("no SONY PSVita gamepad in /dev/input/js* (cast running, app in front, "
+                    "plugin build 153+?)")
+
+
+def learn_wait_control(fd, buttons, axes):
+    """The next Vita control pressed, by name."""
+    by_bit = {bit: key for key, bit in LEARN_PAD.items()}
+    while True:
+        select.select([fd], [], [])
+        try:
+            data = os.read(fd, JS_EVENT.size * 32)
+        except BlockingIOError:
+            continue
+        for off in range(0, len(data) - JS_EVENT.size + 1, JS_EVENT.size):
+            _, value, typ, num = JS_EVENT.unpack_from(data, off)
+            if typ & 0x80 or not value:
+                continue
+            if typ == 1 and num < len(buttons) and buttons[num] - BTN_SOUTH in by_bit:
+                return by_bit[buttons[num] - BTN_SOUTH]
+            if typ == 2 and num < len(axes) and axes[num] in (ABS_HAT0X, ABS_HAT0Y):
+                if axes[num] == ABS_HAT0X:
+                    return "RIGHT" if value > 0 else "LEFT"
+                return "DOWN" if value > 0 else "UP"
+
+
+def xi_events(proc):
+    """(type, detail) of each raw XI2 event `xinput test-xi2 --root` prints:
+    13 key press, 14 key release, 15 button press."""
+    typ = None
+    for line in proc.stdout:
+        m = re.match(r"EVENT type (\d+)", line)
+        if m:
+            typ = int(m.group(1))
+            continue
+        m = re.match(r"\s+detail: (\d+)", line)
+        if m and typ in (13, 14, 15):
+            yield typ, int(m.group(1))
+            typ = None
+
+
+def learn_wait_target(events):
+    """The next key, combination or mouse button on the PC, as a target
+    name; "" keeps the current target (Enter), "none" (Backspace)."""
+    held = []
+    for typ, detail in events:
+        if typ == 15:
+            target = {1: "MOUSE_LEFT", 2: "MOUSE_MIDDLE", 3: "MOUSE_RIGHT"}.get(detail)
+            if target:
+                return target
+            continue
+        name = KEY_BY_CODE.get(detail - 8)
+        if typ == 13:
+            if name in KEY_MODIFIERS:
+                if name not in held:
+                    held.append(name)
+                continue
+            if name is None:
+                print(f"  (X key code {detail} has no name here: write it in the file)")
+                continue
+            if not held and name == "KEY_ENTER":
+                return ""
+            if not held and name == "KEY_BACKSPACE":
+                return "none"
+            if name == "KEY_C" and held in (["KEY_LEFTCTRL"], ["KEY_RIGHTCTRL"]):
+                raise KeyboardInterrupt     # Ctrl+C, also seen here: stop
+            return "+".join(sorted(held, key=list(KEY_MODIFIERS).index) + [name])
+        if typ == 14 and name in held:     # modifiers alone
+            return "+".join(sorted(held, key=list(KEY_MODIFIERS).index))
+    raise VitaError("xinput test-xi2 stopped")
+
+
+def cmd_map_learn(args):
+    profile = (args[0] if args else "default").lower()
+    if not cast_pid():
+        raise VitaError("map learn needs a cast running (vitactl.py cast start) with "
+                        "VitaSync Cast in front")
+    path = map_file_ensure()
+    sections = map_file_read(path)
+    current = map_build(sections, profile, path)
+    before = cast_state().get("map") or {}
+    restore = before.get("spec") if before.get("spec") != "learn" else None
+    fd, buttons, axes = find_vita_js()
+    try:
+        xi = subprocess.Popen(["xinput", "test-xi2", "--root"], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, bufsize=1)
+    except OSError as e:
+        os.close(fd)
+        raise VitaError(f"xinput: {e.strerror}")
+    tty = None
+    if sys.stdin.isatty():
+        import termios
+        tty = termios.tcgetattr(sys.stdin)
+        quiet = termios.tcgetattr(sys.stdin)
+        quiet[3] &= ~(termios.ECHO | termios.ICANON)
+        termios.tcsetattr(sys.stdin, termios.TCSANOW, quiet)
+    changed = 0
+    try:
+        if not map_send_request(learn_map()):
+            raise VitaError("the cast didn't take the learning map")
+        print(f"Learning profile [{profile}] of {path}. On the Vita, press a button, the "
+              "D-pad, a rear touchpad corner, or hold a finger still on the screen; "
+              "Ctrl+C when done.")
+        events = xi_events(xi)
+        while True:
+            while select.select([fd], [], [], 0)[0]:    # what came meanwhile
+                os.read(fd, 4096)
+            key = learn_wait_control(fd, buttons, axes)
+            print(f"{key} ({MAP_LABELS[key]}) is {current['text'][key]}: press a key, "
+                  "a combination or a mouse button on the PC (Enter keeps it, "
+                  "Backspace: none)", flush=True)
+            target = learn_wait_target(events)
+            if target:
+                map_file_set(path, profile, {key: target})
+                current["text"][key] = target
+                changed += 1
+                print(f"  {key} = {target}")
+            else:
+                print("  kept")
+    except KeyboardInterrupt:
+        print()
+    finally:
+        if tty:
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+            termios.tcsetattr(sys.stdin, termios.TCSANOW, tty)
+        xi.terminate()
+        os.close(fd)
+        try:
+            m = map_load(restore)
+            map_send_request(m)
+            print(f"cast: map {m['name']} back")
+        except VitaError as e:
+            print(f"vitactl: {e}", file=sys.stderr)
+    print(f"{changed} line(s) changed in [{profile}]" +
+          ("" if restore == profile or (restore is None and profile == "default")
+           else f"; vitactl.py cast map {profile} uses it"))
+
+
+def cmd_map_edit(args):
+    try:
+        import vitamap
+    except ImportError as e:
+        raise VitaError(f"map edit needs GTK 3 for Python (PyGObject): {e}")
+    vitamap.run(sys.modules[__name__], (args[0] if args else "default").lower())
 
 
 # ---- dispatch ----
@@ -2228,13 +2798,25 @@ def run_command(argv):
             cmd_cast_start(args[1:])
         elif sub == "stop":
             cmd_cast_stop()
+        elif sub == "map":
+            cmd_cast_map(args[1:])
         elif sub == "_run" and len(args) == 2:
             cast_run(json.loads(args[1]))
         else:
             raise VitaError("usage: cast start [--test | FILE | WxH+X+Y] [--fps N] "
                             "[--bitrate 8M] [--encoder x264|vaapi] [--qp N] [--no-sound] "
-                            "[--default-sink] [--av-offset MS] | cast stop | "
+                            "[--default-sink] [--av-offset MS] [--map PROFILE|FILE] | "
+                            "cast stop | cast map PROFILE|FILE | cast map --show [PROFILE|FILE] | "
                             "cast --bench [SECONDS]")
+        return
+    if cmd == "map":
+        sub = args[0] if args else ""
+        if sub == "learn" and len(args) <= 2:
+            cmd_map_learn(args[1:])
+        elif sub == "edit" and len(args) <= 2:
+            cmd_map_edit(args[1:])
+        else:
+            raise VitaError("usage: map learn [PROFILE] | map edit [PROFILE]")
         return
     if cmd == "watch":
         sub = args[0] if args else ""

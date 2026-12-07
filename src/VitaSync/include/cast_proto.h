@@ -17,6 +17,8 @@
  *           first piece of an IDR access unit.
  *   AUDIO   signed 16-bit PCM, interleaved, at the CONFIG rate/channels.
  *   STOP    the PC stopped casting.
+ *   INPUT_MAP  what each of the Vita's controls becomes on the PC (struct
+ *           cast_input_map); without one, the app's default layout.
  * seq counts every message the PC sends; a gap means some were dropped.
  * pts_us: the PC's monotonic clock when the message was made.
  *
@@ -28,7 +30,8 @@
 
 #include <stdint.h>
 
-#define CAST_PROTOCOL		3	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150) */
+#define CAST_PROTOCOL		4	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
+				 * 4: mouse and keyboard reports, INPUT_MAP (build 156) */
 #define CAST_MSG_MAGIC		0x31435356u	/* "VSC1" */
 #define CAST_MSG_MAX		(64 * 1024)	/* header included */
 #define CAST_REQ_STATS		0x01
@@ -38,6 +41,7 @@ enum cast_msg_type {
 	CAST_MSG_VIDEO	= 1,
 	CAST_MSG_AUDIO	= 2,
 	CAST_MSG_STOP	= 3,
+	CAST_MSG_INPUT_MAP = 4,	/* struct cast_input_map (protocol 4) */
 };
 
 #define CAST_F_KEYFRAME		0x01
@@ -130,10 +134,72 @@ struct cast_hid_touch {
 	uint16_t x, y;		/* front panel units, 1920 x 1088 */
 } __attribute__((packed));
 
+/* Protocol 4: an absolute pointer, so a long press right-clicks where the
+ * finger is (the touchscreen alone can't: it has no other button). */
+#define CAST_HID_MOUSE_ID	5
+#define CAST_HID_KEYBOARD_ID	6
+#define CAST_MOUSE_LEFT		0x01
+#define CAST_MOUSE_RIGHT	0x02
+#define CAST_MOUSE_MIDDLE	0x04
+
+struct cast_hid_mouse {
+	uint8_t  id;		/* CAST_HID_MOUSE_ID */
+	uint8_t  buttons;	/* CAST_MOUSE_* */
+	uint16_t x, y;		/* front panel units, as the touchscreen */
+	int8_t   wheel;
+} __attribute__((packed));
+
+struct cast_hid_keyboard {
+	uint8_t  id;		/* CAST_HID_KEYBOARD_ID */
+	uint8_t  mods;		/* bit 0 left Ctrl, 1 left Shift, 2 left Alt, 3 left GUI,
+				 * 4-7 the same on the right */
+	uint8_t  reserved;
+	uint8_t  keys[6];	/* HID usage IDs (page 7), 0: none */
+} __attribute__((packed));
+
 struct vsc_input {
 	struct cast_hid_gamepad pad;
 	struct cast_hid_touch touch;
-	uint8_t reserved[18];
+	struct cast_hid_mouse mouse;		/* protocol 4 */
+	struct cast_hid_keyboard keyboard;	/* protocol 4 */
+	uint8_t reserved[2];
+} __attribute__((packed));
+
+/* What each of the Vita's controls becomes on the PC (CAST_MSG_INPUT_MAP,
+ * PC -> app). One entry per source, in enum cast_src order; sources past
+ * count keep the app's default. */
+enum cast_src {
+	CAST_SRC_CROSS, CAST_SRC_CIRCLE, CAST_SRC_TRIANGLE, CAST_SRC_SQUARE,
+	CAST_SRC_L, CAST_SRC_R, CAST_SRC_SELECT, CAST_SRC_START,
+	CAST_SRC_UP, CAST_SRC_DOWN, CAST_SRC_LEFT, CAST_SRC_RIGHT,
+	CAST_SRC_REAR_UL, CAST_SRC_REAR_UR, CAST_SRC_REAR_LL, CAST_SRC_REAR_LR,
+	CAST_SRC_LONGPRESS,	/* a finger held still on the front panel */
+	CAST_SRC_LSTICK, CAST_SRC_RSTICK, CAST_SRC_TOUCH,	/* ON or NONE */
+	CAST_SRC_COUNT
+};
+
+enum cast_target_kind {
+	CAST_T_NONE	= 0,	/* the PC never sees it */
+	CAST_T_PAD	= 1,	/* code: gamepad button 0-14 (Linux BTN_GAMEPAD + code) */
+	CAST_T_HAT	= 2,	/* code: 0 up, 1 right, 2 down, 3 left */
+	CAST_T_KEY	= 3,	/* code: HID usage (page 7), mods: as the keyboard report */
+	CAST_T_MOUSE	= 4,	/* code: CAST_MOUSE_* */
+	CAST_T_ON	= 5,	/* sticks and front touch: as themselves */
+};
+
+#define CAST_MAP_MAX		32
+#define CAST_MAP_VERSION	1
+
+struct cast_map_entry {
+	uint8_t kind, code, mods, reserved;
+} __attribute__((packed));
+
+struct cast_input_map {
+	uint16_t version;		/* CAST_MAP_VERSION */
+	uint16_t count;			/* entries used, <= CAST_MAP_MAX */
+	uint16_t longpress_ms;		/* 0: no long press, touches start at once */
+	uint16_t move_threshold;	/* panel units a finger moves before a touch starts */
+	struct cast_map_entry entry[CAST_MAP_MAX];
 } __attribute__((packed));
 
 #define CAST_ST_ONLINE		0x1
@@ -161,5 +227,9 @@ _Static_assert(sizeof(struct cast_stats) == 96, "cast_stats size");
 _Static_assert(sizeof(struct cast_hid_gamepad) == 8, "cast_hid_gamepad size");
 _Static_assert(sizeof(struct cast_hid_touch) == 6, "cast_hid_touch size");
 _Static_assert(sizeof(struct vsc_input) == 32, "vsc_input size");
+_Static_assert(sizeof(struct cast_hid_mouse) == 7, "cast_hid_mouse size");
+_Static_assert(sizeof(struct cast_hid_keyboard) == 9, "cast_hid_keyboard size");
+_Static_assert(sizeof(struct cast_input_map) == 136, "cast_input_map size");
+_Static_assert(CAST_SRC_COUNT <= CAST_MAP_MAX, "cast_src fits the map");
 
 #endif

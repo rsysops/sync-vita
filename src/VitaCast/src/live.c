@@ -3,6 +3,7 @@
 #include <psp2/kernel/threadmgr.h>
 #include <string.h>
 #include "audio.h"
+#include "input.h"
 #include "live.h"
 #include "log.h"
 #include "video.h"
@@ -152,6 +153,9 @@ static int reader(SceSize args, void *argp)
 			}
 			au_fill = 0;
 			skipping = 0;
+			break;
+		case CAST_MSG_INPUT_MAP:
+			input_set_map((const void *)msg_buf, (unsigned int)n);
 			break;
 		default:
 			break;

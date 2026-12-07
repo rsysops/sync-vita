@@ -1,8 +1,10 @@
 # VitaSync
 
 See and hear your PS Vita on a Linux PC, control it, and copy files to and
-from it, all over its USB cable and from the command line. VitaSync is a
-kernel plugin for the Vita plus a small Linux tool, `vitactl.py`.
+from it, all over its USB cable and from the command line. It also works the
+other way round: the PC's screen and sound on the Vita, with the Vita as the
+PC's gamepad and touchscreen. VitaSync is a kernel plugin for the Vita, a
+small Linux tool, `vitactl.py`, and an app for casting, VitaSync Cast.
 
 <p align="center">
   <img src="docs/demo.webp" width="960" alt="The Vita's screen on a Linux PC, driven with vitactl.py: LiveArea, then a file sent over VitaShell's FTP">
@@ -39,6 +41,9 @@ VitaSync stands on the work of:
   PS and volume, sent from the PC.
 - **Files:** list, copy, rename and delete files on the Vita over the same
   cable, without VitaShell, even while a game runs.
+- **Cast to the Vita:** the PC's screen, a window area or a video file on
+  the Vita at 60 frames per second, with its sound, while the Vita's buttons,
+  sticks and touch screen reach the PC as a gamepad and a touchscreen.
 - **VitaShell still works:** opening its USB transfer takes USB away from the
   plugin, and the plugin takes it back by itself a few seconds after you close
   it.
@@ -46,8 +51,9 @@ VitaSync stands on the work of:
 ## Requirements
 
 - A PS Vita that loads taiHEN plugins (HENkaku, henlo and the like).
-- A Linux PC with Python 3 and `ffmpeg`.
-- Docker, to build the plugin.
+- A Linux PC with Python 3 and `ffmpeg`. To cast the screen: an X11 session
+  (not Wayland), `pactl` (PulseAudio or PipeWire) and `xinput`.
+- Docker, to build the plugin and the app.
 - The Vita's USB cable.
 
 ## Install
@@ -70,7 +76,7 @@ VitaSync stands on the work of:
    load). The plugin takes over USB about 40 s later: `lsusb` shows
    `054c:1337`.
 
-4. **Once, on the PC**, let your user reach the Vita over USB (input, files)
+4. **Once, on the PC**, let your user reach the Vita over USB (input, files, cast)
    and keep its USB awake:
 
    ```bash
@@ -78,9 +84,21 @@ VitaSync stands on the work of:
    sudo udevadm control --reload && sudo udevadm trigger
    ```
 
+5. **The VitaSync Cast app**, only to cast the PC to the Vita:
+
+   ```bash
+   ./build-cast.sh          # writes src/VitaCast/build/VitaSyncCast.vpk
+   ./src/linux/vitactl.py push src/VitaCast/build/VitaSyncCast.vpk ux0:downloads/
+   ```
+
+   then install `ux0:downloads/VitaSyncCast.vpk` with VitaShell. It needs
+   plugin build 153 or newer.
+
 To update the plugin later, no VitaShell needed: copy the new build over the
 old one with `./src/linux/vitactl.py push --yes src/VitaSync/VitaSync.skprx
-ur0:tai/VitaSync.skprx`, then restart the Vita.
+ur0:tai/VitaSync.skprx`, then restart the Vita. To update the app, close it
+and copy only the new `src/VitaCast/build/eboot.bin` over
+`ux0:app/VSCT00001/eboot.bin`.
 
 ## Use
 
@@ -175,6 +193,50 @@ the game.
   running meanwhile.
 - Dates are shown as the Vita reports them, in UTC.
 
+### Cast to the Vita
+
+The other way round. Open **VitaSync Cast** on the Vita (a grey screen: it
+waits), then:
+
+```bash
+./src/linux/vitactl.py cast start                  # the whole X11 screen
+./src/linux/vitactl.py cast start 1280x720+0+0     # an area, WxH+X+Y
+./src/linux/vitactl.py cast start movie.mkv        # a video file, with its sound, in a loop
+./src/linux/vitactl.py cast start --test           # a test pattern, beeping every second
+./src/linux/vitactl.py cast stop
+```
+
+- **Picture:** H.264 at 960x544, scaled to fit with bars. The default
+  encoder, x264, aims at `--bitrate` (default `8M`); `--encoder vaapi` uses
+  an Intel GPU at a constant quality, `--qp` (default 24, lower is better).
+  `--fps` sets the frame rate (default 60). The Vita shows each picture about
+  0.1 s after the PC (its decoder holds 5 frames).
+- **Sound:** while the screen is cast, the PC has one more sound output,
+  "PSVita": whatever plays on it comes out of the Vita, on its speaker,
+  headphones or Bluetooth headset. `--default-sink` makes it the default
+  output until `cast stop`. A file brings its own sound. `--no-sound` leaves
+  sound out; `--av-offset MS` (default 100) is how long the Vita holds the
+  sound back to match the picture.
+- **Controls:** while a cast plays, the PC has a gamepad, "SONY PSVita", and
+  a touchscreen, "SONY PSVita Touchscreen". A tap on the Vita clicks the same
+  spot of the picture on the PC. As with any touchscreen, the desktop hides
+  the mouse cursor while you use it. SDL games see a standard controller:
+
+| Vita | Linux | SDL (Xbox layout) |
+|---|---|---|
+| × ○ □ △ | `BTN_SOUTH` `BTN_EAST` `BTN_WEST` `BTN_NORTH` | A B X Y |
+| L, R | `BTN_TL`, `BTN_TR` | shoulders |
+| SELECT, START | `BTN_SELECT`, `BTN_START` | back, start |
+| D-pad | hat | D-pad |
+| left and right sticks | `ABS_X`/`ABS_Y`, `ABS_RX`/`ABS_RY` | sticks |
+| rear touchpad, upper left / upper right | `BTN_TL2` / `BTN_TR2` | triggers (on or off) |
+| rear touchpad, lower left / lower right | `BTN_THUMBL` / `BTN_THUMBR` | stick clicks |
+
+- **On the Vita:** hold START + SELECT for 1 s to quit the app (the PC sees
+  those presses too). The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.
+- `status` shows how a cast goes: what the PC sent, the Vita's queue and
+  drops, pictures decoded and shown, and the sound buffer.
+
 ### Scripts and status
 
 `./src/linux/vitactl.py run steps.txt` runs one command per line, plus `wait ms`.
@@ -195,6 +257,11 @@ reports (its build number, input, sound).
 - **Bluetooth headset:** don't capture the sound while one is connected; it
   can leave the Vita's sound distorted until a restart.
 - **The Vita won't go to sleep** while the video runs: `watch stop` first.
+- **VitaSync Cast stays dark blue:** it found no cast in the plugin, so it
+  looks for a test file instead. `status` must show plugin build 153 or
+  newer.
+- **The cast picture freezes for up to a second** after the app was in the
+  background (PS button): it waits for the next keyframe, one per second.
 
 Open problems are listed in [TODO.md](TODO.md).
 
@@ -206,7 +273,10 @@ Open problems are listed in [TODO.md](TODO.md).
   `src/VitaSync/VitaSync.skprx`.
 - [src/VitaSync/README.md](src/VitaSync/README.md): what the plugin exposes over USB.
   The file transfer protocol is in `src/VitaSync/include/files.h`, the input
-  report in `src/VitaSync/include/usb_descriptors.h`.
+  report in `src/VitaSync/include/usb_descriptors.h`, the cast protocol in
+  `src/VitaSync/include/cast_proto.h`.
+- `src/VitaCast/`: the VitaSync Cast app (`./build-cast.sh`, same Docker
+  image): reader, decoder, sound and controls threads.
 - [TESTING.md](TESTING.md): an end-to-end test of video, sound, input, the
   file transfer over USB and VitaShell's FTP.
 - `.claude/skills/vita-testing/`: a Claude Code skill that tests homebrew

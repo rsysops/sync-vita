@@ -1,8 +1,8 @@
 # TODO
 
 Only open items. What was fixed (video stop, frame rate, USB transfer freeze
-and slow mount, file transfer, reboot after video) is described in the
-commit messages of plugin builds 110 to 132.
+and slow mount, file transfer, reboot after video, casting) is described in
+the commit messages of plugin builds 110 to 153.
 
 ## Sound
 
@@ -124,6 +124,42 @@ probe flavour writes its lines directly instead.
   returned").
 - Show dates in the PC's local time (the Vita reports UTC).
 - `push`/`pull` resuming at an offset (GET already takes one).
+
+## Cast (PC to Vita)
+
+Works since plugin build 153 with the VitaSync Cast app (`src/VitaCast`):
+picture, sound, gamepad and touchscreen. Still to do:
+
+- **Decoder delay.** The Vita's decoder gives each picture back 5 access
+  units after it was given (83 ms at 60 frames/s), although the stream says
+  "no reordering, 1 frame buffered" (`pic_order_cnt_type` 2,
+  `max_dec_frame_buffering` 1). Undocumented calls to try:
+  `sceAvcdecSetLowDelayModeNongameapp`, `sceAvcdecSetDecodeMode`,
+  `sceAvcdecDecodeFlush`. `video.c` logs the delay (`first_out`,
+  `delay_min`/`delay_max`) when playing the test file.
+- **Measure the A/V offset.** `--av-offset` defaults to 100 ms, chosen by
+  ear (it sounded in step on the speaker, earbuds and a Bluetooth headset).
+  Measure it: a white flash and a beep at the same time, filmed with
+  `record` (minus its own 17 ms), as in the plan. Changes if the decoder
+  delay above goes.
+- **After a drop, the picture waits for the next keyframe** (one per second,
+  `-g` = the frame rate): up to 1 s frozen. A keyframe request back to the
+  PC (e.g. in the app's counters, read every 0.5 s) would need an encoder
+  that can be asked for one; or try intra refresh.
+- **The queue fills when the app goes to the background** (PS button): the
+  plugin counts it gone only after 500 ms without `vsc_next`, so about half
+  a second of messages is dropped as "queue full", then "no app". Harmless,
+  but it makes the counters look worse than they are.
+- **Rear touchpad as buttons** triggers by accident when the Vita is held
+  (two or three corners at once, seen 2026-12-07). An option to turn it off
+  (app only: `input.c`).
+- **Two fingers** on the touchscreen (hid-multitouch: Contact ID, Contact
+  Count), for scrolling and pinching.
+- **Sound on both** the PC and the Vita: cast the default output's monitor
+  instead of a null sink (`--also-local`).
+- **Wayland:** screen capture is X11 only (`x11grab`).
+- **VAAPI** on this PC's Intel driver only does constant QP, and its own
+  access unit delimiters are broken (`h264_metadata` inserts them instead).
 
 ## Small things
 

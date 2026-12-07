@@ -31,8 +31,8 @@ send it buttons, sticks and touches over USB.
                                        LiveArea page off (run it from the game)
   vitactl.py status                    devices, watch, and what the Vita reports
 
-Cast the PC's screen and sound to the Vita (plugin build 147+, VitaSync Cast
-app running):
+Cast the PC's screen and sound to the Vita, the Vita's controls back as a
+gamepad and touchscreen (plugin build 153+, VitaSync Cast app running):
   vitactl.py cast start [SOURCE] [--fps N] [--bitrate 8M] [--encoder x264|vaapi]
                        [--qp N] [--no-sound] [--default-sink] [--av-offset MS]
                                        SOURCE: nothing (the whole X11 screen), an
@@ -1674,7 +1674,7 @@ def run_file_command(cmd, args):
             cmd_mv(v, args[0], args[1], yes)
 
 
-# ---- cast (PC to Vita, plugin build 147+) ----
+# ---- cast (PC to Vita, plugin build 153+) ----
 #
 # The plugin's vendor interface 6 (one bulk OUT endpoint): each USB transfer
 # is one message for the VitaSync Cast app (src/VitaCast). Counters: vendor

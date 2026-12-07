@@ -12,12 +12,31 @@ through **jeff**'s [VitaSync](https://github.com/jeff20001-new/VitaSync).
 | Interface | Class | What it carries |
 |---|---|---|
 | 0, 1 | Video (UVC) | the Vita's screen, NV12, 960x544 to 480x272, up to 60 frames/s |
-| 2 | HID | input from the PC (buttons, sticks, touch, PS, volume) and a status report from the Vita every ~0.5 s |
+| 2 | HID | input from the PC (buttons, sticks, touch, PS, volume) and a status report from the Vita every ~0.5 s (report IDs 2 and 1, vendor); during a cast, the Vita's controls as a gamepad (ID 3) and a touchscreen (ID 4) |
 | 3, 4 | Audio (UAC 1.0) | the Vita's sound, 48 kHz stereo 16-bit |
 | 5 | Vendor | file transfer (protocol in `include/files.h`) |
+| 6 | Vendor | cast: the PC's picture and sound for the VitaSync Cast app, one bulk OUT endpoint (protocol in `include/cast_proto.h`) |
 
 Linux binds its own drivers to the camera, the sound card and the HID
-interface; `src/linux/vitactl.py` talks to the file interface directly.
+interface (hid-generic makes one input device for the gamepad and one for
+the touchscreen); `src/linux/vitactl.py` talks to the file and cast
+interfaces directly.
+
+## Casting
+
+Each USB transfer on interface 6 is one message: picture (H.264 access
+units, split over 64 KiB messages), sound (20 ms of 48 kHz stereo PCM),
+settings or stop. The plugin queues them, 16 at most, for the VitaSync Cast
+app (`src/VitaCast`), which takes them through system calls the plugin
+exports (library `VitaSyncCast`, `include/cast.h`): `vsc_open`, `vsc_next`,
+`vsc_report` (the app's counters, which the PC reads with a vendor control
+request) and `vsc_close`, plus `vsc_input`: the app's gamepad and
+touchscreen reports, which the plugin sends on the HID interface when they
+change and releases when the app stops sending. When no app reads, or the
+queue is full, messages are dropped: the PC is never held up.
+
+The queue's 1 MiB is taken when the app first opens the stream, never at
+boot: build 141, which took 4.25 MiB at boot, stopped taiHEN from starting.
 
 ## How the video works
 
@@ -34,6 +53,8 @@ almost nothing.
 - `src/audio.c`, `src/speaker.c`: sound capture, and playing it on the Vita's
   own speaker meanwhile.
 - `src/files.c`: file transfer.
+- `src/cast.c`: the cast queue, its system calls, and the gamepad and
+  touchscreen reports.
 - `include/usb_descriptors.h`: every USB descriptor, including the HID
   report.
 

@@ -2,8 +2,9 @@
 
 A scenario for Claude (or anyone) to run with `src/linux/vitactl.py`, to check that
 everything works together: video, sound (plugin build 101+), input, the
-plugin's own file transfer over USB (build 121+), and VitaShell's FTP server
-running alongside them. Each step has **do** (the commands), **pass** (what must be
+plugin's own file transfer over USB (build 121+), VitaShell's FTP server
+running alongside them, and casting the PC to the Vita (build 153+, with the
+VitaSync Cast app installed). Each step has **do** (the commands), **pass** (what must be
 seen) and **record** (what goes in the report). If a step fails, stop there and
 report.
 
@@ -214,7 +215,56 @@ Wi-Fi.
   - PS reaches LiveArea, which shows PS is unlocked.
 - **Record:** each check.
 
-## 12. Report
+## 12. Cast to the Vita
+
+The other way round: the PC's picture and sound on the Vita, the Vita's
+controls on the PC. Needs the user's hands; skip it (and say so) if VitaSync
+Cast isn't installed or the plugin is older than build 153.
+
+- **Do:**
+  1. Ask the user to open **VitaSync Cast**: a grey screen.
+  2. The test pattern and its beep:
+
+     ```bash
+     $VITACTL cast start --test
+     sleep 10; $VITACTL status        # the "cast:" lines
+     ```
+
+     Ask the user whether the pattern moves smoothly and the beep (one a
+     second) is clean.
+  3. `$VITACTL cast stop`: the Vita goes grey within 2 s.
+  4. The screen, its sound and the controls: `$VITACTL cast start
+     --default-sink`, then watch the gamepad for 45 s while the user
+     presses × ○ △ □ L R SELECT START, moves both sticks, touches the rear
+     touchpad's four corners, plays a sound on the PC, and taps the front
+     screen once on an empty part of the desktop:
+
+     ```bash
+     timeout 45 python3 -c 'import os, struct
+     f = os.open("/dev/input/js0", os.O_RDONLY)
+     while True:
+         t, v, k, n = struct.unpack("<IhBB", os.read(f, 8))
+         if k == 1 and v: print("button", n, flush=True)
+         if k == 2 and abs(v) == 32767: print("axis", n, v, flush=True)'
+     ```
+
+     Then `$VITACTL status` and `$VITACTL cast stop`.
+- **Pass:**
+  - after the first second, `status` shows "app reading", no new drops
+    (queue full), about 60 pictures shown per second, and the sound buffer
+    near its 100 ms target with 0 underruns;
+  - the user saw the pattern move and heard clean beeps, then heard the PC's
+    sound on the Vita, in step with the picture;
+  - buttons 0 (×), 1 (○), 3 (△), 4 (□), 6 (L), 7 (R), 10 (SELECT), 11
+    (START), and 8, 9, 13, 14 (rear touchpad corners); axes 0-3 (sticks) at
+    both ends;
+  - the tap moved the PC's pointer to the spot touched and clicked, and the
+    pointer stayed there;
+  - after `cast stop`, `pactl get-default-sink` is the PC's own output again.
+- **Record:** the `status` lines, the buttons and axes seen, what the user
+  saw and heard.
+
+## 13. Report
 
 A short message to the user:
 

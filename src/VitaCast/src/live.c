@@ -32,6 +32,7 @@ static SceUID au_sema = -1;
 static SceUID reader_thread = -1, decoder_thread = -1;
 static volatile int quit;
 static volatile SceUInt64 last_msg;	/* when the reader last got a message */
+static volatile int stream_on;		/* since the last message other than STOP */
 static volatile int need_key;		/* the decoder failed: wait for a keyframe */
 
 static unsigned char msg_buf[CAST_PAYLOAD_MAX];
@@ -88,6 +89,7 @@ static int reader(SceSize args, void *argp)
 			continue;
 		}
 		last_msg = now_us();
+		stream_on = info.type != CAST_MSG_STOP;
 		if (have_seq && info.seq != last_seq + 1) {
 			log_line("gap: seq %u after %u", info.seq, last_seq);
 			st_dropped++;
@@ -240,6 +242,11 @@ void live_stop(void)
 	if (au_uid >= 0)
 		sceKernelFreeMemBlock(au_uid);
 	au_uid = -1;
+}
+
+int live_streaming(void)
+{
+	return stream_on && now_us() - last_msg < 1000 * 1000;
 }
 
 void live_get_stats(struct vsc_app_stats *rep)

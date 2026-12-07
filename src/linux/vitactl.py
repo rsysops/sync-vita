@@ -1692,7 +1692,7 @@ def run_file_command(cmd, args):
 
 CAST_IF = 6
 CAST_REQ_STATS = 0x01
-CAST_PROTOCOL = 2
+CAST_PROTOCOL = 3
 CAST_STATS_SIZE = 96
 CAST_MSG_MAGIC = 0x31435356            # "VSC1"
 CAST_MSG_MAX = 64 * 1024
@@ -1912,6 +1912,48 @@ def cast_sink_unload_stale():
             pactl("unload-module", line.split()[0])
 
 
+CAST_TOUCH_PROP = "Coordinate Transformation Matrix"
+
+
+def cast_touch_ids():
+    """X input ids of the Vita's touchscreen (plugin build 150+)."""
+    try:
+        out = subprocess.run(["xinput", "list"], capture_output=True, text=True,
+                             timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    return [m.group(1) for line in out.splitlines()
+            if "PSVita" in line and "Touchscreen" in line and "pointer" in line
+            for m in [re.search(r"id=(\d+)", line)] if m]
+
+
+def cast_touch_matrix(source):
+    """The matrix that puts a touch on the Vita's picture onto the same spot
+    of the PC's screen: the cast area, scaled to fit 960x544 with bars."""
+    try:
+        out = subprocess.run(["xrandr", "--current"], capture_output=True, text=True,
+                             timeout=5).stdout
+        m = re.search(r"current (\d+) x (\d+)", out)
+        rw, rh = int(m.group(1)), int(m.group(2))
+    except (OSError, subprocess.TimeoutExpired, AttributeError):
+        return None
+    m = re.fullmatch(r"(\d+)x(\d+)\+(\d+)\+(\d+)", source or "")
+    w, h, x, y = (int(v) for v in m.groups()) if m else (rw, rh, 0, 0)
+    scale = min(CAST_W / w, CAST_H / h)
+    ox, oy = (CAST_W - w * scale) / 2, (CAST_H - h * scale) / 2
+    return [CAST_W / (scale * rw), 0, (x - ox / scale) / rw,
+            0, CAST_H / (scale * rh), (y - oy / scale) / rh,
+            0, 0, 1]
+
+
+def cast_touch_map(matrix):
+    """Sets the Vita touchscreen's matrix (None: identity, the whole screen)."""
+    matrix = matrix or [1, 0, 0, 0, 1, 0, 0, 0, 1]
+    for dev in cast_touch_ids():
+        subprocess.run(["xinput", "set-prop", dev, CAST_TOUCH_PROP,
+                        *(f"{v:.6f}" for v in matrix)], capture_output=True, timeout=5)
+
+
 def cast_run(opts):
     """The background sender (cast start runs it). opts: see cmd_cast_start."""
     source, fps, bitrate = opts["source"], opts["fps"], opts["bitrate"]
@@ -1940,6 +1982,10 @@ def cast_run(opts):
             if opts["default_sink"]:
                 old_default = pactl("get-default-sink")
                 pactl("set-default-sink", CAST_SINK)
+        touch = source != "test" and not (source and os.path.exists(source))
+        if touch:
+            cast_touch_map(cast_touch_matrix(source))
+            print(f"touchscreen: {', '.join(cast_touch_ids()) or 'not found'}", flush=True)
         with VitaCast() as c, open(state_file("cast-ffmpeg.log"), "w") as flog:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=flog,
                                     stdin=subprocess.DEVNULL,
@@ -2022,6 +2068,10 @@ def cast_run(opts):
         for fd in (afd_r, afd_w):
             if fd is not None:
                 os.close(fd)
+        try:
+            cast_touch_map(None)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
         # After ffmpeg: what plays on PSVita moves back to the default output.
         if old_default:
             try:

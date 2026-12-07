@@ -738,7 +738,7 @@ static void ep2_on_complete(SceUdcdDeviceRequest *req)
 }
 
 /* Copie pkt puis envoie ; -1 si le canal est encore occup�. */
-static int ep2_try_send(const unsigned char *pkt)
+static int ep2_try_send(const unsigned char *pkt, unsigned int len)
 {
 	/* Atomic test-and-set: only the winner touches ep2_req/ep2_pkt, so two
 	 * callers can never put nested requests on EP2. */
@@ -746,13 +746,15 @@ static int ep2_try_send(const unsigned char *pkt)
 	if (old != 0)
 		return -1;
 
-	memcpy(ep2_pkt, pkt, 64);
+	if (len > sizeof(ep2_pkt))
+		len = sizeof(ep2_pkt);
+	memcpy(ep2_pkt, pkt, len);
 
 	ep2_req = (SceUdcdDeviceRequest){
 		.endpoint = &endpoints[2],
 		.data = ep2_pkt,
 		.attributes = 0,
-		.size = 64,
+		.size = len,
 		.isControlRequest = 0,
 		.onComplete = &ep2_on_complete,
 		.transmitted = 0,
@@ -762,7 +764,7 @@ static int ep2_try_send(const unsigned char *pkt)
 		.physicalAddress = NULL
 	};
 
-	ksceKernelDcacheCleanRange(ep2_pkt, 64);
+	ksceKernelDcacheCleanRange(ep2_pkt, sizeof(ep2_pkt));
 	int r = ksceUdcdReqSend(&ep2_req);
 	if (r != 0) {
 		/* Requ�te possiblement � moiti� enregistr�e c�t� driver :
@@ -797,6 +799,23 @@ int ksceKernelUnregisterSysEventHandler(SceUID uid);	/* in the stub, not the hea
 
 static SceUID sysevent_uid = -1;
 static volatile int going_down;	/* between a "going down" event and a resume */
+
+/* The cast gamepad and touchscreen reports (cast.c) go out on EP2 between
+ * heartbeats, from the app's vsc_input syscall or uvc_thread. Set while
+ * one is being queued: usb_yield waits for it, as for uvc_busy. */
+static volatile int cast_hid_busy;
+
+int cast_hid_send(const void *report, unsigned int len)
+{
+	int r = -1;
+
+	cast_hid_busy = 1;
+	__sync_synchronize();
+	if (!usb_yielded && !going_down)
+		r = ep2_try_send(report, len);
+	cast_hid_busy = 0;
+	return r;
+}
 /* Set while uvc_thread waits for a frame transfer to complete (before
  * build 115, after a video stop it could wait there forever). */
 static volatile int uvc_frame_waiting;
@@ -961,15 +980,15 @@ static void pc_hid_send_input_heartbeat(void)
 	files_heartbeat(&hb[5], &hb[6], &hb[58]);
 	hb[63] =
 #if defined(PLANES_PROBE)
-		149;
+		155;
 #elif defined(USB_PROBE)
-		148;
+		154;
 #else
-		147;
+		153;
 #endif
-	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only), 129 no quit-the-game (report byte 18 ignored: ksceAppMgrKillProcess crashed the Vita), 130 = 129 + USB probe (test only), 131 = 129 + display planes probe (test only), 132 pushed files readable by apps (created 0777, was 6: system only), 133 = 132 + USB probe (test only), 134 = 132 + display planes probe (test only), 135 file thread state in the heartbeat (bytes 5, 6, 58), 136 = 135 + USB probe (test only), 137 = 135 + display planes probe (test only), 138 cast interface 6 (bulk OUT, counted only), 139 = 138 + USB probe (test only), 140 = 138 + display planes probe (test only), 141 cast messages queued for the VitaSync Cast app (syscalls), 142 = 141 + USB probe (test only), 143 = 141 + display planes probe (test only), 144 = 141 with the queue taken at the app's first vsc_open, 64 KiB messages (141 stopped taiHEN from starting), 145 = 144 + USB probe (test only), 146 = 144 + display planes probe (test only), 147 cast protocol 2 (64-byte app counters, for sound), 148 = 147 + USB probe (test only), 149 = 147 + display planes probe (test only) */
+	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only), 129 no quit-the-game (report byte 18 ignored: ksceAppMgrKillProcess crashed the Vita), 130 = 129 + USB probe (test only), 131 = 129 + display planes probe (test only), 132 pushed files readable by apps (created 0777, was 6: system only), 133 = 132 + USB probe (test only), 134 = 132 + display planes probe (test only), 135 file thread state in the heartbeat (bytes 5, 6, 58), 136 = 135 + USB probe (test only), 137 = 135 + display planes probe (test only), 138 cast interface 6 (bulk OUT, counted only), 139 = 138 + USB probe (test only), 140 = 138 + display planes probe (test only), 141 cast messages queued for the VitaSync Cast app (syscalls), 142 = 141 + USB probe (test only), 143 = 141 + display planes probe (test only), 144 = 141 with the queue taken at the app's first vsc_open, 64 KiB messages (141 stopped taiHEN from starting), 145 = 144 + USB probe (test only), 146 = 144 + display planes probe (test only), 147 cast protocol 2 (64-byte app counters, for sound), 148 = 147 + USB probe (test only), 149 = 147 + display planes probe (test only), 150 cast gamepad and touchscreen (HID report IDs 3 and 4, vsc_input), 151 = 150 + USB probe (test only), 152 = 150 + display planes probe (test only), 153 = 150 with the touch released where it was (not at 0,0: the PC pointer jumped to the corner), 154 = 153 + USB probe (test only), 155 = 153 + display planes probe (test only) */
 
-	ep2_try_send(hb);
+	ep2_try_send(hb, 64);
 	touch_patched_reads[SCE_TOUCH_PORT_FRONT] = 0;
 	touch_patched_reads[SCE_TOUCH_PORT_BACK] = 0;
 }
@@ -2282,7 +2301,7 @@ static void usb_yield(void)
 	uvc_frame_release();
 	PROBE("  yield: stopped sending, frame released");
 
-	for (ms = 0; ms < USB_YIELD_WAIT_MS && (uvc_busy || !audio_idle()); ms++)
+	for (ms = 0; ms < USB_YIELD_WAIT_MS && (uvc_busy || cast_hid_busy || !audio_idle()); ms++)
 		ksceKernelDelayThread(1000);
 	PROBE("  yield: waited %d ms", ms);
 #ifdef DEBUG
@@ -2509,6 +2528,10 @@ static int uvc_thread(SceSize args, void *argp)
 			touch_hooks_install();
 			touch_hooks_wanted = 0;
 		}
+
+		/* Releases the cast gamepad and touchscreen once the app
+		 * stops sending (suspended, quit, crashed). */
+		cast_input_tick();
 
 		if (now - last_hb >= 500000) { /* heartbeat every ~500 ms */
 			last_hb = now;

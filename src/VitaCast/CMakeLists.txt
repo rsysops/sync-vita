@@ -34,6 +34,7 @@ add_executable(VitaSyncCast
   src/main.c
   src/live.c
   src/audio.c
+  src/input.c
   src/video.c
 )
 add_dependencies(VitaSyncCast vsc_stubs)
@@ -46,6 +47,7 @@ target_link_libraries(VitaSyncCast
   SceSysmodule_stub
   SceDisplay_stub
   SceCtrl_stub
+  SceTouch_stub
   ScePower_stub
 )
 

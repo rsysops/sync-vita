@@ -12,5 +12,6 @@ int vsc_next(struct vsc_info *info, void *buf, unsigned int max,
 	     unsigned int timeout_us);
 int vsc_report(const struct vsc_app_stats *stats);
 int vsc_close(void);
+int vsc_input(const struct vsc_input *in);
 
 #endif

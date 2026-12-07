@@ -301,10 +301,88 @@ void cast_fini(void)
 	}
 }
 
+/* ---- Controls to the PC (vsc_input) ---- */
+
+#define INPUT_GONE_US	(300 * 1000)
+
+static struct vsc_input in_latest;	/* what the app last gave */
+static struct vsc_input in_sent;	/* what the PC has; zeroes: unknown */
+static volatile SceUInt64 in_last_call;
+static volatile int in_lock;
+
+/* Everything released. The touch keeps the position the PC last got: a
+ * release at 0,0 moves the PC's pointer to the top left corner. */
+static void input_neutral(struct vsc_input *in)
+{
+	memset(in, 0, sizeof(*in));
+	in->pad.id = CAST_HID_GAMEPAD_ID;
+	in->pad.hat = CAST_HAT_NONE;
+	in->pad.lx = in->pad.ly = in->pad.rx = in->pad.ry = 128;
+	in->touch.id = CAST_HID_TOUCH_ID;
+	in->touch.x = in_sent.touch.x;
+	in->touch.y = in_sent.touch.y;
+}
+
+/* One report per call at most: EP2 stays busy until the host polls it. */
+static void input_send_changes(const struct vsc_input *want)
+{
+	if (__sync_val_compare_and_swap(&in_lock, 0, 1) != 0)
+		return;
+	if (online) {
+		if (memcmp(&want->pad, &in_sent.pad, sizeof(want->pad)) != 0) {
+			if (cast_hid_send(&want->pad, sizeof(want->pad)) == 0)
+				in_sent.pad = want->pad;
+		} else if (memcmp(&want->touch, &in_sent.touch, sizeof(want->touch)) != 0) {
+			if (cast_hid_send(&want->touch, sizeof(want->touch)) == 0)
+				in_sent.touch = want->touch;
+		}
+	}
+	__sync_synchronize();
+	in_lock = 0;
+}
+
+void cast_input_tick(void)
+{
+	struct vsc_input want;
+
+	if (in_last_call &&
+	    ksceKernelGetSystemTimeWide() - in_last_call < INPUT_GONE_US)
+		want = in_latest;
+	else
+		input_neutral(&want);	/* also the first report after a connect */
+	input_send_changes(&want);
+}
+
+int vsc_input(const struct vsc_input *uin)
+{
+	struct vsc_input in;
+	uint32_t state;
+	int ret = 0;
+
+	ENTER_SYSCALL(state);
+	if (ksceKernelCopyFromUser(&in, uin, sizeof(in)) < 0) {
+		ret = VSC_E_FAULT;
+	} else {
+		in.pad.id = CAST_HID_GAMEPAD_ID;
+		in.touch.id = CAST_HID_TOUCH_ID;
+		memset(in.reserved, 0, sizeof(in.reserved));
+		in_latest = in;
+		in_last_call = ksceKernelGetSystemTimeWide();
+		input_send_changes(&in_latest);
+	}
+	EXIT_SYSCALL(state);
+	return ret;
+}
+
 void cast_set_online(int on)
 {
 	if (ev_id < 0)
 		return;
+	/* A new connection: the PC's devices start blank. The gamepad gets a
+	 * centred report (its sticks would read 0, full left and up); the
+	 * touchscreen nothing until a finger comes. */
+	memset(&in_sent, 0, sizeof(in_sent));
+	in_sent.touch.id = CAST_HID_TOUCH_ID;
 	if (!on && online)
 		ksceUdcdReqCancelAll(ep_out);
 	online = on ? 1 : 0;

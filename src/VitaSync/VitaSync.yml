@@ -15,3 +15,4 @@ VitaSync:
         - vsc_next
         - vsc_report
         - vsc_close
+        - vsc_input

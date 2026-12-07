@@ -22,6 +22,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "audio.h"
+#include "input.h"
 #include "live.h"
 #include "log.h"
 #include "video.h"
@@ -163,12 +164,16 @@ static void play_live(void)
 		log_line("live_start = 0x%08X", ret);
 		video_fill(COLOUR_FAILED);
 	}
+	ret = input_start();
+	if (ret < 0)
+		log_line("no controls to the PC: input_start = 0x%08X", ret);
 	while (!quit_requested()) {
 		live_get_stats(&rep);
 		vsc_report(&rep);
 		sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
 		sceKernelDelayThread(REPORT_US);
 	}
+	input_stop();
 	live_stop();
 	audio_fini();
 	live_get_stats(&rep);
@@ -195,7 +200,7 @@ int main(void)
 
 	sceIoMkdir(DATA_DIR, 0777);
 	log_fd = sceIoOpen(LOG_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
-	log_line("VitaSync Cast (phase 4: live video and sound)");
+	log_line("VitaSync Cast (phase 5: video, sound, controls to the PC)");
 
 	ret = video_init(REF_FRAMES, &what);
 	if (ret < 0) {

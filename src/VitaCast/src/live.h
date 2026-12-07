@@ -13,6 +13,9 @@ int live_start(void);
 /* Stops them (each notices within 100 ms). */
 void live_stop(void);
 
+/* A stream plays: a message came in the last second, and not STOP. */
+int live_streaming(void);
+
 /* Fills in what the app reports to the plugin (vsc_report). Call it every
  * report period: the decode average and maximum restart each call. */
 void live_get_stats(struct vsc_app_stats *out);

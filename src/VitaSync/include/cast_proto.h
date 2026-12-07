@@ -28,7 +28,7 @@
 
 #include <stdint.h>
 
-#define CAST_PROTOCOL		2	/* 2: 64-byte app counters (plugin build 147) */
+#define CAST_PROTOCOL		3	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150) */
 #define CAST_MSG_MAGIC		0x31435356u	/* "VSC1" */
 #define CAST_MSG_MAX		(64 * 1024)	/* header included */
 #define CAST_REQ_STATS		0x01
@@ -95,6 +95,47 @@ struct vsc_app_stats {
 	uint32_t audio_overflows; /* AUDIO messages that didn't fit */
 } __attribute__((packed));
 
+/* The Vita's controls to the PC (plugin build 150+): the app fills these
+ * HID input reports and hands them over with vsc_input(); the plugin sends
+ * each on the HID interface when it changes. Layouts follow the report
+ * descriptor (usb_descriptors.h). */
+#define CAST_HID_GAMEPAD_ID	3
+#define CAST_HID_TOUCH_ID	4
+
+/* Buttons: bit n = HID button n + 1, which Linux maps to BTN_GAMEPAD + n. */
+#define CAST_PAD_SOUTH		(1u << 0)	/* cross */
+#define CAST_PAD_EAST		(1u << 1)	/* circle */
+#define CAST_PAD_NORTH		(1u << 3)	/* triangle */
+#define CAST_PAD_WEST		(1u << 4)	/* square */
+#define CAST_PAD_TL		(1u << 6)	/* L */
+#define CAST_PAD_TR		(1u << 7)	/* R */
+#define CAST_PAD_TL2		(1u << 8)	/* rear touch, upper left */
+#define CAST_PAD_TR2		(1u << 9)	/* rear touch, upper right */
+#define CAST_PAD_SELECT		(1u << 10)
+#define CAST_PAD_START		(1u << 11)
+#define CAST_PAD_THUMBL		(1u << 13)	/* rear touch, lower left */
+#define CAST_PAD_THUMBR		(1u << 14)	/* rear touch, lower right */
+#define CAST_HAT_NONE		8		/* 0 up, then clockwise to 7 */
+
+struct cast_hid_gamepad {
+	uint8_t  id;		/* CAST_HID_GAMEPAD_ID */
+	uint16_t buttons;
+	uint8_t  hat;		/* low 4 bits */
+	uint8_t  lx, ly, rx, ry;
+} __attribute__((packed));
+
+struct cast_hid_touch {
+	uint8_t  id;		/* CAST_HID_TOUCH_ID */
+	uint8_t  tip;		/* bit 0: a finger on the front panel */
+	uint16_t x, y;		/* front panel units, 1920 x 1088 */
+} __attribute__((packed));
+
+struct vsc_input {
+	struct cast_hid_gamepad pad;
+	struct cast_hid_touch touch;
+	uint8_t reserved[18];
+} __attribute__((packed));
+
 #define CAST_ST_ONLINE		0x1
 #define CAST_ST_APP		0x2	/* an app reads the stream */
 
@@ -117,5 +158,8 @@ _Static_assert(sizeof(struct cast_config) == 32, "cast_config size");
 _Static_assert(sizeof(struct vsc_info) == 32, "vsc_info size");
 _Static_assert(sizeof(struct vsc_app_stats) == 64, "vsc_app_stats size");
 _Static_assert(sizeof(struct cast_stats) == 96, "cast_stats size");
+_Static_assert(sizeof(struct cast_hid_gamepad) == 8, "cast_hid_gamepad size");
+_Static_assert(sizeof(struct cast_hid_touch) == 6, "cast_hid_touch size");
+_Static_assert(sizeof(struct vsc_input) == 32, "vsc_input size");
 
 #endif

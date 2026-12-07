@@ -30,8 +30,9 @@
 
 #include <stdint.h>
 
-#define CAST_PROTOCOL		4	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
-				 * 4: mouse and keyboard reports, INPUT_MAP (build 156) */
+#define CAST_PROTOCOL		5	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
+				 * 4: mouse and keyboard reports, INPUT_MAP (build 156),
+				 * 5: relative mouse, sticks as pointer or wheel (build 159, 162) */
 #define CAST_MSG_MAGIC		0x31435356u	/* "VSC1" */
 #define CAST_MSG_MAX		(64 * 1024)	/* header included */
 #define CAST_REQ_STATS		0x01
@@ -157,12 +158,28 @@ struct cast_hid_keyboard {
 	uint8_t  keys[6];	/* HID usage IDs (page 7), 0: none */
 } __attribute__((packed));
 
+/* Protocol 5: a relative mouse, moved by a stick; mapped mouse buttons
+ * click on it, where the pointer is. The absolute mouse above keeps the
+ * long press, which clicks where the finger is. */
+#define CAST_HID_RELMOUSE_ID	7
+
+struct cast_hid_relmouse {
+	uint8_t  id;		/* CAST_HID_RELMOUSE_ID */
+	uint8_t  buttons;	/* CAST_MOUSE_* */
+	int8_t   x, y;		/* movement */
+	int8_t   wheel;		/* clicks, up positive */
+} __attribute__((packed));
+
+/* In vsc_input, rel.x, rel.y and rel.wheel are the movement since the
+ * app's previous call: the plugin adds them up and sends them in as many
+ * reports as they need, so none is lost when a report has to wait. */
 struct vsc_input {
 	struct cast_hid_gamepad pad;
 	struct cast_hid_touch touch;
 	struct cast_hid_mouse mouse;		/* protocol 4 */
 	struct cast_hid_keyboard keyboard;	/* protocol 4 */
-	uint8_t reserved[2];
+	struct cast_hid_relmouse rel;		/* protocol 5 */
+	uint8_t reserved[5];
 } __attribute__((packed));
 
 /* What each of the Vita's controls becomes on the PC (CAST_MSG_INPUT_MAP,
@@ -174,7 +191,8 @@ enum cast_src {
 	CAST_SRC_UP, CAST_SRC_DOWN, CAST_SRC_LEFT, CAST_SRC_RIGHT,
 	CAST_SRC_REAR_UL, CAST_SRC_REAR_UR, CAST_SRC_REAR_LL, CAST_SRC_REAR_LR,
 	CAST_SRC_LONGPRESS,	/* a finger held still on the front panel */
-	CAST_SRC_LSTICK, CAST_SRC_RSTICK, CAST_SRC_TOUCH,	/* ON or NONE */
+	CAST_SRC_LSTICK, CAST_SRC_RSTICK,	/* ON, NONE, POINTER or SCROLL */
+	CAST_SRC_TOUCH,				/* ON or NONE */
 	CAST_SRC_COUNT
 };
 
@@ -185,6 +203,8 @@ enum cast_target_kind {
 	CAST_T_KEY	= 3,	/* code: HID usage (page 7), mods: as the keyboard report */
 	CAST_T_MOUSE	= 4,	/* code: CAST_MOUSE_* */
 	CAST_T_ON	= 5,	/* sticks and front touch: as themselves */
+	CAST_T_POINTER	= 6,	/* a stick moves the relative mouse; code: speed 1-100 */
+	CAST_T_SCROLL	= 7,	/* a stick's up/down turns the wheel; code: speed 1-100 */
 };
 
 #define CAST_MAP_MAX		32
@@ -226,7 +246,8 @@ _Static_assert(sizeof(struct vsc_app_stats) == 64, "vsc_app_stats size");
 _Static_assert(sizeof(struct cast_stats) == 96, "cast_stats size");
 _Static_assert(sizeof(struct cast_hid_gamepad) == 8, "cast_hid_gamepad size");
 _Static_assert(sizeof(struct cast_hid_touch) == 6, "cast_hid_touch size");
-_Static_assert(sizeof(struct vsc_input) == 32, "vsc_input size");
+_Static_assert(sizeof(struct vsc_input) == 40, "vsc_input size");
+_Static_assert(sizeof(struct cast_hid_relmouse) == 5, "cast_hid_relmouse size");
 _Static_assert(sizeof(struct cast_hid_mouse) == 7, "cast_hid_mouse size");
 _Static_assert(sizeof(struct cast_hid_keyboard) == 9, "cast_hid_keyboard size");
 _Static_assert(sizeof(struct cast_input_map) == 136, "cast_input_map size");

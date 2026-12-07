@@ -297,11 +297,14 @@ static unsigned char hid_report_descriptor[] __attribute__((aligned(64))) = {
 	0xC0,
 
 	/* Build 156+: an absolute mouse (a long press right-clicks where the
-	 * finger is; buttons can be mapped to it) and a keyboard (buttons
-	 * mapped to keys). Each sets every global item it uses: they carry
-	 * over from the collections above. */
+	 * finger is) and a keyboard (buttons mapped to keys). Each sets every
+	 * global item it uses: they carry over from the collections above.
+	 * Linux makes one input device per application usage: since build 162
+	 * the absolute mouse's is Pointer, so that it isn't merged with the
+	 * relative mouse below (build 159 did that). Linux names it plain
+	 * "SONY PSVita" (156-158: "SONY PSVita Mouse"). */
 	0x05, 0x01,             /* Usage Page (Generic Desktop) */
-	0x09, 0x02,             /* Usage (Mouse) */
+	0x09, 0x01,             /* Usage (Pointer) */
 	0xA1, 0x01,             /* Collection (Application) */
 	0x85, CAST_HID_MOUSE_ID,
 	0x09, 0x01,             /*   Usage (Pointer) */
@@ -327,6 +330,32 @@ static unsigned char hid_report_descriptor[] __attribute__((aligned(64))) = {
 	0x15, 0x81, 0x25, 0x7F,
 	0x35, 0x00, 0x45, 0x00,
 	0x75, 0x08, 0x95, 0x01,
+	0x81, 0x06,
+	0xC0,
+	0xC0,
+
+	/* Build 159+: a relative mouse, for the sticks and mapped buttons:
+	 * "SONY PSVita Mouse" on Linux (from build 162). */
+	0x05, 0x01,             /* Usage Page (Generic Desktop) */
+	0x09, 0x02,             /* Usage (Mouse) */
+	0xA1, 0x01,             /* Collection (Application) */
+	0x85, CAST_HID_RELMOUSE_ID,
+	0x09, 0x01,             /*   Usage (Pointer) */
+	0xA1, 0x00,             /*   Collection (Physical) */
+	0x05, 0x09,             /*     Buttons 1-3 */
+	0x19, 0x01, 0x29, 0x03,
+	0x15, 0x00, 0x25, 0x01,
+	0x35, 0x00, 0x45, 0x00,
+	0x75, 0x01, 0x95, 0x03,
+	0x81, 0x02,
+	0x95, 0x05,
+	0x81, 0x03,             /*     5 bits padding */
+	0x05, 0x01,
+	0x09, 0x30,             /*     X, Y, Wheel: -127-127, relative */
+	0x09, 0x31,
+	0x09, 0x38,
+	0x15, 0x81, 0x25, 0x7F,
+	0x75, 0x08, 0x95, 0x03,
 	0x81, 0x06,
 	0xC0,
 	0xC0,

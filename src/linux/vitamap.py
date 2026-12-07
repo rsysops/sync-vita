@@ -65,9 +65,11 @@ class MapWindow(Gtk.Window):
         self.numbers = {}
         for j, (key, label) in enumerate((
                 ("LONGPRESS_MS", "Long press after (ms, 0: none)"),
-                ("MOVE_THRESHOLD", "A still finger may drift (panel units)"))):
+                ("MOVE_THRESHOLD", "A still finger may drift (panel units)"),
+                ("STICK_SPEED", "Stick as mouse or wheel: speed (1-100)"))):
             _, lo, hi = v.MAP_NUMBERS[key]
-            spin = Gtk.SpinButton.new_with_range(lo, hi, 10 if key == "LONGPRESS_MS" else 5)
+            spin = Gtk.SpinButton.new_with_range(lo, hi, {"LONGPRESS_MS": 10, "MOVE_THRESHOLD": 5}
+                                                 .get(key, 1))
             grid.attach(Gtk.Label(label=label, xalign=0), 0, len(v.MAP_SOURCES) + j, 1, 1)
             grid.attach(spin, 1, len(v.MAP_SOURCES) + j, 1, 1)
             self.numbers[key] = spin
@@ -94,6 +96,8 @@ class MapWindow(Gtk.Window):
 
     def targets(self, key):
         v = self.v
+        if key in v.MAP_STICKS:
+            return ["on", "none"] + list(v.STICK_TARGETS)
         if key in v.MAP_ON_OFF:
             return ["on", "none"]
         return (["none"] + list(v.PAD_TARGETS) + list(v.HAT_TARGETS) +
@@ -123,6 +127,7 @@ class MapWindow(Gtk.Window):
             combo.get_child().set_text(m["text"][key])
         self.numbers["LONGPRESS_MS"].set_value(m["longpress_ms"])
         self.numbers["MOVE_THRESHOLD"].set_value(m["move"])
+        self.numbers["STICK_SPEED"].set_value(m["stick_speed"])
         self.status.set_text(f"[{profile}] in {self.path}")
 
     def on_new(self, button):
@@ -188,7 +193,8 @@ class MapWindow(Gtk.Window):
         if profile != "default":
             base = v.map_build(self.sections, "default", self.path)
             base_values = dict(base["text"], LONGPRESS_MS=str(base["longpress_ms"]),
-                               MOVE_THRESHOLD=str(base["move"]))
+                               MOVE_THRESHOLD=str(base["move"]),
+                               STICK_SPEED=str(base["stick_speed"]))
             values = {k: (t if t != base_values[k] else None) for k, t in values.items()}
         try:
             v.map_file_set(self.path, profile, values)

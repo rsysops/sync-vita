@@ -255,6 +255,76 @@ static void press_sources(struct build *b, const struct cast_input_map *m, uint3
 	prev_on = on;
 }
 
+/* ---- Sticks as the pointer or the wheel (relative mouse) ---- */
+
+#define STICK_DEAD	14	/* of 128: a stick at rest reads a few off centre */
+
+/* Movement not sent yet, in 1/256 pixel or wheel click. */
+static int rel_fx, rel_fy, rel_fw;
+static int scroll_dir;		/* the wheel's direction last tick: -1, 0, 1 */
+
+/* How far a stick axis is pushed past its dead zone, -1 to 1. */
+static float stick_amount(unsigned char v)
+{
+	int d = (int)v - 128;
+	float t;
+
+	if (d > -STICK_DEAD && d < STICK_DEAD)
+		return 0;
+	t = (float)((d < 0 ? -d : d) - STICK_DEAD) / (127 - STICK_DEAD);
+	if (t > 1)
+		t = 1;
+	return d < 0 ? -t : t;
+}
+
+/* The pointer's curve: part straight, part squared, so a half push already
+ * moves (about 30 % of full speed) and small pushes stay fine. */
+static float pointer_curve(float t)
+{
+	float a = t < 0 ? -t : t;
+
+	return t * (0.35f + 0.65f * a);
+}
+
+/* code: speed 1-100. Full tilt moves the pointer code x 50 pixels a
+ * second (default 20: 1000), or turns the wheel code x 3/4 notches a
+ * second (default 15), in proportion to the push. The wheel only moves by
+ * whole notches: the first comes as soon as the stick leaves the centre,
+ * then they repeat at that rate. 2026-12-07: with a squared curve and a
+ * dead zone of 24, half a push did almost nothing. */
+static void stick(const struct cast_map_entry *e, unsigned char x, unsigned char y)
+{
+	float per_tick = (float)TICK_US / 1000000;
+
+	if (e->kind == CAST_T_POINTER) {
+		rel_fx += (int)(pointer_curve(stick_amount(x)) * e->code * 50 * per_tick * 256);
+		rel_fy += (int)(pointer_curve(stick_amount(y)) * e->code * 50 * per_tick * 256);
+	} else if (e->kind == CAST_T_SCROLL) {
+		/* Up on the stick (y < 128) scrolls up: a positive wheel. */
+		float a = -stick_amount(y);
+		int dir = a > 0 ? 1 : a < 0 ? -1 : 0;
+
+		if (dir != scroll_dir) {
+			rel_fw = dir * 256;	/* the first notch now */
+			scroll_dir = dir;
+		}
+		rel_fw += (int)(a * e->code * 0.75f * per_tick * 256);
+	}
+}
+
+/* Whole pixels and clicks out of the sums; the fractions stay. */
+static int8_t take(int *f)
+{
+	int whole = *f / 256;
+
+	if (whole > 127)
+		whole = 127;
+	if (whole < -127)
+		whole = -127;
+	*f -= whole * 256;
+	return (int8_t)whole;
+}
+
 static void neutral(struct vsc_input *in)
 {
 	memset(in, 0, sizeof(*in));
@@ -268,6 +338,7 @@ static void neutral(struct vsc_input *in)
 	in->mouse.x = mouse_x;
 	in->mouse.y = mouse_y;
 	in->keyboard.id = CAST_HID_KEYBOARD_ID;
+	in->rel.id = CAST_HID_RELMOUSE_ID;
 }
 
 static void read_controls(struct vsc_input *in)
@@ -279,6 +350,7 @@ static void read_controls(struct vsc_input *in)
 	unsigned int i;
 	uint32_t on = 0;
 	int longpress;
+	uint8_t rel_buttons;
 
 	neutral(in);
 	memset(&b, 0, sizeof(b));
@@ -295,6 +367,8 @@ static void read_controls(struct vsc_input *in)
 			in->pad.rx = pad.rx;
 			in->pad.ry = pad.ry;
 		}
+		stick(&m->entry[CAST_SRC_LSTICK], pad.lx, pad.ly);
+		stick(&m->entry[CAST_SRC_RSTICK], pad.rx, pad.ry);
 	}
 	memset(&rear, 0, sizeof(rear));
 	if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &rear, 1) >= 0) {
@@ -308,6 +382,11 @@ static void read_controls(struct vsc_input *in)
 		on |= corners << CAST_SRC_REAR_UL;	/* UL, UR, LL, LR */
 	}
 	press_sources(&b, m, on);
+	/* Buttons mapped to the mouse click where the pointer is: the
+	 * relative mouse. The long press clicks where the finger is: the
+	 * absolute one. */
+	rel_buttons = b.mouse;
+	b.mouse = 0;
 	memset(&front, 0, sizeof(front));
 	if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &front, 1) < 0)
 		front.reportNum = 0;
@@ -315,15 +394,8 @@ static void read_controls(struct vsc_input *in)
 	if (longpress) {
 		apply(&b, &m->entry[CAST_SRC_LONGPRESS]);
 		if (b.mouse && !mouse_was) {
-			mouse_x = (uint16_t)p0x;	/* the long press clicks where it is */
+			mouse_x = (uint16_t)p0x;
 			mouse_y = (uint16_t)p0y;
-		}
-	} else if (b.mouse && !mouse_was) {
-		mouse_x = touch_x;	/* a button mapped to the mouse: where the */
-		mouse_y = touch_y;	/* last touch left the pointer */
-		if (!mouse_x && !mouse_y) {
-			mouse_x = 960;	/* no touch yet: the middle, not the corner */
-			mouse_y = 544;
 		}
 	}
 	mouse_was = b.mouse;
@@ -335,6 +407,10 @@ static void read_controls(struct vsc_input *in)
 	in->mouse.buttons = b.mouse;
 	in->mouse.x = mouse_x;
 	in->mouse.y = mouse_y;
+	in->rel.buttons = rel_buttons;
+	in->rel.x = take(&rel_fx);
+	in->rel.y = take(&rel_fy);
+	in->rel.wheel = take(&rel_fw);
 }
 
 static int input_thread(SceSize args, void *argp)
@@ -352,6 +428,8 @@ static int input_thread(SceSize args, void *argp)
 		} else if (sending) {
 			t_state = T_IDLE;
 			mouse_was = 0;
+			rel_fx = rel_fy = rel_fw = 0;
+			scroll_dir = 0;
 			memset(hold, 0, sizeof(hold));
 			prev_on = 0;
 			neutral(&in);

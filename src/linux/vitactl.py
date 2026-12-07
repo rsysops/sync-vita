@@ -32,8 +32,9 @@ send it buttons, sticks and touches over USB.
   vitactl.py status                    devices, watch, and what the Vita reports
 
 Cast the PC's screen and sound to the Vita, the Vita's controls back as a
-gamepad, touchscreen, mouse and keyboard (plugin build 153+, 156+ for the
-mouse and keyboard; VitaSync Cast app running):
+gamepad, touchscreen, mouse and keyboard (plugin build 153+; 156+ for the
+mouse and keyboard, 159+ for the sticks as a mouse; VitaSync Cast app
+running):
   vitactl.py cast start [SOURCE] [--fps N] [--bitrate 8M] [--encoder x264|vaapi]
                        [--qp N] [--no-sound] [--default-sink] [--av-offset MS]
                        [--map PROFILE|FILE]
@@ -59,12 +60,16 @@ mouse and keyboard; VitaSync Cast app running):
   that change some of its lines, as in cast-map.example.conf. A line is
   CONTROL = TARGET. Controls: CROSS CIRCLE TRIANGLE SQUARE L R SELECT START
   UP DOWN LEFT RIGHT REAR_UL REAR_UR REAR_LL REAR_LR LONGPRESS (a finger held
-  still on the screen), LSTICK RSTICK TOUCH (on or none). Targets: none;
+  still on the screen), LSTICK RSTICK (on, none, MOUSE: moves the pointer,
+  SCROLL: the wheel; plugin build 159+), TOUCH (on or none). Targets: none;
   gamepad SOUTH EAST NORTH WEST TL TR TL2 TR2 SELECT START MODE THUMBL THUMBR
   HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
   Linux key names, KEY_ESC or KEY_LEFTALT+KEY_TAB (US key positions: on
   AZERTY, KEY_Q types "a"). Plus LONGPRESS_MS (0: no long press, the finger
-  touches at once) and MOVE_THRESHOLD (front panel units, 1920 across).
+  touches at once), MOVE_THRESHOLD (front panel units, 1920 across) and
+  STICK_SPEED (1-100, default 20: 1000 pixels/s, 15 wheel notches/s at full
+  tilt). Mouse buttons click where the pointer is; the long press, where
+  the finger is.
 
 Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
   vitactl.py ls [PATH]                 list a folder (default ux0:)
@@ -1711,7 +1716,7 @@ def run_file_command(cmd, args):
 
 CAST_IF = 6
 CAST_REQ_STATS = 0x01
-CAST_PROTOCOL = 4
+CAST_PROTOCOL = 5
 CAST_STATS_SIZE = 96
 CAST_MSG_MAGIC = 0x31435356            # "VSC1"
 CAST_MSG_MAX = 64 * 1024
@@ -1935,17 +1940,25 @@ CAST_TOUCH_PROP = "Coordinate Transformation Matrix"
 
 
 def cast_pointer_ids():
-    """X input ids of the Vita's touchscreen (plugin build 150+) and mouse
-    (build 156+): both give positions on the Vita's screen."""
+    """X input ids of the Vita's absolute pointers, both on the Vita's
+    screen: the touchscreen (plugin build 150+) and the absolute mouse
+    ("SONY PSVita Mouse" in builds 156-158, "SONY PSVita" from 162). Not the
+    relative mouse (162+, "SONY PSVita Mouse"): a matrix would scale its
+    movement."""
     try:
-        out = subprocess.run(["xinput", "list"], capture_output=True, text=True,
+        out = subprocess.run(["xinput", "list", "--long"], capture_output=True, text=True,
                              timeout=5).stdout
     except (OSError, subprocess.TimeoutExpired):
         return []
-    return [m.group(1) for line in out.splitlines()
-            if "PSVita" in line and ("Touchscreen" in line or "Mouse" in line)
-            and "pointer" in line
-            for m in [re.search(r"id=(\d+)", line)] if m]
+    ids = []
+    for block in re.split(r"\n(?=\S|\s*[⎡⎜⎣↳])", out):
+        first = block.splitlines()[0] if block else ""
+        m = re.search(r"id=(\d+)", first)
+        x_mode = re.search(r"Valuator 0:.*?Mode: (\w+)", block, re.S)  # X; scrolling is relative
+        if (m and "PSVita" in first and "pointer" in first and x_mode
+                and x_mode.group(1) == "absolute"):
+            ids.append(m.group(1))
+    return ids
 
 
 def cast_touch_matrix(source):
@@ -2278,7 +2291,7 @@ CAST_MAP_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or
                              os.path.expanduser("~/.config"), "vitasync", "cast-map.conf")
 CAST_MAP_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "cast-map.example.conf")
-T_NONE, T_PAD, T_HAT, T_KEY, T_MOUSE, T_ON = range(6)
+T_NONE, T_PAD, T_HAT, T_KEY, T_MOUSE, T_ON, T_POINTER, T_SCROLL = range(8)
 
 # The Vita's controls in the protocol's order (enum cast_src), with what
 # each does when no map says otherwise (the app's own default).
@@ -2290,7 +2303,9 @@ MAP_DEFAULTS = {
     "LONGPRESS": "MOUSE_RIGHT", "LSTICK": "on", "RSTICK": "on", "TOUCH": "on",
 }
 MAP_SOURCES = list(MAP_DEFAULTS)
-MAP_ON_OFF = ("LSTICK", "RSTICK", "TOUCH")
+MAP_ON_OFF = ("LSTICK", "RSTICK", "TOUCH")     # on or none; the sticks also MOUSE, SCROLL
+MAP_STICKS = ("LSTICK", "RSTICK")
+STICK_TARGETS = {"MOUSE": T_POINTER, "SCROLL": T_SCROLL}
 MAP_LABELS = {
     "CROSS": "Cross", "CIRCLE": "Circle", "TRIANGLE": "Triangle", "SQUARE": "Square",
     "L": "L", "R": "R", "SELECT": "SELECT", "START": "START",
@@ -2300,7 +2315,8 @@ MAP_LABELS = {
     "LONGPRESS": "Long press on the screen", "LSTICK": "Left stick",
     "RSTICK": "Right stick", "TOUCH": "Front touchscreen",
 }
-MAP_NUMBERS = {"LONGPRESS_MS": (500, 0, 5000), "MOVE_THRESHOLD": (40, 1, 1000)}
+MAP_NUMBERS = {"LONGPRESS_MS": (500, 0, 5000), "MOVE_THRESHOLD": (40, 1, 1000),
+               "STICK_SPEED": (20, 1, 100)}
 # Gamepad buttons: bit = HID button - 1 = Linux code - BTN_SOUTH.
 PAD_TARGETS = {"SOUTH": 0, "EAST": 1, "C": 2, "NORTH": 3, "WEST": 4, "Z": 5, "TL": 6,
                "TR": 7, "TL2": 8, "TR2": 9, "SELECT": 10, "START": 11, "MODE": 12,
@@ -2358,7 +2374,10 @@ def map_target(source, text):
     if source in MAP_ON_OFF:
         if t == "ON":
             return (T_ON, 0, 0)
-        raise ValueError(f"{source} is on or none")
+        if source in MAP_STICKS and t in STICK_TARGETS:
+            return (STICK_TARGETS[t], 0, 0)     # map_build sets the speed
+        raise ValueError(f"{source} is on, none" +
+                         (", MOUSE or SCROLL" if source in MAP_STICKS else " or nothing else"))
     if t in PAD_TARGETS:
         return (T_PAD, PAD_TARGETS[t], 0)
     if t in HAT_TARGETS:
@@ -2384,6 +2403,9 @@ def map_target_name(kind, code, mods):
     """The canonical text of an entry."""
     if kind == T_ON:
         return "on"
+    for name, k in STICK_TARGETS.items():
+        if kind == k:
+            return name
     for table, k in ((PAD_TARGETS, T_PAD), (HAT_TARGETS, T_HAT), (MOUSE_TARGETS, T_MOUSE)):
         if kind == k:
             return next((n for n, c in table.items() if c == code), "none")
@@ -2440,17 +2462,20 @@ def map_build(sections, profile, path=None, label=None):
                 raise VitaError(f"{where(num)}{key}: a number from {lo} to {hi}")
         elif key not in MAP_DEFAULTS:
             raise VitaError(f"{where(num)}unknown control {key} (controls: "
-                            f"{' '.join(MAP_SOURCES)} LONGPRESS_MS MOVE_THRESHOLD)")
+                            f"{' '.join(MAP_SOURCES)} {' '.join(MAP_NUMBERS)})")
     for key in MAP_SOURCES:
         value, num = merged[key]
         try:
             entry = map_target(key, value)
         except ValueError as e:
             raise VitaError(f"{where(num)}{key}: {e}")
+        if entry[0] in (T_POINTER, T_SCROLL):
+            entry = (entry[0], numbers["STICK_SPEED"], 0)
         entries.append(entry)
         text[key] = map_target_name(*entry)
     return {"name": label or profile, "profile": profile, "entries": entries, "text": text,
-            "longpress_ms": numbers["LONGPRESS_MS"], "move": numbers["MOVE_THRESHOLD"]}
+            "longpress_ms": numbers["LONGPRESS_MS"], "move": numbers["MOVE_THRESHOLD"],
+            "stick_speed": numbers["STICK_SPEED"]}
 
 
 def map_load(spec=None):
@@ -2489,7 +2514,7 @@ def map_print(m):
         print(f"  {key:<10} {m['text'][key]:<22} {MAP_LABELS[key]}")
     print(f"  LONGPRESS_MS = {m['longpress_ms']}" +
           (" (no long press)" if not m["longpress_ms"] else "") +
-          f", MOVE_THRESHOLD = {m['move']}")
+          f", MOVE_THRESHOLD = {m['move']}, STICK_SPEED = {m.get('stick_speed', 20)}")
 
 
 def map_file_ensure():
@@ -2611,7 +2636,8 @@ def learn_map():
             entries.append((T_NONE, 0, 0))   # sticks and touch quiet while learning
     return {"name": "learn", "profile": "learn", "spec": "learn", "entries": entries,
             "text": {k: map_target_name(*e) for k, e in zip(MAP_SOURCES, entries)},
-            "longpress_ms": MAP_NUMBERS["LONGPRESS_MS"][0], "move": MAP_NUMBERS["MOVE_THRESHOLD"][0]}
+            "longpress_ms": MAP_NUMBERS["LONGPRESS_MS"][0], "move": MAP_NUMBERS["MOVE_THRESHOLD"][0],
+            "stick_speed": MAP_NUMBERS["STICK_SPEED"][0]}
 
 
 def find_vita_js():

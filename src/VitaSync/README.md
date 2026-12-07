@@ -12,14 +12,16 @@ through **jeff**'s [VitaSync](https://github.com/jeff20001-new/VitaSync).
 | Interface | Class | What it carries |
 |---|---|---|
 | 0, 1 | Video (UVC) | the Vita's screen, NV12, 960x544 to 480x272, up to 60 frames/s |
-| 2 | HID | input from the PC (buttons, sticks, touch, PS, volume) and a status report from the Vita every ~0.5 s (report IDs 2 and 1, vendor); during a cast, the Vita's controls as a gamepad (ID 3), a touchscreen (ID 4), a mouse (ID 5, absolute, build 156+) and a keyboard (ID 6, build 156+) |
+| 2 | HID | input from the PC (buttons, sticks, touch, PS, volume) and a status report from the Vita every ~0.5 s (report IDs 2 and 1, vendor); during a cast, the Vita's controls as a gamepad (ID 3), a touchscreen (ID 4), an absolute pointer for the long press (ID 5, build 156+), a keyboard (ID 6, build 156+) and a relative mouse for the sticks (ID 7, build 159+) |
 | 3, 4 | Audio (UAC 1.0) | the Vita's sound, 48 kHz stereo 16-bit |
 | 5 | Vendor | file transfer (protocol in `include/files.h`) |
 | 6 | Vendor | cast: the PC's picture and sound for the VitaSync Cast app, one bulk OUT endpoint (protocol in `include/cast_proto.h`) |
 
 Linux binds its own drivers to the camera, the sound card and the HID
-interface (hid-generic makes one input device for each of the gamepad,
-touchscreen, mouse and keyboard); `src/linux/vitactl.py` talks to the file and cast
+interface (hid-generic makes one input device per application collection:
+gamepad, touchscreen, pointer, mouse, keyboard. Two collections with the same
+application usage become one device: build 159 gave both mice "Mouse", so
+from build 162 the absolute one is a "Pointer"); `src/linux/vitactl.py` talks to the file and cast
 interfaces directly.
 
 ## Casting
@@ -31,8 +33,10 @@ app (`src/VitaCast`), which takes them through system calls the plugin
 exports (library `VitaSyncCast`, `include/cast.h`): `vsc_open`, `vsc_next`,
 `vsc_report` (the app's counters, which the PC reads with a vendor control
 request) and `vsc_close`, plus `vsc_input`: the app's gamepad, touchscreen,
-mouse and keyboard reports, which the plugin sends on the HID interface when
-they change (one report per call) and releases when the app stops sending.
+pointer, keyboard and mouse reports, which the plugin sends on the HID
+interface when they change (one report per call, taking the changed ones in
+turn) and releases when the app stops sending. The mouse's movement adds up
+between reports, so none is lost when it waits.
 What each Vita control becomes is the app's business: the PC sends it a map
 (`CAST_MSG_INPUT_MAP`), which the plugin passes on like any other message. When no app reads, or the
 queue is full, messages are dropped: the PC is never held up.
@@ -55,8 +59,8 @@ almost nothing.
 - `src/audio.c`, `src/speaker.c`: sound capture, and playing it on the Vita's
   own speaker meanwhile.
 - `src/files.c`: file transfer.
-- `src/cast.c`: the cast queue, its system calls, and the gamepad,
-  touchscreen, mouse and keyboard reports.
+- `src/cast.c`: the cast queue, its system calls, and the HID reports of
+  the Vita's controls.
 - `include/usb_descriptors.h`: every USB descriptor, including the HID
   report.
 

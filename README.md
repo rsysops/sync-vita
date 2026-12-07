@@ -217,9 +217,11 @@ waits), then:
   output until `cast stop`. A file brings its own sound. `--no-sound` leaves
   sound out; `--av-offset MS` (default 100) is how long the Vita holds the
   sound back to match the picture.
-- **Controls:** while a cast plays, the PC has a gamepad, "SONY PSVita", a
-  touchscreen, "SONY PSVita Touchscreen", and (plugin build 156+) a mouse and
-  a keyboard, "SONY PSVita Mouse" and "SONY PSVita Keyboard". A tap on the
+- **Controls:** while a cast plays, the PC has a gamepad and a touchscreen
+  ("SONY PSVita" and "SONY PSVita Touchscreen"), and from plugin build 162 a
+  mouse the sticks can move ("SONY PSVita Mouse"), a pointer for the long
+  press (a second "SONY PSVita", absolute) and a keyboard ("SONY PSVita
+  Keyboard"). A tap on the
   Vita clicks the same spot of the picture on the PC, a finger that moves
   drags, and a finger **held still for half a second right-clicks** there
   (Cinnamon and most X11 desktops have no long-press right-click of their
@@ -238,9 +240,10 @@ waits), then:
 | rear touchpad, lower left / lower right | `BTN_THUMBL` / `BTN_THUMBR` | stick clicks |
 
 - **Changing what the controls do:** each Vita control can be a gamepad
-  button, a D-pad direction, a key or key combination, a mouse button, or
-  nothing at all (for the rear touchpad, which is easy to touch by
-  accident). The map lives in `~/.config/vitasync/cast-map.conf`:
+  button, a D-pad direction, a key or key combination, a mouse button (it
+  clicks where the pointer is), or nothing at all (for the rear touchpad,
+  which is easy to touch by accident). Each stick can stay a stick, move
+  the pointer (`MOUSE`) or scroll (`SCROLL`), at `STICK_SPEED`. The map lives in `~/.config/vitasync/cast-map.conf`:
   `[default]`, then profiles that change some of its lines. Three ways to
   edit it:
 
@@ -251,8 +254,9 @@ waits), then:
   ```
 
   The first two start from `src/linux/cast-map.example.conf`, which lists
-  every control and target and has a `desktop` profile (rear touchpad off,
-  L and R click, START is Esc, the D-pad is the arrow keys). Then:
+  every control and target and has a `desktop` profile (right stick moves
+  the pointer, left stick scrolls, L and R click, START is Esc, the D-pad is
+  the arrow keys, rear touchpad off). Then:
 
   ```bash
   ./src/linux/vitactl.py cast start --map desktop    # cast with a profile

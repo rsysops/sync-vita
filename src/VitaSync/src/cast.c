@@ -310,6 +310,11 @@ static struct vsc_input in_latest;	/* what the app last gave */
 static struct vsc_input in_sent;	/* what the PC has; zeroes: unknown */
 static volatile SceUInt64 in_last_call;
 static volatile int in_lock;
+/* The relative mouse's movement the PC hasn't had yet (vsc_input adds,
+ * sending takes). Capped, so a stalled link doesn't fling the pointer. */
+static volatile int rel_dx, rel_dy, rel_wheel;
+#define REL_CAP		2000
+static unsigned int in_next;	/* the report looked at first: each gets its turn */
 
 /* Everything released. The touch and the mouse keep the position the PC
  * last got: a release at 0,0 moves the PC's pointer to the top left
@@ -327,9 +332,10 @@ static void input_neutral(struct vsc_input *in)
 	in->mouse.x = in_sent.mouse.x;
 	in->mouse.y = in_sent.mouse.y;
 	in->keyboard.id = CAST_HID_KEYBOARD_ID;
+	in->rel.id = CAST_HID_RELMOUSE_ID;
 }
 
-/* The four reports inside struct vsc_input, gamepad first. */
+/* The five reports inside struct vsc_input. */
 static const struct {
 	unsigned short off, len;
 } in_reports[] = {
@@ -337,24 +343,59 @@ static const struct {
 	{offsetof(struct vsc_input, keyboard), sizeof(struct cast_hid_keyboard)},
 	{offsetof(struct vsc_input, mouse), sizeof(struct cast_hid_mouse)},
 	{offsetof(struct vsc_input, touch), sizeof(struct cast_hid_touch)},
+	{offsetof(struct vsc_input, rel), sizeof(struct cast_hid_relmouse)},
 };
+#define IN_REPORTS	(sizeof(in_reports) / sizeof(in_reports[0]))
 
-/* One report per call at most: EP2 stays busy until the host polls it. */
+static int clamp8(int v)
+{
+	return v < -127 ? -127 : v > 127 ? 127 : v;
+}
+
+/* The relative mouse's next report: its buttons, and as much of the
+ * movement left as one report holds. 0: nothing to send. */
+static int rel_report(const struct vsc_input *want, struct cast_hid_relmouse *r)
+{
+	*r = want->rel;
+	r->x = (int8_t)clamp8(rel_dx);
+	r->y = (int8_t)clamp8(rel_dy);
+	r->wheel = (int8_t)clamp8(rel_wheel);
+	return r->buttons != in_sent.rel.buttons || r->x || r->y || r->wheel;
+}
+
+/* One report per call at most: EP2 stays busy until the host polls it.
+ * The search starts after the last report sent, so a stick moving the
+ * pointer (a report every call) doesn't hold the others back. */
 static void input_send_changes(const struct vsc_input *want)
 {
-	unsigned int i;
+	unsigned int k, i;
 
 	if (__sync_val_compare_and_swap(&in_lock, 0, 1) != 0)
 		return;
 	if (online) {
-		for (i = 0; i < sizeof(in_reports) / sizeof(in_reports[0]); i++) {
-			const unsigned char *w = (const unsigned char *)want + in_reports[i].off;
-			unsigned char *sent = (unsigned char *)&in_sent + in_reports[i].off;
+		for (k = 0; k < IN_REPORTS; k++) {
+			i = (in_next + k) % IN_REPORTS;
+			if (in_reports[i].off == offsetof(struct vsc_input, rel)) {
+				struct cast_hid_relmouse r;
 
-			if (memcmp(w, sent, in_reports[i].len) == 0)
-				continue;
-			if (cast_hid_send(w, in_reports[i].len) == 0)
-				memcpy(sent, w, in_reports[i].len);
+				if (!rel_report(want, &r))
+					continue;
+				if (cast_hid_send(&r, sizeof(r)) == 0) {
+					in_sent.rel.buttons = r.buttons;
+					__sync_fetch_and_sub(&rel_dx, r.x);
+					__sync_fetch_and_sub(&rel_dy, r.y);
+					__sync_fetch_and_sub(&rel_wheel, r.wheel);
+				}
+			} else {
+				const unsigned char *w = (const unsigned char *)want + in_reports[i].off;
+				unsigned char *sent = (unsigned char *)&in_sent + in_reports[i].off;
+
+				if (memcmp(w, sent, in_reports[i].len) == 0)
+					continue;
+				if (cast_hid_send(w, in_reports[i].len) == 0)
+					memcpy(sent, w, in_reports[i].len);
+			}
+			in_next = i + 1;
 			break;
 		}
 	}
@@ -369,8 +410,10 @@ void cast_input_tick(void)
 	if (in_last_call &&
 	    ksceKernelGetSystemTimeWide() - in_last_call < INPUT_GONE_US)
 		want = in_latest;
-	else
+	else {
 		input_neutral(&want);	/* also the first report after a connect */
+		rel_dx = rel_dy = rel_wheel = 0;
+	}
 	input_send_changes(&want);
 }
 
@@ -388,7 +431,14 @@ int vsc_input(const struct vsc_input *uin)
 		in.touch.id = CAST_HID_TOUCH_ID;
 		in.mouse.id = CAST_HID_MOUSE_ID;
 		in.keyboard.id = CAST_HID_KEYBOARD_ID;
+		in.rel.id = CAST_HID_RELMOUSE_ID;
 		memset(in.reserved, 0, sizeof(in.reserved));
+		if (rel_dx > -REL_CAP && rel_dx < REL_CAP)
+			__sync_fetch_and_add(&rel_dx, in.rel.x);
+		if (rel_dy > -REL_CAP && rel_dy < REL_CAP)
+			__sync_fetch_and_add(&rel_dy, in.rel.y);
+		if (rel_wheel > -REL_CAP && rel_wheel < REL_CAP)
+			__sync_fetch_and_add(&rel_wheel, in.rel.wheel);
 		in_latest = in;
 		in_last_call = ksceKernelGetSystemTimeWide();
 		input_send_changes(&in_latest);
@@ -403,12 +453,14 @@ void cast_set_online(int on)
 		return;
 	/* A new connection: the PC's devices start blank. The gamepad gets a
 	 * centred report (its sticks would read 0, full left and up); the
-	 * touchscreen, the mouse and the keyboard nothing until they're used
+	 * touchscreen, the mice and the keyboard nothing until they're used
 	 * (a mouse report would move the pointer). */
 	memset(&in_sent, 0, sizeof(in_sent));
 	in_sent.touch.id = CAST_HID_TOUCH_ID;
 	in_sent.mouse.id = CAST_HID_MOUSE_ID;
 	in_sent.keyboard.id = CAST_HID_KEYBOARD_ID;
+	in_sent.rel.id = CAST_HID_RELMOUSE_ID;
+	rel_dx = rel_dy = rel_wheel = 0;
 	if (!on && online)
 		ksceUdcdReqCancelAll(ep_out);
 	online = on ? 1 : 0;

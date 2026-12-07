@@ -32,6 +32,8 @@ add_custom_target(vsc_stubs DEPENDS ${VSC_STUBS}/libVitaSync_stub_weak.a)
 
 add_executable(VitaSyncCast
   src/main.c
+  src/live.c
+  src/audio.c
   src/video.c
 )
 add_dependencies(VitaSyncCast vsc_stubs)
@@ -40,6 +42,7 @@ target_include_directories(VitaSyncCast PRIVATE ../VitaSync/include)
 target_link_libraries(VitaSyncCast
   ${VSC_STUBS}/libVitaSync_stub_weak.a
   SceVideodec_stub
+  SceAudio_stub
   SceSysmodule_stub
   SceDisplay_stub
   SceCtrl_stub

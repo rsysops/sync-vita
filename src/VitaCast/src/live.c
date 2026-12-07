@@ -1,0 +1,274 @@
+/* The live stream: see live.h. */
+#include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
+#include <string.h>
+#include "audio.h"
+#include "live.h"
+#include "log.h"
+#include "video.h"
+
+#define AU_SLOTS	8
+#define AU_SLOT_MAX	(512 * 1024)	/* larger access units are dropped */
+#define IDLE_GREY_US	(2 * 1000 * 1000)
+#define WAIT_US		(100 * 1000)
+/* Access units waiting after the one being decoded before it is decoded
+ * but not shown. The PC's frame clock runs a little faster than the Vita's
+ * display (the plugin's queue grew by one frame every 8-10 s, 2026-12-07);
+ * showing is what holds the decoder to the display rate, so skipping one
+ * catches up by a frame in ~6 ms. */
+#define LAG_MAX		1
+
+#define COLOUR_WAITING	0xFF303030u	/* grey: no stream */
+
+/* Queue of access units, reader -> decoder. Free-running counters, one
+ * writer each; au_sema counts the entries ready. An entry of length 0
+ * means "the stream stopped": the decoder shows the grey screen. */
+static SceUID au_uid = -1;
+static unsigned char *au_mem;
+static unsigned int au_len[AU_SLOTS];
+static volatile uint32_t au_head, au_tail;
+static SceUID au_sema = -1;
+
+static SceUID reader_thread = -1, decoder_thread = -1;
+static volatile int quit;
+static volatile SceUInt64 last_msg;	/* when the reader last got a message */
+static volatile int need_key;		/* the decoder failed: wait for a keyframe */
+
+static unsigned char msg_buf[CAST_PAYLOAD_MAX];
+
+/* Reader's counters. */
+static volatile uint32_t st_dropped, st_audio_msgs;
+
+static unsigned char *au_slot(uint32_t n)
+{
+	return au_mem + (n % AU_SLOTS) * AU_SLOT_MAX;
+}
+
+static void au_commit(unsigned int len)
+{
+	au_len[au_tail % AU_SLOTS] = len;
+	__sync_synchronize();
+	au_tail++;
+	sceKernelSignalSema(au_sema, 1);
+}
+
+/* Returns whether the sound can be played (as audio.c takes it). */
+static int on_config(const struct cast_config *c, int n)
+{
+	int ok;
+
+	if (n < (int)sizeof(*c))
+		return 0;
+	log_line("config: %ux%u, %u fps, sound %u Hz x %u, offset %u ms",
+		 c->width, c->height, c->fps, c->audio_rate, c->audio_channels,
+		 c->av_offset_ms);
+	ok = c->audio_rate == AUDIO_RATE && c->audio_channels == AUDIO_CHANNELS;
+	if (c->audio_channels && !ok)
+		log_line("sound format not supported: ignored");
+	audio_set_target(c->av_offset_ms);
+	return ok;
+}
+
+static int reader(SceSize args, void *argp)
+{
+	unsigned int last_seq = 0, au_fill = 0;
+	int have_seq = 0, waiting_key = 1, skipping = 0, audio_ok = 1;
+
+	(void)args;
+	(void)argp;
+	while (!quit) {
+		struct vsc_info info;
+		int n = vsc_next(&info, msg_buf, sizeof(msg_buf), WAIT_US);
+
+		if (n == 0)
+			continue;
+		if (n < 0) {
+			log_line("vsc_next = 0x%08X", n);
+			sceKernelDelayThread(WAIT_US);
+			continue;
+		}
+		last_msg = now_us();
+		if (have_seq && info.seq != last_seq + 1) {
+			log_line("gap: seq %u after %u", info.seq, last_seq);
+			st_dropped++;
+			waiting_key = 1;
+			au_fill = 0;
+			skipping = 0;
+		}
+		have_seq = 1;
+		last_seq = info.seq;
+
+		switch (info.type) {
+		case CAST_MSG_CONFIG:
+			audio_ok = on_config((const void *)msg_buf, n);
+			break;
+		case CAST_MSG_STOP:
+			log_line("stop");
+			au_fill = 0;
+			waiting_key = 1;
+			skipping = 0;
+			have_seq = 0;
+			audio_flush();
+			if (au_tail - au_head < AU_SLOTS)
+				au_commit(0);
+			break;
+		case CAST_MSG_AUDIO:
+			st_audio_msgs++;
+			if (audio_ok)
+				audio_push(msg_buf, (unsigned int)n & ~3u);
+			break;
+		case CAST_MSG_VIDEO:
+			if (need_key) {
+				need_key = 0;
+				waiting_key = 1;
+			}
+			if (au_fill == 0) {
+				/* First piece of an access unit. */
+				skipping = (waiting_key && !(info.flags & CAST_F_KEYFRAME)) ||
+					   au_tail - au_head >= AU_SLOTS;
+				if (skipping) {
+					st_dropped++;
+					waiting_key = 1;
+				}
+			}
+			if (!skipping) {
+				if (au_fill + (unsigned int)n > AU_SLOT_MAX) {
+					log_line("access unit over %u bytes: dropped", AU_SLOT_MAX);
+					skipping = 1;
+					waiting_key = 1;
+					st_dropped++;
+				} else {
+					memcpy(au_slot(au_tail) + au_fill, msg_buf, n);
+				}
+			}
+			au_fill += n;
+			if (info.flags & CAST_F_CONTINUED)
+				break;
+			if (!skipping) {
+				waiting_key = 0;
+				au_commit(au_fill);
+			}
+			au_fill = 0;
+			skipping = 0;
+			break;
+		default:
+			break;
+		}
+	}
+	return sceKernelExitDeleteThread(0);
+}
+
+static int decoder(SceSize args, void *argp)
+{
+	uint64_t pts = 0;
+	int streaming = 0;
+
+	(void)args;
+	(void)argp;
+	video_fill(COLOUR_WAITING);
+	while (!quit) {
+		SceUInt timeout = WAIT_US;
+		unsigned int len, waiting;
+		int r;
+
+		if (sceKernelWaitSema(au_sema, 1, &timeout) < 0) {
+			if (streaming && now_us() - last_msg > IDLE_GREY_US) {
+				log_line("no stream for %d s", IDLE_GREY_US / 1000000);
+				video_fill(COLOUR_WAITING);
+				streaming = 0;
+			}
+			continue;
+		}
+		__sync_synchronize();
+		len = au_len[au_head % AU_SLOTS];
+		if (len == 0) {
+			video_fill(COLOUR_WAITING);
+			streaming = 0;
+			au_head++;
+			continue;
+		}
+		streaming = 1;
+		waiting = au_tail - au_head - 1;
+		r = video_decode(au_slot(au_head), len, pts++, waiting <= LAG_MAX);
+		__sync_synchronize();
+		au_head++;	/* the slot is free once decoded */
+		if (r < 0) {
+			log_line("decode = 0x%08X (%u bytes)", r, len);
+			need_key = 1;
+		}
+	}
+	return sceKernelExitDeleteThread(0);
+}
+
+int live_start(void)
+{
+	int ret;
+
+	au_uid = sceKernelAllocMemBlock("vsc_aus", SCE_KERNEL_MEMBLOCK_TYPE_USER_RW,
+					AU_SLOTS * AU_SLOT_MAX, NULL);
+	if (au_uid < 0)
+		return au_uid;
+	sceKernelGetMemBlockBase(au_uid, (void **)&au_mem);
+	au_sema = sceKernelCreateSema("vsc_aus", 0, 0, AU_SLOTS, NULL);
+	if (au_sema < 0)
+		return au_sema;
+	quit = 0;
+	/* Priorities: sound (audio.c) 64, reader 70, decoder 80. */
+	reader_thread = sceKernelCreateThread("vsc_reader", reader, 70, 0x4000, 0, 0, NULL);
+	decoder_thread = sceKernelCreateThread("vsc_decoder", decoder, 80, 0x4000, 0, 0, NULL);
+	if (reader_thread < 0 || decoder_thread < 0) {
+		ret = reader_thread < 0 ? reader_thread : decoder_thread;
+		live_stop();
+		return ret;
+	}
+	sceKernelStartThread(decoder_thread, 0, NULL);
+	sceKernelStartThread(reader_thread, 0, NULL);
+	return 0;
+}
+
+void live_stop(void)
+{
+	quit = 1;
+	if (reader_thread >= 0)
+		sceKernelWaitThreadEnd(reader_thread, NULL, NULL);
+	if (decoder_thread >= 0)
+		sceKernelWaitThreadEnd(decoder_thread, NULL, NULL);
+	reader_thread = decoder_thread = -1;
+	if (au_sema >= 0)
+		sceKernelDeleteSema(au_sema);
+	au_sema = -1;
+	if (au_uid >= 0)
+		sceKernelFreeMemBlock(au_uid);
+	au_uid = -1;
+}
+
+void live_get_stats(struct vsc_app_stats *rep)
+{
+	static struct video_stats last;
+	struct video_stats vs;
+	struct audio_stats as;
+
+	video_get_stats(&vs);
+	audio_get_stats(&as);
+	memset(rep, 0, sizeof(*rep));
+	rep->decoded = vs.decoded;
+	rep->shown = vs.shown;
+	rep->hidden = vs.hidden;
+	rep->errors = vs.errors;
+	rep->dropped = st_dropped;
+	rep->last_error = vs.last_error;
+	if (vs.decoded > last.decoded)
+		rep->decode_avg_us = (uint32_t)((vs.decode_us - last.decode_us) /
+						(vs.decoded - last.decoded));
+	rep->decode_max_us = vs.max_us;
+	rep->au_queued = au_tail - au_head;
+	rep->audio_msgs = st_audio_msgs;
+	rep->audio_level_ms = as.level_ms;
+	rep->audio_target_ms = as.target_ms;
+	rep->audio_underruns = as.underruns;
+	rep->audio_trimmed = as.trimmed;
+	rep->audio_padded = as.padded;
+	rep->audio_overflows = as.overflows;
+	last = vs;
+	video_reset_max();
+}

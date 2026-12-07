@@ -2,10 +2,10 @@
  * VitaSync Cast: shows a PC's screen, sent over USB through the VitaSync
  * plugin (vitactl.py cast). Protocol: src/VitaSync/include/cast_proto.h.
  *
- * Live mode: messages come from the plugin (vsc_next); each H.264 access
- * unit is decoded and shown at the next vblank. After a gap in the
- * messages, nothing is decoded until the next keyframe. A grey screen
- * means no stream is coming.
+ * Live mode (live.c): messages come from the plugin (vsc_next); each H.264
+ * access unit is decoded and shown at the next vblank, and the sound
+ * played (audio.c). After a gap in the messages, nothing is decoded until
+ * the next keyframe. A grey screen means no stream is coming.
  *
  * Without the plugin (vsc_open fails), the app plays TEST_FILE in a loop
  * instead, as in phase 2.
@@ -21,6 +21,9 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include "audio.h"
+#include "live.h"
+#include "log.h"
 #include "video.h"
 #include "vsc.h"
 
@@ -30,16 +33,13 @@
 #define REF_FRAMES	1
 #define QUIT_HOLD_US	(1000 * 1000)
 #define REPORT_US	(500 * 1000)
-#define IDLE_GREY_US	(2 * 1000 * 1000)
-#define LAG_MAX		2	/* messages waiting before a picture is not shown */
 
 #define COLOUR_NO_FILE	0xFF402000u	/* dark blue: no test file */
 #define COLOUR_FAILED	0xFF000040u	/* dark red: setup failed */
-#define COLOUR_WAITING	0xFF303030u	/* grey: no stream */
 
 static SceUID log_fd = -1;
 
-static void log_line(const char *fmt, ...)
+void log_line(const char *fmt, ...)
 {
 	char buf[256];
 	va_list ap;
@@ -55,11 +55,6 @@ static void log_line(const char *fmt, ...)
 	buf[n++] = '\n';
 	if (log_fd >= 0)
 		sceIoWrite(log_fd, buf, n);
-}
-
-static SceUInt64 now_us(void)
-{
-	return sceKernelGetProcessTimeWide();
 }
 
 /* START + SELECT held for QUIT_HOLD_US. */
@@ -78,144 +73,6 @@ static int quit_requested(void)
 	if (!held_since)
 		held_since = now_us();
 	return now_us() - held_since >= QUIT_HOLD_US;
-}
-
-/* ---- Live mode ---- */
-
-static unsigned char msg_buf[CAST_PAYLOAD_MAX];
-static unsigned char au_buf[VIDEO_MAX_AU];
-
-static void report(unsigned int dropped)
-{
-	static struct video_stats last;
-	struct vsc_app_stats rep;
-	struct video_stats vs;
-
-	video_get_stats(&vs);
-	memset(&rep, 0, sizeof(rep));
-	rep.decoded = vs.decoded;
-	rep.shown = vs.shown;
-	rep.errors = vs.errors;
-	rep.dropped = dropped;
-	rep.last_error = vs.last_error;
-	if (vs.decoded > last.decoded)
-		rep.decode_avg_us = (uint32_t)((vs.decode_us - last.decode_us) /
-					       (vs.decoded - last.decoded));
-	rep.decode_max_us = vs.max_us;
-	vsc_report(&rep);
-	last = vs;
-	video_reset_max();
-}
-
-static void play_live(void)
-{
-	SceUInt64 last_msg = 0, next_report = 0;
-	unsigned int last_seq = 0, au_len = 0, dropped = 0;
-	int have_seq = 0, waiting_key = 1, skipping = 0, streaming = 0;
-	uint64_t pts = 0;
-
-	video_fill(COLOUR_WAITING);
-
-	while (!quit_requested()) {
-		struct vsc_info info;
-		SceUInt64 t = now_us();
-		int n;
-
-		if (t >= next_report) {
-			next_report = t + REPORT_US;
-			report(dropped);
-			sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
-		}
-		if (streaming && t - last_msg > IDLE_GREY_US) {
-			log_line("no stream for %d s", IDLE_GREY_US / 1000000);
-			video_fill(COLOUR_WAITING);
-			streaming = 0;
-		}
-
-		n = vsc_next(&info, msg_buf, sizeof(msg_buf), 100 * 1000);
-		if (n == 0)
-			continue;
-		if (n < 0) {
-			log_line("vsc_next = 0x%08X", n);
-			sceKernelDelayThread(100 * 1000);
-			continue;
-		}
-		last_msg = now_us();
-		if (have_seq && info.seq != last_seq + 1) {
-			log_line("gap: seq %u after %u", info.seq, last_seq);
-			dropped++;
-			waiting_key = 1;
-			au_len = 0;
-			skipping = 0;
-		}
-		have_seq = 1;
-		last_seq = info.seq;
-
-		switch (info.type) {
-		case CAST_MSG_CONFIG:
-			if (n >= (int)sizeof(struct cast_config)) {
-				const struct cast_config *c = (const void *)msg_buf;
-
-				log_line("config: %ux%u, %u fps, sound %u Hz x %u, offset %u ms",
-					 c->width, c->height, c->fps, c->audio_rate,
-					 c->audio_channels, c->av_offset_ms);
-			}
-			streaming = 1;
-			break;
-		case CAST_MSG_STOP:
-			log_line("stop");
-			au_len = 0;
-			waiting_key = 1;
-			skipping = 0;
-			have_seq = 0;
-			streaming = 0;
-			video_fill(COLOUR_WAITING);
-			break;
-		case CAST_MSG_VIDEO:
-			streaming = 1;
-			if (au_len == 0) {
-				/* First piece of an access unit. */
-				skipping = waiting_key && !(info.flags & CAST_F_KEYFRAME);
-				if (skipping)
-					dropped++;
-			}
-			if (!skipping) {
-				if (au_len + (unsigned int)n > sizeof(au_buf)) {
-					log_line("access unit over %u bytes: dropped",
-						 (unsigned int)sizeof(au_buf));
-					skipping = 1;
-					waiting_key = 1;
-					dropped++;
-				} else {
-					memcpy(au_buf + au_len, msg_buf, n);
-				}
-			}
-			au_len += n;
-			if (info.flags & CAST_F_CONTINUED)
-				break;
-			if (!skipping) {
-				/* The PC's frame clock runs a little faster than the
-				 * Vita's display (the queue grew by one frame every
-				 * 8-10 s, 2026-12-07): when frames wait, one isn't
-				 * shown, so the delay stays under LAG_MAX frames. */
-				int r = video_decode(au_buf, au_len, pts++,
-						     info.queued <= LAG_MAX);
-
-				if (r == 0) {
-					waiting_key = 0;
-				} else {
-					log_line("decode = 0x%08X (%u bytes)", r, au_len);
-					waiting_key = 1;
-				}
-			}
-			au_len = 0;
-			skipping = 0;
-			break;
-		default:
-			break;	/* AUDIO: phase 4 */
-		}
-	}
-	report(dropped);
 }
 
 /* ---- Test file (no plugin) ---- */
@@ -294,6 +151,35 @@ static void play_file(const unsigned char *data, int size)
 	}
 }
 
+static void play_live(void)
+{
+	struct vsc_app_stats rep;
+	int ret = audio_init();
+
+	if (ret < 0)
+		log_line("no sound: audio_init = 0x%08X", ret);
+	ret = live_start();
+	if (ret < 0) {
+		log_line("live_start = 0x%08X", ret);
+		video_fill(COLOUR_FAILED);
+	}
+	while (!quit_requested()) {
+		live_get_stats(&rep);
+		vsc_report(&rep);
+		sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+		sceKernelDelayThread(REPORT_US);
+	}
+	live_stop();
+	audio_fini();
+	live_get_stats(&rep);
+	vsc_report(&rep);
+	log_line("live: %u decoded, %u shown, %u hidden, %u dropped, %u errors; sound: "
+		 "%u messages, %u underruns, %u trimmed, %u padded, %u overflows",
+		 rep.decoded, rep.shown, rep.hidden, rep.dropped, rep.errors,
+		 rep.audio_msgs, rep.audio_underruns, rep.audio_trimmed,
+		 rep.audio_padded, rep.audio_overflows);
+}
+
 static void wait_quit(void)
 {
 	while (!quit_requested())
@@ -309,7 +195,7 @@ int main(void)
 
 	sceIoMkdir(DATA_DIR, 0777);
 	log_fd = sceIoOpen(LOG_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
-	log_line("VitaSync Cast (phase 3: live video)");
+	log_line("VitaSync Cast (phase 4: live video and sound)");
 
 	ret = video_init(REF_FRAMES, &what);
 	if (ret < 0) {

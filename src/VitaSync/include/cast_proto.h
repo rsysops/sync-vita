@@ -28,7 +28,7 @@
 
 #include <stdint.h>
 
-#define CAST_PROTOCOL		1
+#define CAST_PROTOCOL		2	/* 2: 64-byte app counters (plugin build 147) */
 #define CAST_MSG_MAGIC		0x31435356u	/* "VSC1" */
 #define CAST_MSG_MAX		(64 * 1024)	/* header included */
 #define CAST_REQ_STATS		0x01
@@ -74,16 +74,25 @@ struct vsc_info {
 	uint32_t reserved;
 } __attribute__((packed));
 
-/* The app's counters, given with vsc_report() and passed on to the PC. */
+/* The app's counters, given with vsc_report() and passed on to the PC.
+ * Totals since vsc_open unless said otherwise. */
 struct vsc_app_stats {
 	uint32_t decoded;	/* access units decoded */
 	uint32_t shown;		/* pictures shown */
+	uint32_t hidden;	/* pictures decoded but not shown (catching up) */
 	uint32_t errors;	/* decodes that failed */
 	uint32_t dropped;	/* access units skipped (gaps, waiting for a keyframe) */
 	int32_t  last_error;
 	uint32_t decode_avg_us;	/* over the last report period */
-	uint32_t decode_max_us;
-	uint32_t audio_xruns;
+	uint32_t decode_max_us;	/* over the last report period */
+	uint32_t au_queued;	/* access units waiting for the decoder, now */
+	uint32_t audio_msgs;	/* AUDIO messages taken */
+	uint32_t audio_level_ms; /* sound buffered, now */
+	uint32_t audio_target_ms; /* what the buffer aims at (the A/V offset) */
+	uint32_t audio_underruns; /* the buffer ran dry: silence, then refill */
+	uint32_t audio_trimmed;	/* sample frames dropped to keep the level */
+	uint32_t audio_padded;	/* sample frames repeated to keep the level */
+	uint32_t audio_overflows; /* AUDIO messages that didn't fit */
 } __attribute__((packed));
 
 #define CAST_ST_ONLINE		0x1
@@ -106,7 +115,7 @@ struct cast_stats {
 _Static_assert(sizeof(struct cast_msg_hdr) == CAST_HDR_SIZE, "cast_msg_hdr size");
 _Static_assert(sizeof(struct cast_config) == 32, "cast_config size");
 _Static_assert(sizeof(struct vsc_info) == 32, "vsc_info size");
-_Static_assert(sizeof(struct vsc_app_stats) == 32, "vsc_app_stats size");
-_Static_assert(sizeof(struct cast_stats) == 64, "cast_stats size");
+_Static_assert(sizeof(struct vsc_app_stats) == 64, "vsc_app_stats size");
+_Static_assert(sizeof(struct cast_stats) == 96, "cast_stats size");
 
 #endif

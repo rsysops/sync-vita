@@ -14,6 +14,8 @@
 static SceUID fb_uid[NUM_FB] = {-1, -1, -1};
 static void *fb[NUM_FB];
 static int fb_next;		/* the buffer the next picture goes to */
+static int show_pending;	/* a buffer was set and may not be on screen yet */
+static int show_vcount;		/* vblank count when it was set */
 
 static SceUID es_uid = -1;	/* the access unit, physically contiguous */
 static void *es;
@@ -50,6 +52,18 @@ static void show(int i)
 	};
 
 	sceDisplaySetFrameBuf(&param, SCE_DISPLAY_SETBUF_NEXTFRAME);
+	show_pending = 1;
+	show_vcount = sceDisplayGetVcount();
+}
+
+/* With three buffers, the one fb_next points at is free unless two were
+ * set within one vblank: then it may be the one on screen. Wait for the
+ * vblank that takes the pending one before writing to it. */
+static void wait_buffer_free(void)
+{
+	if (show_pending && sceDisplayGetVcount() == show_vcount)
+		sceDisplayWaitSetFrameBuf();
+	show_pending = 0;
 }
 
 int video_init(unsigned int ref_frames, const char **what)
@@ -155,7 +169,7 @@ void video_fini(void)
 	}
 }
 
-int video_decode(const void *au_data, unsigned int size, uint64_t pts)
+int video_decode(const void *au_data, unsigned int size, uint64_t pts, int display)
 {
 	SceAvcdecAu au;
 	SceAvcdecPicture picture, *pictures[1];
@@ -166,6 +180,7 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts)
 
 	if (!dec_ready || size == 0 || size > VIDEO_MAX_AU)
 		return -1;
+	wait_buffer_free();
 	memcpy(es, au_data, size);
 
 	memset(&au, 0, sizeof(au));
@@ -215,9 +230,13 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts)
 			stats.delay_min = delay;
 		if (delay > stats.delay_max)
 			stats.delay_max = delay;
-		show(fb_next);
-		fb_next = (fb_next + 1) % NUM_FB;
-		stats.shown++;
+		if (display) {
+			show(fb_next);
+			fb_next = (fb_next + 1) % NUM_FB;
+			stats.shown++;
+		} else {
+			stats.hidden++;	/* fb_next is not on screen: reused next time */
+		}
 	}
 	return 0;
 }
@@ -234,6 +253,8 @@ void video_fill(uint32_t abgr)
 
 	if (!p)
 		return;
+	wait_buffer_free();
+	p = fb[fb_next];
 	for (i = 0; i < FB_PITCH * VIDEO_HEIGHT; i++)
 		p[i] = abgr;
 	show(fb_next);
@@ -248,4 +269,9 @@ void video_get_stats(struct video_stats *out)
 void video_reset_stats(void)
 {
 	memset(&stats, 0, sizeof(stats));
+}
+
+void video_reset_max(void)
+{
+	stats.max_us = 0;
 }

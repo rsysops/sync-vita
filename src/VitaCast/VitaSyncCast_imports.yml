@@ -1,0 +1,15 @@
+# Generated from the plugin by vita-elf-export (see CMakeLists.txt): the
+# VitaSyncCast syscalls the app imports. Regenerate when VitaSync.yml changes.
+modules:
+  VitaSync:
+    nid: 0x1d4fd39c
+    libraries:
+      VitaSyncCast:
+        nid: 0x95df1871
+        kernel: false
+        version: 0x1
+        functions:
+          vsc_open: 0xa0ef2967
+          vsc_next: 0x2bf2afc6
+          vsc_report: 0x616e59b4
+          vsc_close: 0xc8e0d88e

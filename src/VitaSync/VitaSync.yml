@@ -6,3 +6,12 @@ VitaSync:
   main:
     start: module_start
     stop: module_stop
+  libraries:
+    # Syscalls for the VitaSync Cast app (src/VitaCast): include/cast.h.
+    VitaSyncCast:
+      syscall: true
+      functions:
+        - vsc_open
+        - vsc_next
+        - vsc_report
+        - vsc_close

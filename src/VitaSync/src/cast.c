@@ -1,15 +1,26 @@
 /*
- * Cast: what the PC writes to the cast interface (bulk OUT, EP7). Protocol
- * in include/cast.h.
+ * Cast: messages the PC writes to the cast interface (bulk OUT, EP7),
+ * queued for the VitaSync Cast app. Protocol in include/cast_proto.h.
  *
- * One kernel thread keeps exactly one receive queued, and queues the next
- * one when it completes. USB callbacks only record the completion and wake
- * it. As in files.c, a request structure is reused only once SceUdcd has
- * given it back: if a cancel doesn't bring it back, the thread waits for
- * the completion (or the next online change) before queueing again.
+ * One kernel thread keeps exactly one receive queued. Each receive goes
+ * into the next free slot of a FIFO of CAST_MSG_MAX slots; the app takes
+ * the oldest with vsc_next(). When the FIFO is full, or no app is reading,
+ * the receive goes to a scratch slot and the message is dropped: the PC's
+ * writes never stall.
+ *
+ * Only the scratch slot is allocated at boot. The FIFO (MAX_SLOTS slots,
+ * 1 MiB) is allocated the first time an app opens the stream: build 141,
+ * which took 4.25 MiB at boot, stopped taiHEN from starting (henlo:
+ * 0x8002D011, 2026-12-07). USB callbacks only record the completion and wake
+ * the thread. A request structure is reused only once SceUdcd has given it
+ * back: if a detach doesn't bring it back, the thread waits for it.
+ *
+ * Producer (the thread) and consumer (vsc_next) share the FIFO through
+ * q_tail and q_head, each written by one side only.
  */
 #include <psp2kern/kernel/threadmgr.h>
 #include <psp2kern/kernel/sysmem.h>
+#include <psp2kern/kernel/sysmem/data_transfers.h>
 #include <psp2kern/kernel/cpu.h>
 #include <psp2kern/udcd.h>
 #include <string.h>
@@ -17,13 +28,21 @@
 
 #define EV_DONE		1	/* the receive completed */
 #define EV_WAKE		2	/* online state changed, or exiting */
+#define EV_MSG		1	/* (msg_ev) a message was queued */
 
 #define IDLE_TICK_US	(1000 * 1000)
+#define APP_GONE_US	(500 * 1000)
+#define NEXT_MAX_WAIT_US (1000 * 1000)
+#define MAX_SLOTS	16
 
 static SceUdcdEndpoint *ep_out;
-static SceUID mem_uid = -1;
-static unsigned char *mem;
-static SceUID ev_id = -1;
+static SceUID scratch_uid = -1;
+static unsigned char *scratch;		/* one slot, from boot */
+static SceUID slots_uid = -1;
+static unsigned char *volatile slots;	/* nslots slots, from the first vsc_open */
+static volatile unsigned int nslots;
+static SceUID ev_id = -1;		/* thread */
+static SceUID msg_ev_id = -1;		/* vsc_next */
 static SceUID thread_id = -1;
 
 static volatile int online;
@@ -35,9 +54,50 @@ static volatile int owned;		/* queued at SceUdcd */
 static volatile int done_rc;
 static volatile unsigned int done_len;
 
-static volatile unsigned int st_transfers, st_errors;
+/* FIFO: slot i holds message number n with i = n % nslots. */
+static volatile unsigned int q_head;	/* next to read (vsc_next) */
+static volatile unsigned int q_tail;	/* next to fill (thread) */
+static unsigned int slot_len[MAX_SLOTS];
+
+static volatile int app_open;
+static volatile SceInt64 app_last_call;	/* last vsc_next, system time */
+static struct vsc_app_stats app_stats;
+
+static volatile unsigned int st_transfers, st_errors, st_bad;
+static volatile unsigned int st_dropped_full, st_dropped_no_app;
 static volatile unsigned long long st_bytes;
 static volatile int st_last_error;
+
+/* Slot i of the FIFO; nslots = the scratch slot. */
+static unsigned char *slot(unsigned int i)
+{
+	return i < nslots ? slots + i * CAST_MSG_MAX : scratch;
+}
+
+static SceUID alloc_phycont(const char *name, unsigned int size, unsigned char **base)
+{
+	SceKernelAllocMemBlockKernelOpt opt;
+	SceUID uid;
+
+	memset(&opt, 0, sizeof(opt));
+	opt.size = sizeof(opt);
+	opt.attr = SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT |
+		   SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT;
+	opt.alignment = 4 * 1024;
+	uid = ksceKernelAllocMemBlock(name, 0x10208006, size, &opt);
+	if (uid < 0)
+		return uid;
+	if (ksceKernelGetMemBlockBase(uid, (void **)base) < 0) {
+		ksceKernelFreeMemBlock(uid);
+		return -1;
+	}
+	return uid;
+}
+
+static int app_present(void)
+{
+	return app_open && ksceKernelGetSystemTimeWide() - app_last_call < APP_GONE_US;
+}
 
 static void on_done(SceUdcdDeviceRequest *r)
 {
@@ -47,30 +107,30 @@ static void on_done(SceUdcdDeviceRequest *r)
 	ksceKernelSetEventFlag(ev_id, EV_DONE);
 }
 
-static unsigned int wait_bits(unsigned int bits, unsigned int timeout_us)
+static unsigned int wait_bits(SceUID ev, unsigned int bits, unsigned int timeout_us)
 {
 	unsigned int seen = 0;
 	SceUInt to = timeout_us;
 
-	if (ksceKernelWaitEventFlag(ev_id, bits, SCE_EVENT_WAITOR |
+	if (ksceKernelWaitEventFlag(ev, bits, SCE_EVENT_WAITOR |
 				    SCE_EVENT_WAITCLEAR_PAT, &seen, &to) < 0)
 		return 0;
 	return seen & bits;
 }
 
-static int queue_recv(void)
+static int queue_recv(unsigned char *buf)
 {
 	unsigned int seen;
 	int ret;
 
-	ksceKernelDcacheCleanInvalidateRange(mem, CAST_RECV_SIZE);
+	ksceKernelDcacheCleanInvalidateRange(buf, CAST_MSG_MAX);
 	ksceKernelPollEventFlag(ev_id, EV_DONE, SCE_EVENT_WAITOR |
 				SCE_EVENT_WAITCLEAR_PAT, &seen);
 	req = (SceUdcdDeviceRequest){
 		.endpoint = ep_out,
-		.data = mem,
+		.data = buf,
 		.attributes = SCE_UDCD_DEVICE_REQUEST_ATTR_PHYCONT,
-		.size = CAST_RECV_SIZE,
+		.size = CAST_MSG_MAX,
 		.isControlRequest = 0,
 		.onComplete = on_done,
 		.transmitted = 0,
@@ -89,13 +149,14 @@ static int queue_recv(void)
 static int cast_thread(SceSize args, void *argp)
 {
 	unsigned int my_gen;
+	int target = -1;	/* slot of the queued receive, nslots = scratch */
 
 	(void)args;
 	(void)argp;
 	my_gen = online_gen - 1;
 	while (!exiting) {
 		if (!online) {
-			wait_bits(EV_WAKE, IDLE_TICK_US);
+			wait_bits(ev_id, EV_WAKE, IDLE_TICK_US);
 			continue;
 		}
 		if (my_gen != online_gen) {
@@ -103,23 +164,28 @@ static int cast_thread(SceSize args, void *argp)
 			 * hasn't come back yet, wait for it rather than reuse
 			 * a structure SceUdcd may still hold. */
 			if (owned) {
-				wait_bits(EV_DONE | EV_WAKE, IDLE_TICK_US);
+				wait_bits(ev_id, EV_DONE | EV_WAKE, IDLE_TICK_US);
 				if (owned)
 					continue;
 			}
 			my_gen = online_gen;
 		}
 		if (!owned) {
-			int ret = queue_recv();
+			int ret;
 
+			if (slots && app_present() && q_tail - q_head < nslots)
+				target = q_tail % nslots;
+			else
+				target = nslots;
+			ret = queue_recv(slot(target));
 			if (ret < 0) {
 				st_errors++;
 				st_last_error = ret;
-				wait_bits(EV_WAKE, 100 * 1000);
+				wait_bits(ev_id, EV_WAKE, 100 * 1000);
 				continue;
 			}
 		}
-		if (!(wait_bits(EV_DONE | EV_WAKE, IDLE_TICK_US) & EV_DONE))
+		if (!(wait_bits(ev_id, EV_DONE | EV_WAKE, IDLE_TICK_US) & EV_DONE))
 			continue;
 		if (my_gen != online_gen)
 			continue;	/* cancelled by a detach: not counted */
@@ -130,34 +196,51 @@ static int cast_thread(SceSize args, void *argp)
 		}
 		st_transfers++;
 		st_bytes += done_len;
+		{
+			const struct cast_msg_hdr *h =
+				(const struct cast_msg_hdr *)slot(target);
+
+			ksceKernelDcacheInvalidateRange(slot(target), done_len);
+			if (done_len < CAST_HDR_SIZE || h->magic != CAST_MSG_MAGIC ||
+			    h->len > done_len - CAST_HDR_SIZE) {
+				st_bad++;
+				continue;
+			}
+		}
+		if (target == (int)nslots) {
+			if (app_present())
+				st_dropped_full++;
+			else
+				st_dropped_no_app++;
+			continue;
+		}
+		slot_len[target] = done_len;
+		__sync_synchronize();
+		q_tail = q_tail + 1;
+		ksceKernelSetEventFlag(msg_ev_id, EV_MSG);
 	}
 	return 0;
 }
 
 int cast_init(SceUdcdEndpoint *ep)
 {
-	SceKernelAllocMemBlockKernelOpt opt;
-	int ret;
+	int ret = -1;
 
 	ep_out = ep;
-
-	memset(&opt, 0, sizeof(opt));
-	opt.size = sizeof(opt);
-	opt.attr = SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT |
-		   SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT;
-	opt.alignment = 4 * 1024;
-	mem_uid = ksceKernelAllocMemBlock("vitasync_cast", 0x10208006,
-					  CAST_RECV_SIZE, &opt);
-	if (mem_uid < 0)
-		return mem_uid;
-	ret = ksceKernelGetMemBlockBase(mem_uid, (void **)&mem);
-	if (ret < 0)
-		goto err_mem;
+	nslots = 0;
+	scratch_uid = alloc_phycont("vitasync_cast", CAST_MSG_MAX, &scratch);
+	if (scratch_uid < 0)
+		return scratch_uid;
 
 	ev_id = ksceKernelCreateEventFlag("vitasync_cast_ev", 0, 0, NULL);
 	if (ev_id < 0) {
 		ret = ev_id;
 		goto err_mem;
+	}
+	msg_ev_id = ksceKernelCreateEventFlag("vitasync_cast_msg", 0, 0, NULL);
+	if (msg_ev_id < 0) {
+		ret = msg_ev_id;
+		goto err_ev;
 	}
 
 	/* Below uvc_thread (0x3C) and the sound threads, above files (0x60):
@@ -166,7 +249,7 @@ int cast_init(SceUdcdEndpoint *ep)
 					   0x50, 0x2000, 0, 0x10000, 0);
 	if (thread_id < 0) {
 		ret = thread_id;
-		goto err_ev;
+		goto err_msg_ev;
 	}
 	ret = ksceKernelStartThread(thread_id, 0, NULL);
 	if (ret < 0)
@@ -176,13 +259,16 @@ int cast_init(SceUdcdEndpoint *ep)
 err_thread:
 	ksceKernelDeleteThread(thread_id);
 	thread_id = -1;
+err_msg_ev:
+	ksceKernelDeleteEventFlag(msg_ev_id);
+	msg_ev_id = -1;
 err_ev:
 	ksceKernelDeleteEventFlag(ev_id);
 	ev_id = -1;
 err_mem:
-	ksceKernelFreeMemBlock(mem_uid);
-	mem_uid = -1;
-	mem = NULL;
+	ksceKernelFreeMemBlock(scratch_uid);
+	scratch_uid = -1;
+	scratch = NULL;
 	return ret;
 }
 
@@ -195,14 +281,23 @@ void cast_fini(void)
 		ksceKernelDeleteThread(thread_id);
 		thread_id = -1;
 	}
+	if (msg_ev_id >= 0) {
+		ksceKernelDeleteEventFlag(msg_ev_id);
+		msg_ev_id = -1;
+	}
 	if (ev_id >= 0) {
 		ksceKernelDeleteEventFlag(ev_id);
 		ev_id = -1;
 	}
-	if (mem_uid >= 0) {
-		ksceKernelFreeMemBlock(mem_uid);
-		mem_uid = -1;
-		mem = NULL;
+	if (slots_uid >= 0) {
+		ksceKernelFreeMemBlock(slots_uid);
+		slots_uid = -1;
+		slots = NULL;
+	}
+	if (scratch_uid >= 0) {
+		ksceKernelFreeMemBlock(scratch_uid);
+		scratch_uid = -1;
+		scratch = NULL;
 	}
 }
 
@@ -219,11 +314,129 @@ void cast_set_online(int on)
 
 void cast_get_stats(struct cast_stats *out)
 {
+	unsigned int queued = q_tail - q_head;
+
 	memset(out, 0, sizeof(*out));
 	out->protocol = CAST_PROTOCOL;
+	out->state = (online ? CAST_ST_ONLINE : 0) | (app_present() ? CAST_ST_APP : 0);
 	out->transfers = st_transfers;
 	out->bytes = st_bytes;
 	out->errors = st_errors;
 	out->last_error = st_last_error;
-	out->online = online;
+	out->queued = (uint16_t)queued;
+	out->bad = (uint16_t)st_bad;
+	out->dropped_full = (uint16_t)st_dropped_full;
+	out->dropped_no_app = (uint16_t)st_dropped_no_app;
+	out->app = app_stats;
+}
+
+/* ---- Syscalls ---- */
+
+int vsc_open(void)
+{
+	uint32_t state;
+	int ret = CAST_PROTOCOL;
+
+	ENTER_SYSCALL(state);
+	if (!slots) {
+		unsigned char *base = NULL;
+		unsigned int n;
+
+		/* As many slots as the kernel gives, up to MAX_SLOTS. */
+		for (n = MAX_SLOTS; n >= 4; n /= 2) {
+			slots_uid = alloc_phycont("vitasync_cast_q", n * CAST_MSG_MAX, &base);
+			if (slots_uid >= 0)
+				break;
+		}
+		if (slots_uid < 0) {
+			ret = slots_uid;
+		} else {
+			nslots = n;
+			__sync_synchronize();
+			slots = base;
+		}
+	}
+	if (slots) {
+		q_head = q_tail;
+		app_last_call = ksceKernelGetSystemTimeWide();
+		app_open = 1;
+		memset(&app_stats, 0, sizeof(app_stats));
+	}
+	EXIT_SYSCALL(state);
+	return ret;
+}
+
+int vsc_next(struct vsc_info *uinfo, void *ubuf, unsigned int max,
+	     unsigned int timeout_us)
+{
+	struct vsc_info info;
+	const struct cast_msg_hdr *h;
+	unsigned int head;
+	uint32_t state;
+	int ret;
+
+	ENTER_SYSCALL(state);
+	if (!app_open || !slots) {
+		ret = VSC_E_NOT_OPEN;
+		goto out;
+	}
+	app_last_call = ksceKernelGetSystemTimeWide();
+	if (timeout_us > NEXT_MAX_WAIT_US)
+		timeout_us = NEXT_MAX_WAIT_US;
+	head = q_head;
+	if (q_tail == head) {
+		wait_bits(msg_ev_id, EV_MSG, timeout_us);
+		app_last_call = ksceKernelGetSystemTimeWide();
+		if (q_tail == head) {
+			ret = 0;
+			goto out;
+		}
+	}
+	__sync_synchronize();
+	h = (const struct cast_msg_hdr *)slot(head % nslots);
+	memset(&info, 0, sizeof(info));
+	info.type = h->type;
+	info.flags = h->flags;
+	info.seq = h->seq;
+	info.len = h->len;
+	info.pts_us = h->pts_us;
+	info.queued = q_tail - head - 1;
+	if (h->len > max) {
+		ret = VSC_E_TOO_BIG;
+	} else if (ksceKernelCopyToUser(ubuf, (const unsigned char *)h + CAST_HDR_SIZE,
+					h->len) < 0 ||
+		   ksceKernelCopyToUser(uinfo, &info, sizeof(info)) < 0) {
+		ret = VSC_E_FAULT;
+	} else {
+		ret = (int)h->len;
+	}
+	q_head = head + 1;	/* taken, even when it couldn't be copied */
+out:
+	EXIT_SYSCALL(state);
+	return ret;
+}
+
+int vsc_report(const struct vsc_app_stats *ustats)
+{
+	struct vsc_app_stats s;
+	uint32_t state;
+	int ret = 0;
+
+	ENTER_SYSCALL(state);
+	if (ksceKernelCopyFromUser(&s, ustats, sizeof(s)) < 0)
+		ret = VSC_E_FAULT;
+	else
+		app_stats = s;
+	EXIT_SYSCALL(state);
+	return ret;
+}
+
+int vsc_close(void)
+{
+	uint32_t state;
+
+	ENTER_SYSCALL(state);
+	app_open = 0;
+	EXIT_SYSCALL(state);
+	return 0;
 }

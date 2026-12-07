@@ -30,8 +30,15 @@ send it buttons, sticks and touches over USB.
   vitactl.py kill                      quit the game in front: PS, then peel its
                                        LiveArea page off (run it from the game)
   vitactl.py status                    devices, watch, and what the Vita reports
-  vitactl.py cast --bench [SECONDS]    measure the link to the Vita (build 138+;
-                                       default 10 s)
+
+Cast the PC's screen to the Vita (plugin build 141+, VitaSync Cast app running):
+  vitactl.py cast start [SOURCE] [--fps N] [--bitrate 8M] [--encoder x264|vaapi]
+                       [--qp N]        SOURCE: nothing (the whole X11 screen), an
+                                       area WxH+X+Y, a video file, or --test;
+                                       x264 aims at --bitrate, vaapi (Intel GPU)
+                                       uses a constant --qp (default 24)
+  vitactl.py cast stop
+  vitactl.py cast --bench [SECONDS]    measure the link to the Vita (default 10 s)
 
 Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
   vitactl.py ls [PATH]                 list a folder (default ux0:)
@@ -69,6 +76,7 @@ import glob
 import json
 import math
 import os
+import re
 import select
 import shlex
 import shutil
@@ -1042,6 +1050,7 @@ def cmd_status():
     print(f"hidraw: {hid or 'not found'}")
     print(f"video:  {video or 'not found'}")
     print(f"watch:  {watch_state()}")
+    print_cast_state()
     if not hid:
         return
     hb = read_heartbeat(hid)
@@ -1658,63 +1667,342 @@ def run_file_command(cmd, args):
             cmd_mv(v, args[0], args[1], yes)
 
 
-# ---- cast (PC to Vita, plugin build 138+) ----
+# ---- cast (PC to Vita, plugin build 141+) ----
 #
-# The plugin's vendor interface 6 (one bulk OUT endpoint). For now the plugin
-# only counts what arrives: `cast --bench` measures the link. Counters: vendor
-# control request CAST_REQ_STATS. Protocol: src/VitaSync/include/cast.h (keep
-# both in step).
+# The plugin's vendor interface 6 (one bulk OUT endpoint): each USB transfer
+# is one message for the VitaSync Cast app (src/VitaCast). Counters: vendor
+# control request CAST_REQ_STATS. Protocol: src/VitaSync/include/cast_proto.h
+# (keep both in step).
+#
+# `cast start` runs `cast _run` in the background: ffmpeg captures (X11
+# screen or area, a file, or a test pattern) and encodes low-latency H.264
+# with access unit delimiters; each access unit goes out as VIDEO messages
+# as soon as it's complete. The Vita's counters land in cast.json in the
+# state folder every 0.5 s, for `status`.
 
 CAST_IF = 6
 CAST_REQ_STATS = 0x01
-CAST_BLOCK = 256 * 1024
+CAST_PROTOCOL = 1
+CAST_MSG_MAGIC = 0x31435356            # "VSC1"
+CAST_MSG_MAX = 64 * 1024
+CAST_HDR = struct.Struct("<IBBHIIQ")   # magic, type, flags, reserved, seq, len, pts_us
+CAST_PIECE = CAST_MSG_MAX - CAST_HDR.size - 512
+CAST_CONFIG = struct.Struct("<HHHHIHH16x")
+MSG_CONFIG, MSG_VIDEO, MSG_AUDIO, MSG_STOP = range(4)
+F_KEYFRAME, F_CONTINUED = 0x01, 0x02
+CAST_W, CAST_H = 960, 544
+AUD = b"\x00\x00\x00\x01\x09"
+AU_QUIET_S = 0.003      # no more bytes for this long: the access unit is complete
+# One receive each (fits the plugin's buffer, ends on a short packet). Not
+# messages: the plugin counts them as bad, which the bench ignores.
+CAST_BENCH_BLOCK = CAST_MSG_MAX - 1
 
 
 class VitaCast(VitaUsb):
     def __init__(self):
         super().__init__(CAST_IF, "cast",
                          "the plugin has no cast interface (build 138 or newer needed; "
-                         "vitactl.py status shows the build)", CAST_BLOCK)
+                         "vitactl.py status shows the build)", CAST_MSG_MAX)
         if self.ep_out is None:
             self.close()
             raise VitaError("the plugin's cast interface has no bulk OUT endpoint")
+        self.seq = 0
 
     def stats(self):
         raw = self.control_in(CAST_REQ_STATS, 64)
-        if len(raw) < 28:
+        if len(raw) < 64:
             raise VitaError(f"cast: short stats ({len(raw)} bytes)")
-        proto, transfers, nbytes, errors, last = struct.unpack_from("<IIQIi", raw)
-        online, = struct.unpack_from("<I", raw, 24)
-        return {"protocol": proto, "transfers": transfers, "bytes": nbytes,
-                "errors": errors, "last_error": last & 0xFFFFFFFF, "online": online}
+        (proto, state, transfers, nbytes, errors, last, queued, bad, drop_full,
+         drop_no_app) = struct.unpack_from("<HHIQIiHHHH", raw)
+        app = dict(zip(("decoded", "shown", "errors", "dropped", "last_error",
+                        "decode_avg_us", "decode_max_us", "audio_xruns"),
+                       struct.unpack_from("<IIIIiIII", raw, 32)))
+        return {"protocol": proto, "online": bool(state & 1), "app": bool(state & 2),
+                "transfers": transfers, "bytes": nbytes, "errors": errors,
+                "last_error": last & 0xFFFFFFFF, "queued": queued, "bad": bad,
+                "dropped_full": drop_full, "dropped_no_app": drop_no_app, "app_stats": app}
 
     def write(self, n, timeout_ms=2000):
         return self._bulk(self.ep_out, n, timeout_ms)
 
+    def send_msg(self, mtype, payload=b"", flags=0, pts_us=None):
+        """One message; payload of at most CAST_PIECE bytes."""
+        if pts_us is None:
+            pts_us = time.monotonic_ns() // 1000
+        data = CAST_HDR.pack(CAST_MSG_MAGIC, mtype, flags, 0, self.seq, len(payload),
+                             pts_us) + payload
+        if len(data) % 512 == 0:
+            data += b"\0"   # the Vita's receive ends on a short packet
+        self.seq = (self.seq + 1) & 0xFFFFFFFF
+        self.ctypes.memmove(self.buf, data, len(data))
+        n = self.write(len(data))
+        if n != len(data):
+            raise VitaError(f"cast: wrote {n} of {len(data)} bytes")
+
+    def send_au(self, au, pts_us):
+        key = is_keyframe(au)
+        for off in range(0, len(au), CAST_PIECE):
+            piece = au[off:off + CAST_PIECE]
+            flags = (F_KEYFRAME if key and off == 0 else 0) | \
+                (F_CONTINUED if off + CAST_PIECE < len(au) else 0)
+            self.send_msg(MSG_VIDEO, piece, flags, pts_us)
+        return key
+
+
+def is_keyframe(au):
+    """An IDR slice (NAL type 5) in this access unit."""
+    i = au.find(b"\x00\x00\x01")
+    while i >= 0 and i + 3 < len(au):
+        if au[i + 3] & 0x1F == 5:
+            return True
+        i = au.find(b"\x00\x00\x01", i + 3)
+    return False
+
 
 def cmd_cast_bench(seconds):
     with VitaCast() as c:
-        self_test = bytes(range(256)) * (CAST_BLOCK // 256)
-        c.ctypes.memmove(c.buf, self_test, CAST_BLOCK)
+        c.ctypes.memmove(c.buf, (bytes(range(256)) * (CAST_BENCH_BLOCK // 256 + 1))[:CAST_BENCH_BLOCK],
+                         CAST_BENCH_BLOCK)
         before = c.stats()
         sent, slowest, t0 = 0, 0.0, time.monotonic()
         while time.monotonic() - t0 < seconds:
             t1 = time.monotonic()
-            n = c.write(CAST_BLOCK)
+            n = c.write(CAST_BENCH_BLOCK)
             slowest = max(slowest, time.monotonic() - t1)
-            if n != CAST_BLOCK:
-                raise VitaError(f"cast: wrote {n} of {CAST_BLOCK} bytes")
+            if n != CAST_BENCH_BLOCK:
+                raise VitaError(f"cast: wrote {n} of {CAST_BENCH_BLOCK} bytes")
             sent += n
         elapsed = time.monotonic() - t0
         after = c.stats()
     got = after["bytes"] - before["bytes"]
     errors = after["errors"] - before["errors"]
     print(f"cast bench: {sent / 1e6:.1f} MB in {elapsed:.1f} s = {sent / elapsed / 1e6:.2f} MB/s "
-          f"({sent * 8 / elapsed / 1e6:.0f} Mbit/s), slowest 256 KB write {slowest * 1000:.0f} ms")
+          f"({sent * 8 / elapsed / 1e6:.0f} Mbit/s), slowest {CAST_BENCH_BLOCK // 1024} KB write {slowest * 1000:.0f} ms")
     print(f"Vita counted {got / 1e6:.1f} MB in {after['transfers'] - before['transfers']} "
           f"transfers, {errors} errors" +
           (f" (last 0x{after['last_error']:08X})" if errors else "") +
           ("" if got == sent else f"; MISMATCH: sent {sent} bytes, Vita counted {got}"))
+
+
+def parse_rate(text):
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([kKmM]?)", text)
+    if not m:
+        raise VitaError(f"bad rate {text!r} (e.g. 8M, 3500k)")
+    return int(float(m.group(1)) * {"": 1, "k": 1e3, "K": 1e3, "m": 1e6, "M": 1e6}[m.group(2)])
+
+
+def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24):
+    """ffmpeg reading source (test, a file, or an X11 area 'WxH+X+Y' / None for
+    the whole screen) and writing Annex B H.264 with AUDs to stdout. x264 aims
+    at bitrate; VAAPI uses constant QP (this PC's Intel driver offers no other
+    rate control for H.264)."""
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin"]
+    if encoder == "vaapi":
+        cmd += ["-vaapi_device", "/dev/dri/renderD128"]
+    # Test and file sources are paced with the realtime filter (below), not
+    # -re: -re catches up on ffmpeg's start-up with a burst of ~30 frames,
+    # more than the Vita's 16-message queue holds.
+    paced = source == "test" or bool(source and os.path.exists(source))
+    if source == "test":
+        cmd += ["-f", "lavfi", "-i", f"testsrc2=s={CAST_W}x{CAST_H}:r={fps}"]
+    elif source and os.path.exists(source):
+        cmd += ["-stream_loop", "-1", "-i", source]
+    else:
+        display = os.environ.get("DISPLAY", ":0")
+        cmd += ["-f", "x11grab", "-framerate", str(fps), "-draw_mouse", "1"]
+        if source:
+            m = re.fullmatch(r"(\d+)x(\d+)\+(\d+)\+(\d+)", source)
+            if not m:
+                raise VitaError(f"cast: {source!r} is neither a file nor an area WxH+X+Y")
+            w, h, x, y = m.groups()
+            cmd += ["-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
+        else:
+            cmd += ["-i", display]
+    vf = (("realtime," if paced else "") +
+          f"fps={fps},scale={CAST_W}:{CAST_H}:force_original_aspect_ratio=decrease,"
+          f"pad={CAST_W}:{CAST_H}:(ow-iw)/2:(oh-ih)/2,setsar=1")
+    rate = ["-b:v", str(bitrate), "-maxrate", str(bitrate), "-bufsize", str(bitrate // 4)]
+    if encoder == "vaapi":
+        cmd += ["-vf", vf + ",format=nv12,hwupload", "-c:v", "h264_vaapi",
+                "-profile:v", "main", "-level", "41", "-bf", "0", "-g", str(fps),
+                "-async_depth", "1", "-rc_mode", "CQP", "-qp", str(qp),
+                # Not -aud 1: this PC's driver writes the P-frame delimiters
+                # 4 bits short (09 80), which hides every P slice from the
+                # Vita's decoder. ffmpeg's own delimiters are right.
+                "-bsf:v", "h264_metadata=aud=insert"]
+    else:
+        cmd += ["-vf", vf + ",format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
+                "-tune", "zerolatency", "-profile:v", "main", "-level", "4.1", "-refs", "1",
+                "-bf", "0", "-g", str(fps), "-x264-params", "aud=1"] + rate
+    return cmd + ["-an", "-flush_packets", "1", "-f", "h264", "pipe:1"]
+
+
+def cast_run(source, fps, bitrate, encoder, qp):
+    """The background sender (cast start runs it)."""
+    stop = []
+    signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
+    signal.signal(signal.SIGINT, lambda *a: stop.append(1))
+    cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp)
+    print("ffmpeg: " + " ".join(shlex.quote(a) for a in cmd), flush=True)
+    with VitaCast() as c, open(state_file("cast-ffmpeg.log"), "w") as flog:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=flog, stdin=subprocess.DEVNULL)
+        fd = proc.stdout.fileno()
+        c.send_msg(MSG_CONFIG, CAST_CONFIG.pack(CAST_W, CAST_H, fps, 0, 0, 0, 0))
+        buf = bytearray()
+        aus = keys = sent_bytes = 0
+        next_stats, t0 = time.monotonic(), time.monotonic()
+        try:
+            while not stop:
+                ready, _, _ = select.select([fd], [], [], AU_QUIET_S if buf else 0.25)
+                now = time.monotonic()
+                if ready:
+                    chunk = os.read(fd, 1 << 20)
+                    if not chunk:
+                        print("ffmpeg ended", flush=True)
+                        break
+                    buf += chunk
+                    # Every access unit followed by the next one's AUD is complete.
+                    starts, i = [], buf.find(AUD)
+                    while i >= 0:
+                        starts.append(i)
+                        i = buf.find(AUD, i + len(AUD))
+                    for a, b in zip(starts, starts[1:]):
+                        keys += c.send_au(bytes(buf[a:b]), time.monotonic_ns() // 1000)
+                        aus += 1
+                        sent_bytes += b - a
+                    if starts:
+                        del buf[:starts[-1]]
+                elif buf:
+                    # Quiet: the encoder waits for the next picture, so what
+                    # we have is one whole access unit.
+                    if buf.startswith(AUD):
+                        keys += c.send_au(bytes(buf), time.monotonic_ns() // 1000)
+                        aus += 1
+                        sent_bytes += len(buf)
+                    buf.clear()
+                if now >= next_stats:
+                    next_stats = now + 0.5
+                    st = c.stats()
+                    st.update({"time": time.time(), "pid": os.getpid(), "source": source or "screen",
+                               "encoder": encoder, "bitrate": bitrate, "qp": qp, "fps": fps,
+                               "aus": aus, "keyframes": keys, "sent_bytes": sent_bytes,
+                               "elapsed": now - t0})
+                    tmp = state_file("cast.json.tmp")
+                    with open(tmp, "w") as f:
+                        json.dump(st, f)
+                    os.replace(tmp, state_file("cast.json"))
+        finally:
+            try:
+                c.send_msg(MSG_STOP)
+            except VitaError:
+                pass
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    print(f"stopped: {aus} access units, {keys} keyframes, {sent_bytes / 1e6:.1f} MB", flush=True)
+
+
+def cast_pid():
+    try:
+        with open(state_file("cast.pid")) as f:
+            pid = int(f.read())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"_run" not in f.read():
+                return None
+        return pid
+    except (OSError, ValueError):
+        return None
+
+
+def cmd_cast_start(args):
+    source, fps, bitrate, encoder, qp = None, 60, 8_000_000, "x264", 24
+    it = iter(args)
+    for a in it:
+        if a == "--test":
+            source = "test"
+        elif a == "--fps":
+            fps = int(next(it, "60"))
+        elif a == "--bitrate":
+            bitrate = parse_rate(next(it, ""))
+        elif a == "--qp":
+            qp = int(next(it, "24"))
+        elif a == "--encoder":
+            encoder = next(it, "")
+            if encoder not in ("x264", "vaapi"):
+                raise VitaError("--encoder x264|vaapi")
+        elif a.startswith("-"):
+            raise VitaError(f"cast start: unknown option {a}")
+        else:
+            source = a
+    if cast_pid():
+        print("cast already running (vitactl.py cast stop first)")
+        return
+    VitaCast().close()      # fails here, in the foreground, if the plugin can't cast
+    for name in ("cast.json", "cast.log"):
+        try:
+            os.remove(state_file(name))
+        except FileNotFoundError:
+            pass
+    log = open(state_file("cast.log"), "w")
+    proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "cast", "_run",
+                             source or "", str(fps), str(bitrate), encoder, str(qp)],
+                            stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    with open(state_file("cast.pid"), "w") as f:
+        f.write(str(proc.pid))
+    time.sleep(2)
+    if proc.poll() is not None:
+        with open(state_file("cast.log")) as f:
+            tail = f.read().strip().splitlines()[-6:]
+        raise VitaError("cast didn't start:\n  " + "\n  ".join(tail))
+    quality = f"QP {qp}" if encoder == "vaapi" else f"{bitrate / 1e6:g} Mbit/s"
+    print(f"casting {source or 'the screen'} at {fps} fps, {quality} ({encoder}); "
+          f"`vitactl.py status` shows how it goes")
+
+
+def cmd_cast_stop():
+    pid = cast_pid()
+    if not pid:
+        print("cast not running")
+        return
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(50):
+        if not os.path.exists(f"/proc/{pid}"):
+            break
+        time.sleep(0.1)
+    else:
+        os.kill(pid, signal.SIGKILL)
+    os.remove(state_file("cast.pid"))
+    print("cast stopped")
+
+
+def print_cast_state():
+    pid = cast_pid()
+    try:
+        with open(state_file("cast.json")) as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        st = None
+    if not pid:
+        print("cast:   not running")
+        return
+    if not st or time.time() - st["time"] > 3:
+        print(f"cast:   running (pid {pid}), no counters yet")
+        return
+    a = st["app_stats"]
+    quality = f"QP {st['qp']}" if st["encoder"] == "vaapi" else f"{st['bitrate'] / 1e6:g} Mbit/s"
+    print(f"cast:   {st['source']}, {st['encoder']} {quality}; sent "
+          f"{st['aus']} access units ({st['aus'] / max(st['elapsed'], 0.1):.1f}/s), "
+          f"{st['keyframes']} keyframes, {st['sent_bytes'] / 1e6:.1f} MB")
+    print(f"        Vita: app {'reading' if st['app'] else 'NOT reading'}, queued {st['queued']}, "
+          f"dropped {st['dropped_full']} (queue full) + {st['dropped_no_app']} (no app), "
+          f"{st['bad']} bad, {st['errors']} USB errors")
+    print(f"        app: {a['decoded']} decoded, {a['shown']} shown, {a['dropped']} skipped, "
+          f"{a['errors']} decode errors" +
+          (f" (last 0x{a['last_error'] & 0xFFFFFFFF:08X})" if a['errors'] else "") +
+          f", decode avg {a['decode_avg_us'] / 1000:.1f} ms max {a['decode_max_us'] / 1000:.1f} ms")
 
 
 # ---- dispatch ----
@@ -1729,10 +2017,20 @@ def run_command(argv):
         run_file_command(cmd, args)
         return
     if cmd == "cast":
-        if args[:1] == ["--bench"]:
+        sub = args[0] if args else ""
+        if sub == "--bench":
             cmd_cast_bench(float(args[1]) if len(args) > 1 else 10.0)
-            return
-        raise VitaError("usage: cast --bench [SECONDS]")
+        elif sub == "start":
+            cmd_cast_start(args[1:])
+        elif sub == "stop":
+            cmd_cast_stop()
+        elif sub == "_run" and len(args) == 6:
+            cast_run(args[1] or None, int(args[2]), int(args[3]), args[4], int(args[5]))
+        else:
+            raise VitaError("usage: cast start [--test | FILE | WxH+X+Y] [--fps N] "
+                            "[--bitrate 8M] [--encoder x264|vaapi] [--qp N] | cast stop | "
+                            "cast --bench [SECONDS]")
+        return
     if cmd == "watch":
         sub = args[0] if args else ""
         if sub == "start":

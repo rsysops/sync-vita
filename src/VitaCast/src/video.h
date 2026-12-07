@@ -14,6 +14,7 @@
 struct video_stats {
 	unsigned int decoded;	/* access units given to the decoder */
 	unsigned int shown;	/* pictures that came out and were shown */
+	unsigned int hidden;	/* pictures that came out and were not shown */
 	unsigned int errors;	/* decodes that failed */
 	int last_error;
 	uint64_t decode_us;	/* total time in sceAvcdecDecode */
@@ -31,8 +32,11 @@ int video_init(unsigned int ref_frames, const char **what);
 void video_fini(void);
 
 /* Decodes one access unit (Annex B, start codes included) and, if a
- * picture comes out, shows it at the next vblank. 0 or < 0. */
-int video_decode(const void *au, unsigned int size, uint64_t pts);
+ * picture comes out and display is set, shows it at the next vblank.
+ * Showing is what holds the caller to the display rate: with display 0
+ * the picture is dropped, which is how a reader that fell behind catches
+ * up (every access unit must still be decoded). 0 or < 0. */
+int video_decode(const void *au, unsigned int size, uint64_t pts, int display);
 
 /* Waits until the last picture shown has reached the screen. */
 void video_wait_shown(void);
@@ -45,5 +49,8 @@ extern int module_load_result;
 
 void video_get_stats(struct video_stats *out);
 void video_reset_stats(void);
+
+/* Starts a new period for max_us. */
+void video_reset_max(void);
 
 #endif

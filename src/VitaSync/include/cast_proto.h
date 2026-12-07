@@ -1,0 +1,112 @@
+#ifndef CAST_PROTO_H
+#define CAST_PROTO_H
+
+/*
+ * Cast protocol (PC screen and sound to the Vita), shared by the plugin
+ * (src/cast.c), the VitaSync Cast app (src/VitaCast) and
+ * src/linux/vitactl.py (keep all three in step). Little-endian.
+ *
+ * PC -> plugin, bulk OUT on interface 6: each USB transfer is one message,
+ * a struct cast_msg_hdr then len bytes of payload, CAST_MSG_MAX in all.
+ * The PC never sends a transfer whose size is a multiple of 512 (it adds a
+ * byte of padding): the plugin's receive ends on a short packet.
+ *
+ *   CONFIG  payload struct cast_config, sent first and on each change.
+ *   VIDEO   H.264 Annex B; one access unit, or a piece of one: CONTINUED
+ *           means more of the same access unit follows. KEYFRAME on the
+ *           first piece of an IDR access unit.
+ *   AUDIO   signed 16-bit PCM, interleaved, at the CONFIG rate/channels.
+ *   STOP    the PC stopped casting.
+ * seq counts every message the PC sends; a gap means some were dropped.
+ * pts_us: the PC's monotonic clock when the message was made.
+ *
+ * Plugin -> app: syscalls (library VitaSyncCast, include/cast.h), one
+ * message at a time, oldest first.
+ * Plugin -> PC: vendor control request CAST_REQ_STATS (0xC1, interface 6)
+ * answers struct cast_stats.
+ */
+
+#include <stdint.h>
+
+#define CAST_PROTOCOL		1
+#define CAST_MSG_MAGIC		0x31435356u	/* "VSC1" */
+#define CAST_MSG_MAX		(64 * 1024)	/* header included */
+#define CAST_REQ_STATS		0x01
+
+enum cast_msg_type {
+	CAST_MSG_CONFIG	= 0,
+	CAST_MSG_VIDEO	= 1,
+	CAST_MSG_AUDIO	= 2,
+	CAST_MSG_STOP	= 3,
+};
+
+#define CAST_F_KEYFRAME		0x01
+#define CAST_F_CONTINUED	0x02
+
+struct cast_msg_hdr {
+	uint32_t magic;
+	uint8_t  type;
+	uint8_t  flags;
+	uint16_t reserved;
+	uint32_t seq;
+	uint32_t len;		/* payload bytes after this header */
+	uint64_t pts_us;
+} __attribute__((packed));
+
+#define CAST_HDR_SIZE		24
+#define CAST_PAYLOAD_MAX	(CAST_MSG_MAX - CAST_HDR_SIZE)
+
+struct cast_config {
+	uint16_t width, height;
+	uint16_t fps;
+	uint16_t audio_channels;	/* 0: no sound */
+	uint32_t audio_rate;
+	uint16_t av_offset_ms;		/* sound held back this long */
+	uint16_t reserved0;
+	uint32_t reserved[4];
+} __attribute__((packed));
+
+/* What vsc_next() gives about the message it returns. */
+struct vsc_info {
+	uint32_t type, flags, seq, len;
+	uint64_t pts_us;
+	uint32_t queued;	/* messages still waiting after this one */
+	uint32_t reserved;
+} __attribute__((packed));
+
+/* The app's counters, given with vsc_report() and passed on to the PC. */
+struct vsc_app_stats {
+	uint32_t decoded;	/* access units decoded */
+	uint32_t shown;		/* pictures shown */
+	uint32_t errors;	/* decodes that failed */
+	uint32_t dropped;	/* access units skipped (gaps, waiting for a keyframe) */
+	int32_t  last_error;
+	uint32_t decode_avg_us;	/* over the last report period */
+	uint32_t decode_max_us;
+	uint32_t audio_xruns;
+} __attribute__((packed));
+
+#define CAST_ST_ONLINE		0x1
+#define CAST_ST_APP		0x2	/* an app reads the stream */
+
+struct cast_stats {
+	uint16_t protocol;
+	uint16_t state;			/* CAST_ST_* */
+	uint32_t transfers;		/* receives completed with data */
+	uint64_t bytes;
+	uint32_t errors;		/* receives that failed */
+	int32_t  last_error;
+	uint16_t queued;		/* messages waiting for the app */
+	uint16_t bad;			/* not a message (magic or length) */
+	uint16_t dropped_full;		/* the app's queue was full */
+	uint16_t dropped_no_app;	/* no app was reading */
+	struct vsc_app_stats app;	/* as last reported by the app */
+} __attribute__((packed));
+
+_Static_assert(sizeof(struct cast_msg_hdr) == CAST_HDR_SIZE, "cast_msg_hdr size");
+_Static_assert(sizeof(struct cast_config) == 32, "cast_config size");
+_Static_assert(sizeof(struct vsc_info) == 32, "vsc_info size");
+_Static_assert(sizeof(struct vsc_app_stats) == 32, "vsc_app_stats size");
+_Static_assert(sizeof(struct cast_stats) == 64, "cast_stats size");
+
+#endif

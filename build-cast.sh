@@ -10,8 +10,8 @@ cd "$(dirname "$0")"
 IMAGE="vitasdk/vitasdk:2026.08"
 
 docker run --rm \
-    -v "$PWD/src/VitaCast:/src" \
-    -w /src \
+    -v "$PWD/src:/src" \
+    -w /src/VitaCast \
     --user "$(id -u):0" \
     "$IMAGE" \
     bash -c '

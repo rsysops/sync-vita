@@ -17,12 +17,28 @@ set(VITA_VERSION  "01.00")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -O2 -std=gnu11")
 
+# The plugin's cast syscalls: a stub library made from its export table
+# (VitaSyncCast_imports.yml, written by vita-elf-export from the plugin's
+# ELF and VitaSync.yml). Weak: without the plugin the app still starts.
+set(VSC_STUBS ${CMAKE_CURRENT_BINARY_DIR}/vsc_stubs)
+add_custom_command(
+  OUTPUT ${VSC_STUBS}/libVitaSync_stub_weak.a
+  COMMAND ${VITA_LIBS_GEN} ${CMAKE_CURRENT_SOURCE_DIR}/VitaSyncCast_imports.yml ${VSC_STUBS}
+  COMMAND make -C ${VSC_STUBS}
+  DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/VitaSyncCast_imports.yml
+  COMMENT "Building the VitaSyncCast syscall stubs"
+)
+add_custom_target(vsc_stubs DEPENDS ${VSC_STUBS}/libVitaSync_stub_weak.a)
+
 add_executable(VitaSyncCast
   src/main.c
   src/video.c
 )
+add_dependencies(VitaSyncCast vsc_stubs)
+target_include_directories(VitaSyncCast PRIVATE ../VitaSync/include)
 
 target_link_libraries(VitaSyncCast
+  ${VSC_STUBS}/libVitaSync_stub_weak.a
   SceVideodec_stub
   SceSysmodule_stub
   SceDisplay_stub

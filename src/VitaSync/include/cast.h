@@ -2,35 +2,16 @@
 #define CAST_H
 
 #include <psp2kern/udcd.h>
+#include "cast_proto.h"
 
 /*
- * Cast (PC screen and sound to the Vita), build 138: the PC writes to the
- * plugin's vendor interface 6 (one bulk OUT endpoint, EP7). For now the
- * plugin only counts what arrives, to measure the link; the stream format
- * and the app that shows it come next.
- *
- * Counters: vendor control request CAST_REQ_STATS (bmRequestType 0xC1,
- * wIndex = CAST_INTERFACE), answered with struct cast_stats.
- * src/linux/vitactl.py reads it (keep both in step).
+ * Cast (PC screen and sound to the Vita), plugin side: the PC writes
+ * messages to the vendor interface 6 (bulk OUT, EP7); the plugin queues
+ * them for the VitaSync Cast app, which takes them through the syscalls
+ * below. Protocol: cast_proto.h.
  */
 
-#define CAST_PROTOCOL		0
-#define CAST_REQ_STATS		0x01
-#define CAST_RECV_SIZE		(256 * 1024)	/* one receive request */
-
-struct cast_stats {
-	unsigned int protocol;
-	unsigned int transfers;		/* receives completed with data */
-	unsigned long long bytes;
-	unsigned int errors;		/* receives that failed */
-	int last_error;
-	unsigned int online;
-	unsigned int reserved[9];
-} __attribute__((packed));
-
-_Static_assert(sizeof(struct cast_stats) == 64, "cast_stats size");
-
-/* module_start: memory, event flag, thread. ep = the bulk OUT endpoint.
+/* module_start: memory, event flags, thread. ep = the bulk OUT endpoint.
  * Returns < 0 on failure; the rest of the plugin works without. */
 int cast_init(SceUdcdEndpoint *ep);
 
@@ -43,5 +24,27 @@ void cast_set_online(int online);
 
 /* Fills *out (for the control request). Safe in USB callbacks. */
 void cast_get_stats(struct cast_stats *out);
+
+/* ---- Syscalls (library VitaSyncCast) ---- */
+
+#define VSC_E_NOT_OPEN		((int)0x80010009)	/* EBADF */
+#define VSC_E_FAULT		((int)0x8001000E)	/* EFAULT */
+#define VSC_E_TOO_BIG		((int)0x80010022)	/* ERANGE: didn't fit, dropped */
+
+/* Starts reading: empties the queue. Returns CAST_PROTOCOL. */
+int vsc_open(void);
+
+/* The oldest message: fills *info and copies its payload (up to max
+ * bytes) to buf. Waits up to timeout_us (1 s at most) for one. Returns
+ * the payload size, 0 if none came, < 0 on error. An app that doesn't
+ * call this for 500 ms counts as gone: messages are dropped meanwhile. */
+int vsc_next(struct vsc_info *info, void *buf, unsigned int max,
+	     unsigned int timeout_us);
+
+/* The app's counters, passed on to the PC. */
+int vsc_report(const struct vsc_app_stats *stats);
+
+/* Stops reading. */
+int vsc_close(void);
 
 #endif

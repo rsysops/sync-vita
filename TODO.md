@@ -211,4 +211,55 @@ and wheel. Still to do:
   could become VitaSync's own (any value Sony doesn't use, e.g. `0x5653`).
   Needs `vitactl.py` (`find_hidraw`), `src/linux/70-vitasync.rules` (reinstall)
   and the docs.
-* PS button
+* PS button: during a cast, it should not take the Vita to LiveArea but
+  go to the PC, as the gamepad's `MODE` button (Steam's SDL mapping for
+  the Vita already reads it as `guide`, the Steam/Xbox button: checked
+  2026-12-08). It would become a map source (`PS`, default `MODE`) like
+  the others. Leads: `sceShellUtilLock` (PS button lock) from the app
+  while it streams, then read the button (the plugin already knows it:
+  `SCE_CTRL_PSBUTTON` in `main.c`, for vitactl's PS); release the lock
+  when the cast stops or the app quits. The Vita still needs a way out
+  of the app: START + SELECT quits it; perhaps keep a long press of PS
+  for the Vita.
+
+## Ideas (very low priority)
+
+Not things to fix: ways the project could grow, kept with what was found.
+
+### The cast's gamepad as a known controller
+
+Today (checked 2026-12-08) the PC sees a generic gamepad: "SONY PSVita",
+`054c:1337`, bound to `hid-generic` (neither `xpad` nor `hid-playstation`
+claims it), 15 buttons `BTN_SOUTH`..`BTN_THUMBR`, two sticks, a hat, no
+analog triggers. SDL names it in Xbox terms (A/B/X/Y) since it uses the
+standard codes, so SDL and Steam games, and Proton games (which turn any
+SDL controller into an Xbox one), already take it. A known identity would
+mainly help games that only accept `xpad` devices, and give PlayStation
+prompts for a DS4. A map profile can't do this: it only picks which button
+of the same device a control presses.
+
+- **Xbox 360 (the practical one).** `xpad` takes any device of about 40
+  vendors, whatever the product ID, that has an Xbox 360 interface
+  (vendor class `FF/5D/01`: `modinfo xpad`). Sony's `054c` isn't among
+  them; `1209` (pid.codes, free for open-source projects) is. So: a
+  pid.codes product ID for VitaSync (which also settles "USB product ID
+  `0x1337`" under Small things), one more interface `FF/5D/01` with an
+  interrupt endpoint each way, and the 360's 20-byte input report
+  (buttons, sticks, two analog triggers; rumble comes back on the OUT
+  endpoint). `xpad` claims only that interface: video, files, cast and
+  the other HID devices keep their drivers, and nothing pretends to be
+  Microsoft. Check first that the Vita's USB controller has two
+  endpoints left (7 interfaces now). Windows would also take it, through
+  the Microsoft OS descriptors third-party 360 pads use.
+- **Xbox One.** `xpad` handles it too (`FF/47/D0`), but its protocol (GIP)
+  needs a start-up handshake, for nothing more than the 360 on a PC.
+- **DualShock 4.** `hid-playstation` takes only Sony's own IDs
+  (`054c:05c4`, `054c:09cc`), so the whole device would have to be one.
+  It would then claim the plugin's single HID interface, which also
+  carries vitactl's input, the cast's touchscreen, mouse and keyboard:
+  those would need another arrangement (or a switch of identity). It
+  also reads feature reports at probe (calibration 0x02, MAC, firmware)
+  and refuses the device without them, and the report has analog
+  triggers, a touchpad and motion data (the Vita has motion sensors and
+  two touch panels to fill them). In return: PlayStation prompts, and
+  touchpad and gyro in the games that use them.

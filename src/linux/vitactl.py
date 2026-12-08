@@ -2,7 +2,10 @@
 """Drive a PS Vita running the VitaSync plugin from Linux: see its screen and
 send it buttons, sticks and touches over USB.
 
-  vitactl.py watch start|stop|status   keep the screen in latest.png (3 fps)
+  vitactl.py watch start|stop|status   keep the screen in latest.png (3 fps);
+                                       when the Vita leaves USB (VitaShell's USB
+                                       transfer, the cable), watch waits and
+                                       restarts once it's back, until watch stop
              start --size WxH          video size: 960x544 (default, ~53 frames/s),
                                        896x504, 864x488, 480x272 (60);
                                        shots are always 960x544
@@ -161,6 +164,7 @@ AUDIO_DELAY_S = 0.017
 VIDEO_SIZES = ("960x544", "896x504", "864x488", "480x272")
 TOUCH_SCALE = 2           # touch grid is 1920x1088
 FRAME_MAX_AGE_S = 3.0     # older than this, the stream is considered stopped
+WATCH_SETTLE_S = 2.0      # once the Vita is back on USB, wait this long before restarting the video
 RING_SEGMENTS = 20        # watch keeps this many 1 s pieces of full-rate video
 RING_FILES = RING_SEGMENTS + 2   # never list the piece being written
 RECORD_BEFORE_MAX_S = 15
@@ -294,16 +298,73 @@ def audio_card_present():
         return False
 
 
-def watch_start(size="960x544", audio=False):
-    if size not in VIDEO_SIZES:
-        raise VitaError(f"--size must be one of {', '.join(VIDEO_SIZES)}")
-    if watch_pid():
-        if watch_size() != size or watch_audio() != audio:
-            raise VitaError(f"watch is running at {watch_size()}"
-                            f"{' with sound' if watch_audio() else ''}; "
-                            "`watch stop` first to change size or sound")
-        print(f"watch already running; screen in {state_file('latest.png')}")
-        return
+# `watch start` runs `watch _run` in the background: a small supervisor that
+# starts ffmpeg as its child. When the Vita leaves USB (VitaShell's USB
+# transfer, the cable, a reboot), the supervisor waits for it, with no time
+# limit, and restarts the video once it's back: a single attempt each time,
+# never a loop (see start_ffmpeg). Its state is in watch.state, its events
+# in watch.log.
+
+def watch_sup_pid():
+    """PID of the watch supervisor, or None."""
+    try:
+        with open(state_file("watch.pid")) as f:
+            pid = int(f.read().strip())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"watch\0_run" not in f.read():
+                return None
+        return pid
+    except (OSError, ValueError):
+        return None
+
+
+def watch_status():
+    """The supervisor's state: {"state": starting|running|waiting|failed,
+    "since": time, "msg": text}, or {}."""
+    try:
+        with open(state_file("watch.state")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def watch_set_state(state, msg=""):
+    tmp = state_file("watch.state.tmp")
+    with open(tmp, "w") as f:
+        json.dump({"state": state, "since": time.time(), "msg": msg}, f)
+    os.replace(tmp, state_file("watch.state"))
+
+
+def watch_log(msg):
+    with open(state_file("watch.log"), "a") as f:
+        f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
+
+
+def remove_state(*names):
+    for name in names:
+        try:
+            os.remove(state_file(name))
+        except OSError:
+            pass
+
+
+def stop_child(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
+def vita_on_usb(audio):
+    return bool(find_video() and find_hidraw() and (not audio or audio_card_present()))
+
+
+def start_ffmpeg(size, audio, stop=()):
+    """Start ffmpeg (a child of the caller) and wait for its first frame.
+    Returns (process, video device); raises VitaError if it doesn't start."""
     video = find_video()
     if not video:
         raise VitaError("Vita video not found (no /dev/video* named PSVita). Is the plugin running?")
@@ -341,21 +402,18 @@ def watch_start(size="960x544", audio=False):
     started = time.time()
     with open(log_path, "w") as log:
         proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log,
-                                stderr=subprocess.STDOUT, start_new_session=True)
-    with open(state_file("size"), "w") as f:
-        f.write(size)
-    with open(state_file("audio"), "w") as f:
-        f.write("1" if audio else "0")
+                                stderr=subprocess.STDOUT)
     with open(state_file("ffmpeg.pid"), "w") as f:
         f.write(str(proc.pid))
-    while time.time() - started < 8 and proc.poll() is None:
+    while time.time() - started < 8 and proc.poll() is None and not stop:
         age = frame_age()
         if age is not None and age < time.time() - started:
-            print(f"watch started ({video}); screen in {latest}")
-            return
+            return proc, video
         time.sleep(0.1)
-    stop_ffmpeg(proc.pid)
-    os.remove(state_file("ffmpeg.pid"))
+    stop_child(proc)
+    remove_state("ffmpeg.pid")
+    if stop:
+        raise VitaError("stopped")
     tail = read_sysfs(log_path).splitlines()[-3:]
     kernel = recent_uvc_kernel_lines()
     raise VitaError(
@@ -366,23 +424,163 @@ def watch_start(size="960x544", audio=False):
         "power the Vita off and on and run henlo.")
 
 
+def watch_run(size, audio):
+    """The background supervisor (watch start runs it)."""
+    stop = []
+    signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
+    signal.signal(signal.SIGINT, lambda *a: stop.append(1))
+    proc = None
+
+    def pause(seconds):
+        end = time.time() + seconds
+        while not stop and time.time() < end:
+            time.sleep(0.1)
+
+    try:
+        watch_set_state("starting")
+        try:
+            proc, video = start_ffmpeg(size, audio, stop)
+        except VitaError as e:
+            if not stop:
+                watch_set_state("failed", str(e))
+            return
+        watch_set_state("running")
+        watch_log(f"started ({video}, {size}{' with sound' if audio else ''})")
+        while True:
+            pause(0.5)
+            if stop:
+                return
+            if proc.poll() is None and find_video():
+                continue
+            # ffmpeg ended or the video device went. ffmpeg may end a moment
+            # before the device disappears: give it 2 s.
+            end = time.time() + 2
+            while find_video() and time.time() < end and not stop:
+                time.sleep(0.1)
+            if stop:
+                return
+            if find_video():
+                stop_child(proc)
+                tail = read_sysfs(state_file("ffmpeg.log")).splitlines()[-3:]
+                msg = ("ffmpeg ended while the Vita was still on USB. ffmpeg said:\n  " +
+                       "\n  ".join(tail))
+                watch_log(msg)
+                watch_set_state("failed", msg)
+                return
+            stop_child(proc)
+            proc = None
+            remove_state("ffmpeg.pid")
+            left = time.time()
+            watch_set_state("waiting")
+            watch_log("the Vita left USB; waiting for it")
+            while True:
+                while not stop and not vita_on_usb(audio):
+                    time.sleep(0.5)
+                if stop:
+                    return
+                # The plugin has retaken USB; let the video side settle.
+                pause(WATCH_SETTLE_S)
+                if stop:
+                    return
+                if vita_on_usb(audio):
+                    break
+            watch_log(f"back on USB after {time.time() - left:.1f} s; restarting the video")
+            watch_set_state("starting")
+            try:
+                proc, video = start_ffmpeg(size, audio, stop)
+            except VitaError as e:
+                if not stop:
+                    watch_log("restart failed")
+                    watch_set_state("failed", str(e))
+                return
+            watch_set_state("running")
+            watch_log(f"restarted ({video}), {time.time() - left:.1f} s after leaving")
+    finally:
+        if proc:
+            stop_child(proc)
+        remove_state("ffmpeg.pid")
+
+
+def watch_start(size="960x544", audio=False):
+    if size not in VIDEO_SIZES:
+        raise VitaError(f"--size must be one of {', '.join(VIDEO_SIZES)}")
+    sup = watch_sup_pid()
+    if sup or watch_pid():
+        if watch_size() != size or watch_audio() != audio:
+            raise VitaError(f"watch is running at {watch_size()}"
+                            f"{' with sound' if watch_audio() else ''}; "
+                            "`watch stop` first to change size or sound")
+        print(f"watch already {watch_state()}")
+        return
+    # The supervisor checks these too; here they fail at once.
+    if not find_video():
+        raise VitaError("Vita video not found (no /dev/video* named PSVita). Is the plugin running?")
+    if audio and not audio_card_present():
+        raise VitaError("no PSVita sound card (arecord -l); the plugin needs build 101 or later")
+    remove_state("watch.state", "watch.log", "ffmpeg.pid")
+    with open(state_file("size"), "w") as f:
+        f.write(size)
+    with open(state_file("audio"), "w") as f:
+        f.write("1" if audio else "0")
+    with open(state_file("watch.log"), "a") as log:
+        proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "watch", "_run",
+                                 size, "1" if audio else "0"],
+                                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                start_new_session=True)
+    with open(state_file("watch.pid"), "w") as f:
+        f.write(str(proc.pid))
+    deadline = time.time() + 12
+    while time.time() < deadline:
+        st = watch_status()
+        if st.get("state") == "running":
+            print(f"watch started ({find_video()}); screen in {state_file('latest.png')}")
+            return
+        if st.get("state") == "failed" or proc.poll() is not None:
+            proc.wait()
+            msg = st.get("msg") or ("watch's helper ended:\n  " + "\n  ".join(
+                read_sysfs(state_file("watch.log")).splitlines()[-5:]))
+            remove_state("watch.pid", "watch.state")
+            raise VitaError(msg)
+        time.sleep(0.1)
+    stop_ffmpeg(proc.pid)
+    remove_state("watch.pid", "watch.state", "ffmpeg.pid")
+    raise VitaError("video did not start within 12 s. Don't retry in a loop (repeated "
+                    "attempts once crashed the Vita). Unplug and replug the cable, then try "
+                    "once more; if it still fails, power the Vita off and on and run henlo.")
+
+
 def watch_stop():
-    pid = watch_pid()
-    if not pid:
+    sup, pid = watch_sup_pid(), watch_pid()
+    if not sup and not pid:
+        remove_state("watch.pid", "watch.state")
         print("watch not running")
         return
-    stop_ffmpeg(pid)
-    try:
-        os.remove(state_file("ffmpeg.pid"))
-    except OSError:
-        pass
+    # The supervisor and its ffmpeg share a process group; a watch from an
+    # older vitactl is ffmpeg alone, in its own group.
+    stop_ffmpeg(sup or pid)
+    if pid and sup and os.path.exists(f"/proc/{pid}"):
+        try:    # still there after its supervisor (its own group is the supervisor's)
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    remove_state("watch.pid", "watch.state", "ffmpeg.pid")
     print("watch stopped")
 
 
 def watch_state():
+    sup, st = watch_sup_pid(), watch_status()
+    state = st.get("state")
+    if sup and state == "waiting":
+        return (f"waiting for the Vita (it left USB {time.time() - st['since']:.0f} s ago); "
+                "restarts the video when it's back")
+    if sup and state == "starting":
+        return "starting the video"
     pid = watch_pid()
     age = frame_age()
     if not pid:
+        if not sup and state == "failed":
+            return ("stopped: " + st.get("msg", "").replace("\n", "\n        ") +
+                    f"\n        (times in {state_file('watch.log')})")
         return "not running"
     if age is None or age > FRAME_MAX_AGE_S:
         return f"running (pid {pid}) but no recent frame" + ("" if age is None else f" (last {age:.0f} s ago)")
@@ -417,6 +615,8 @@ def ring_rate():
 def need_watch():
     age = frame_age()
     if not watch_pid() or age is None or age > FRAME_MAX_AGE_S:
+        if watch_sup_pid():
+            raise VitaError(f"video is not streaming: watch is {watch_state()}")
         raise VitaError("video is not streaming; run `vitactl.py watch start` first")
 
 
@@ -2865,6 +3065,8 @@ def run_command(argv):
             watch_stop()
         elif sub == "status":
             print(watch_state())
+        elif sub == "_run" and len(args) == 3:
+            watch_run(args[1], args[2] == "1")
         else:
             raise VitaError("usage: watch start [--size WxH] [--audio] | stop | status")
     elif cmd == "press":

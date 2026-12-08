@@ -370,9 +370,12 @@ Commits: cf99c1f, 5808754, b6df1ac.
   transfer (START in VitaShell, or SELECT set to USB), checks the card
   shows up on the PC, then closes it.
 - **Pass:** `054c:1337` leaves while USB transfer is open, the Vita's card
-  appears; after closing it, `054c:1337` is back by itself within about 5 s,
-  and `watch` and input work again. No freeze.
-- **Record:** the times, anything that hung.
+  appears, and `watch status` says "waiting for the Vita"; after closing it,
+  `054c:1337` is back by itself within about 5 s, `watch` restarts by itself
+  (`watch status` running, a new shot, no `watch start`) and input works
+  again. No freeze.
+- **Record:** the times (`$XDG_RUNTIME_DIR/vitactl/watch.log` has when the
+  Vita left, came back and the video restarted), anything that hung.
 
 ## C: cast to the Vita
 

@@ -124,6 +124,12 @@ All commands are `./src/linux/vitactl.py <command>`; `--help` lists them all.
 
 Shots are always 960x544; recordings keep the real size.
 
+When the Vita leaves USB (VitaShell's USB transfer, the cable unplugged, a
+reboot), `watch` waits for it, for as long as it takes, and restarts the
+video about 2 s after it's back; `watch status` says "waiting for the Vita"
+meanwhile. That restart is a single attempt: if it fails, `watch` stops and
+`watch status` says why.
+
 **Watching live.** Any program that reads a USB camera can show the Vita's
 screen in real time (ffplay, VLC, OBS...). Only one program can read the
 camera at a time, so stop `watch` first. `status` gives the device
@@ -285,7 +291,8 @@ reports (its build number, input, sound).
 ## Troubleshooting
 
 - **`watch start` fails:** follow its advice and try once more, but don't
-  retry in a loop. Unplugging and replugging the cable often helps; otherwise
+  retry in a loop. The same goes when `watch status` says `stopped:` after
+  the Vita came back to USB. Unplugging and replugging the cable often helps; otherwise
   restart the Vita.
 - **The Vita doesn't boot properly, or a plugin misbehaves:** restart it and
   hold **L** while plugins load (at boot, or when leaving henlo's menu) to

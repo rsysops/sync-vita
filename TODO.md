@@ -48,11 +48,6 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   copies. Also check whether the game's own frame rate drops while an
   overlay shows during a capture (System Shock's counter read 42 with the
   volume bar up, 60 before), against the same with `watch stop`.
-- **`watch` doesn't survive VitaShell's USB transfer.** When the Vita
-  leaves USB (SELECT set to USB in VitaShell), `watch` stops; once USB
-  transfer is closed and `054c:1337` is back (4.7 s, test Y4, 2026-12-08,
-  build 162), it stays stopped and needs a `watch start`. It could wait
-  for the device and restart by itself, as input already does.
 
 ## Input
 

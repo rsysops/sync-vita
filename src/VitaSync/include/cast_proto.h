@@ -19,6 +19,13 @@
  *   STOP    the PC stopped casting.
  *   INPUT_MAP  what each of the Vita's controls becomes on the PC (struct
  *           cast_input_map); without one, the app's default layout.
+ *   KEYMAP  which key types each character on the PC (struct cast_keymap),
+ *           for the text typed on the Vita's system keyboard (target
+ *           KEYBOARD); it follows the PC's layout. Without one, nothing
+ *           is typed.
+ * KEYMAP and the KEYBOARD target concern only the app and vitactl.py: the
+ * plugin passes every message through whatever its type, so they kept
+ * protocol 5 (an older app ignores both).
  * seq counts every message the PC sends; a gap means some were dropped.
  * pts_us: the PC's monotonic clock when the message was made.
  *
@@ -43,6 +50,7 @@ enum cast_msg_type {
 	CAST_MSG_AUDIO	= 2,
 	CAST_MSG_STOP	= 3,
 	CAST_MSG_INPUT_MAP = 4,	/* struct cast_input_map (protocol 4) */
+	CAST_MSG_KEYMAP	= 5,	/* struct cast_keymap (app 01.01) */
 };
 
 #define CAST_F_KEYFRAME		0x01
@@ -205,6 +213,7 @@ enum cast_target_kind {
 	CAST_T_ON	= 5,	/* sticks and front touch: as themselves */
 	CAST_T_POINTER	= 6,	/* a stick moves the relative mouse; code: speed 1-100 */
 	CAST_T_SCROLL	= 7,	/* a stick's up/down turns the wheel; code: speed 1-100 */
+	CAST_T_KEYBOARD	= 8,	/* a press opens the Vita's keyboard; OK types its text */
 };
 
 #define CAST_MAP_MAX		32
@@ -220,6 +229,27 @@ struct cast_input_map {
 	uint16_t longpress_ms;		/* 0: no long press, touches start at once */
 	uint16_t move_threshold;	/* panel units a finger moves before a touch starts */
 	struct cast_map_entry entry[CAST_MAP_MAX];
+} __attribute__((packed));
+
+/* Characters to keys on the PC (CAST_MSG_KEYMAP, PC -> app): the text from
+ * the Vita's keyboard is typed one character at a time, each as its entry
+ * says. dead_usage, if not 0, is pressed and released first (with
+ * dead_mods), as for a dead key: ^ then e for "ê" on AZERTY. Usages and
+ * mods as in struct cast_hid_keyboard. */
+#define CAST_KEYMAP_VERSION	1
+#define CAST_KEYMAP_MAX		512
+
+struct cast_keymap_entry {
+	uint16_t ch;			/* UTF-16 code unit */
+	uint8_t  usage, mods;
+	uint8_t  dead_usage, dead_mods;
+	uint16_t reserved;
+} __attribute__((packed));
+
+struct cast_keymap {
+	uint16_t version;		/* CAST_KEYMAP_VERSION */
+	uint16_t count;			/* entries that follow, <= CAST_KEYMAP_MAX */
+	struct cast_keymap_entry entry[];
 } __attribute__((packed));
 
 #define CAST_ST_ONLINE		0x1
@@ -251,6 +281,9 @@ _Static_assert(sizeof(struct cast_hid_relmouse) == 5, "cast_hid_relmouse size");
 _Static_assert(sizeof(struct cast_hid_mouse) == 7, "cast_hid_mouse size");
 _Static_assert(sizeof(struct cast_hid_keyboard) == 9, "cast_hid_keyboard size");
 _Static_assert(sizeof(struct cast_input_map) == 136, "cast_input_map size");
+_Static_assert(sizeof(struct cast_keymap_entry) == 8, "cast_keymap_entry size");
+_Static_assert(sizeof(struct cast_keymap) + CAST_KEYMAP_MAX * 8 <= CAST_PAYLOAD_MAX,
+	       "cast_keymap fits a message");
 _Static_assert(CAST_SRC_COUNT <= CAST_MAP_MAX, "cast_src fits the map");
 
 #endif

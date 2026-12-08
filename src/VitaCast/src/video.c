@@ -1,6 +1,7 @@
 #include <psp2/display.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/threadmgr.h>
 #include <psp2/sysmodule.h>
 #include <psp2/videodec.h>
 #include <string.h>
@@ -16,6 +17,13 @@ static void *fb[NUM_FB];
 static int fb_next;		/* the buffer the next picture goes to */
 static int show_pending;	/* a buffer was set and may not be on screen yet */
 static int show_vcount;		/* vblank count when it was set */
+static int shown_idx;		/* the buffer last set */
+
+/* While frozen (the keyboard owns the screen), pictures are decoded but not
+ * shown, and fills do nothing. lock: one decode or fill at a time against
+ * video_freeze. */
+static SceUID lock = -1;
+static int frozen;
 
 static SceUID es_uid = -1;	/* the access unit, physically contiguous */
 static void *es;
@@ -52,6 +60,7 @@ static void show(int i)
 	};
 
 	sceDisplaySetFrameBuf(&param, SCE_DISPLAY_SETBUF_NEXTFRAME);
+	shown_idx = i;
 	show_pending = 1;
 	show_vcount = sceDisplayGetVcount();
 }
@@ -73,6 +82,11 @@ int video_init(unsigned int ref_frames, const char **what)
 	SceAvcdecDecoderInfo info;
 	int i, ret;
 
+	lock = sceKernelCreateMutex("vsc_video", 0, 0, NULL);
+	if (lock < 0) {
+		*what = "mutex";
+		return lock;
+	}
 	/* CDRAM: the framebuffers (256 KiB granularity). */
 	for (i = 0; i < NUM_FB; i++) {
 		fb_uid[i] = alloc("vsc_fb", SCE_KERNEL_MEMBLOCK_TYPE_USER_CDRAM_RW,
@@ -167,6 +181,36 @@ void video_fini(void)
 			sceKernelFreeMemBlock(fb_uid[i]);
 		fb_uid[i] = -1;
 	}
+	if (lock >= 0)
+		sceKernelDeleteMutex(lock);
+	lock = -1;
+}
+
+static void lock_video(void)
+{
+	if (lock >= 0)
+		sceKernelLockMutex(lock, 1, NULL);
+}
+
+static void unlock_video(void)
+{
+	if (lock >= 0)
+		sceKernelUnlockMutex(lock, 1);
+}
+
+const void *video_freeze(int on)
+{
+	const void *p;
+
+	lock_video();
+	frozen = on;
+	/* Unfrozen, the keyboard's own buffers were on screen: none of ours
+	 * is, so the next one can be written at once. */
+	if (!on)
+		show_pending = 0;
+	p = fb[shown_idx];
+	unlock_video();
+	return p;
 }
 
 int video_decode(const void *au_data, unsigned int size, uint64_t pts, int display)
@@ -180,6 +224,9 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts, int displ
 
 	if (!dec_ready || size == 0 || size > VIDEO_MAX_AU)
 		return -1;
+	lock_video();
+	if (frozen)
+		display = 0;
 	wait_buffer_free();
 	memcpy(es, au_data, size);
 
@@ -215,6 +262,7 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts, int displ
 	if (ret < 0) {
 		stats.errors++;
 		stats.last_error = ret;
+		unlock_video();
 		return ret;
 	}
 	if (array.numOfOutput > 0) {
@@ -238,6 +286,7 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts, int displ
 			stats.hidden++;	/* fb_next is not on screen: reused next time */
 		}
 	}
+	unlock_video();
 	return 0;
 }
 
@@ -253,12 +302,16 @@ void video_fill(uint32_t abgr)
 
 	if (!p)
 		return;
-	wait_buffer_free();
-	p = fb[fb_next];
-	for (i = 0; i < FB_PITCH * VIDEO_HEIGHT; i++)
-		p[i] = abgr;
-	show(fb_next);
-	fb_next = (fb_next + 1) % NUM_FB;
+	lock_video();
+	if (!frozen) {
+		wait_buffer_free();
+		p = fb[fb_next];
+		for (i = 0; i < FB_PITCH * VIDEO_HEIGHT; i++)
+			p[i] = abgr;
+		show(fb_next);
+		fb_next = (fb_next + 1) % NUM_FB;
+	}
+	unlock_video();
 }
 
 void video_get_stats(struct video_stats *out)

@@ -573,6 +573,29 @@ Commits: e45982d.
   screen may dim" at each switch.
 - **Record:** what the user sees, the log lines.
 
+### C16. The Vita's keyboard types on the PC (semi)
+
+Commits: the one that adds the KEYBOARD target (app 01.01).
+
+- **Do:** `cast start` with a map where TRIANGLE = KEYBOARD (the
+  `desktop` profile of `cast-map.example.conf`, or a copy of it as a map
+  file), with a text editor focused on the PC; Caps Lock off. Press △ and
+  type ``Azerty éèàçù âêë @#{[|`\^]} 123`` plus a letter the PC's layout
+  lacks (ñ on fr), then OK. Open it again, type, and close it with ○.
+  Open it once more and hold START + SELECT for 2 s, then hold them again.
+- **Pass:** the editor gets exactly the text typed, minus ñ (in the PC's
+  layout, which `cast start` writes to its log as "keyboard: fr"); ○
+  types nothing; while the keyboard shows, the sound goes on and nothing
+  reaches the PC (the editor keeps the focus through all the taps); after
+  it closes, the picture moves again at once and the press that closed it
+  doesn't reach the PC (○ is Backspace in `desktop`: nothing is erased).
+  The first START + SELECT closes the keyboard (START counts as OK, empty
+  text: nothing typed), the second quits the app. The app's log has
+  "keyboard: open", "keyboard: closed (... button 2, N characters ...)"
+  (button 1 for ○) and "keyboard: typed N characters, 1 skipped ...
+  U+00F1".
+- **Record:** the text that came out, the log lines (frames per second).
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272); one HID receive
@@ -593,6 +616,10 @@ Commits: e45982d.
 - **X with floated devices** (what the runner does) loses touch ends and
   some button releases, though the reports are right (seen 2026-12-07):
   which is why the C tests read hidraw, not X.
+- **Strips missing in the Vita's keyboard** in shots and recordings (C16):
+  its keys are in the shell's overlay, which the capture blends in by
+  bands (TODO.md, "Slow capture while the system overlay shows"); the
+  dialog's title and text box, drawn by the app, are whole.
 - **The quit combo** (START + SELECT, 1 s) also reaches the PC as whatever
   they're mapped to (Esc and Alt+Tab with the `desktop` profile). PS alone
   only puts the app in the background: to replace its eboot, peel off its
@@ -607,11 +634,11 @@ Commits: e45982d.
 | `src/VitaSync/src/audio.c`, `speaker.c` | A1, A2 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F5 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15, C16 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F5 |
-| `src/linux/vitactl.py`: cast, maps; `vitamap.py`, `cast-map.example.conf` | C1 to C14 |
+| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |
 

@@ -184,7 +184,15 @@ and wheel. Still to do:
 - **`status`'s sticks** stay at 128,128 during `vitactl.py stick`, even with
   an app reading them, though the app gets them (C4). The heartbeat's
   stick bytes (13-16) come from another read than the app's?
-- **Wayland:** screen capture is X11 only (`x11grab`).
+- **Wayland:** screen capture is X11 only (`x11grab`); the keyboard's
+  layout comes from `setxkbmap` (X11), else `--kbd-layout`.
+- **The Vita's keyboard** (target KEYBOARD) hides the PC's picture while
+  it shows (the dialog covers the screen; the picture behind is frozen).
+  It draws at about 24 frames/s with `watch` running (C16, 2026-12-08),
+  not checked without. Layout tables only for fr and us
+  (`KEYMAP_LAYOUTS` in `vitactl.py`); Ç and characters the layout has no
+  key for are skipped; the PC's Caps Lock turns lower case into upper
+  case. A `touch` on the dialog's ✕ didn't close it (○ does).
 - **VAAPI** on this PC's Intel driver only does constant QP, and its own
   access unit delimiters are broken (`h264_metadata` inserts them instead).
 
@@ -194,5 +202,4 @@ and wheel. Still to do:
   could become VitaSync's own (any value Sony doesn't use, e.g. `0x5653`).
   Needs `vitactl.py` (`find_hidraw`), `src/linux/70-vitasync.rules` (reinstall)
   and the docs.
-* Virtual Keyboard
 * PS button

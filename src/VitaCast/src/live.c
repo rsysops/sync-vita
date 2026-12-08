@@ -157,6 +157,9 @@ static int reader(SceSize args, void *argp)
 		case CAST_MSG_INPUT_MAP:
 			input_set_map((const void *)msg_buf, (unsigned int)n);
 			break;
+		case CAST_MSG_KEYMAP:
+			input_set_keymap((const void *)msg_buf, (unsigned int)n);
+			break;
 		default:
 			break;
 		}

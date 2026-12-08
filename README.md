@@ -277,6 +277,18 @@ waits), then:
   `LONGPRESS_MS` (default 500, 0 for none: the finger then touches at once)
   and `MOVE_THRESHOLD` tune the long press. A bad line is refused with its
   line number when the cast starts.
+- **Typing text:** a control mapped to `KEYBOARD` (△ in the `desktop`
+  profile) opens the Vita's own keyboard. Type, then OK (or START): the
+  text is typed on the PC where the cursor is, about 30 characters a
+  second; ○ closes it without typing. It covers the whole screen while it
+  shows (the sound goes on), and the controls don't reach the PC, nor does
+  the press that closes it. To quit the app from it, close it first, then
+  hold START + SELECT. The text goes as key
+  presses, so `cast start` tells the app the PC's layout: the first one
+  `setxkbmap -query` gives (fr or us; others type as us), or
+  `--kbd-layout fr|us`. On fr, accents come through as on the PC (é, è, à,
+  ç, ù, then ^ or ¨ before a vowel); characters the layout has no key for
+  are skipped. Leave Caps Lock off on the PC.
 - **On the Vita:** hold START + SELECT for 1 s to quit the app (the PC sees
   those presses too, unless the map turns them off). The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.
 - `status` shows how a cast goes: what the PC sent, the Vita's queue and

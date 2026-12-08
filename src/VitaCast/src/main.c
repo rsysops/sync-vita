@@ -10,6 +10,9 @@
  * Without the plugin (vsc_open fails), the app plays TEST_FILE in a loop
  * instead, as in phase 2.
  *
+ * A control mapped to KEYBOARD opens the Vita's own keyboard (kbd.c): its
+ * text is typed on the PC.
+ *
  * Events and counters go to LOG_FILE. Hold START + SELECT for 1 s to quit.
  */
 #include <psp2/ctrl.h>
@@ -23,6 +26,7 @@
 #include <string.h>
 #include "audio.h"
 #include "input.h"
+#include "kbd.h"
 #include "live.h"
 #include "log.h"
 #include "video.h"
@@ -180,13 +184,17 @@ static void play_live(void)
 	ret = input_start();
 	if (ret < 0)
 		log_line("no controls to the PC: input_start = 0x%08X", ret);
+	ret = kbd_start();
+	if (ret < 0)
+		log_line("no keyboard: kbd_start = 0x%08X", ret);
 	while (!quit_requested()) {
 		live_get_stats(&rep);
 		vsc_report(&rep);
-		/* Pictures shown since the last report: a cast is running, keep
-		 * the screen lit. Without one (grey screen) let it dim and turn
-		 * off, but stay out of standby as before. */
-		if (rep.shown != last_shown) {
+		/* Pictures shown since the last report, or the keyboard open
+		 * (no pictures shown then): a cast is running, keep the screen
+		 * lit. Without one (grey screen) let it dim and turn off, but
+		 * stay out of standby as before. */
+		if (rep.shown != last_shown || kbd_is_open()) {
 			if (!live) {
 				/* Lights a screen that dimmed or went dark
 				 * while nothing came: the tick undoes the
@@ -206,6 +214,7 @@ static void play_live(void)
 		keep_awake(live);
 		sceKernelDelayThread(REPORT_US);
 	}
+	kbd_stop();
 	input_stop();
 	live_stop();
 	audio_fini();
@@ -233,7 +242,7 @@ int main(void)
 
 	sceIoMkdir(DATA_DIR, 0777);
 	log_fd = sceIoOpen(LOG_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
-	log_line("VitaSync Cast (phase 5: video, sound, controls to the PC)");
+	log_line("VitaSync Cast 01.01 (video, sound, controls and keyboard to the PC)");
 
 	ret = video_init(REF_FRAMES, &what);
 	if (ret < 0) {

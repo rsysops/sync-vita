@@ -44,6 +44,12 @@ void video_wait_shown(void);
 /* Fills the screen with one colour (0xAABBGGRR), e.g. to show an error. */
 void video_fill(uint32_t abgr);
 
+/* on: from now on pictures are decoded but not shown, and fills do nothing
+ * (the keyboard shows its own buffers). Waits for a decode under way.
+ * Returns the picture last shown, which stays as it is while frozen.
+ * off: the next picture is shown again. */
+const void *video_freeze(int on);
+
 /* What sceSysmoduleLoadModule(AVCDEC) returned in video_init (logged). */
 extern int module_load_result;
 

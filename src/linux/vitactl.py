@@ -40,7 +40,7 @@ mouse and keyboard, 159+ for the sticks as a mouse; VitaSync Cast app
 running):
   vitactl.py cast start [SOURCE] [--fps N] [--bitrate 8M] [--encoder x264|vaapi]
                        [--qp N] [--no-sound] [--default-sink] [--av-offset MS]
-                       [--map PROFILE|FILE]
+                       [--map PROFILE|FILE] [--kbd-layout fr|us]
                                        SOURCE: nothing (the whole X11 screen), an
                                        area WxH+X+Y, a video file, or --test;
                                        x264 aims at --bitrate, vaapi (Intel GPU)
@@ -51,7 +51,10 @@ running):
                                        cast stop. --av-offset: sound held back
                                        on the Vita (default 180 ms; less
                                        with a Bluetooth headset, which
-                                       adds its own delay)
+                                       adds its own delay). --kbd-layout:
+                                       the PC's layout, for the text typed
+                                       on the Vita's keyboard (default: the
+                                       first of setxkbmap -query)
                                        --map: what the controls do (below)
   vitactl.py cast stop
   vitactl.py cast map PROFILE|FILE     change what the controls do, live
@@ -70,7 +73,8 @@ running):
   gamepad SOUTH EAST NORTH WEST TL TR TL2 TR2 SELECT START MODE THUMBL THUMBR
   HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
   Linux key names, KEY_ESC or KEY_LEFTALT+KEY_TAB (US key positions: on
-  AZERTY, KEY_Q types "a"). Plus LONGPRESS_MS (0: no long press, the finger
+  AZERTY, KEY_Q types "a"); KEYBOARD (not for the sticks or TOUCH) opens
+  the Vita's own keyboard, whose text is typed on the PC with OK. Plus LONGPRESS_MS (0: no long press, the finger
   touches at once), MOVE_THRESHOLD (front panel units, 1920 across) and
   STICK_SPEED (1-100, default 20: 1000 pixels/s, 15 wheel notches/s at full
   tilt). Mouse buttons click where the pointer is; the long press, where
@@ -121,6 +125,7 @@ import struct
 import subprocess
 import sys
 import time
+import unicodedata
 from datetime import datetime, timezone
 
 # SceCtrl bit values. The first 16 bits go in report bytes 1-2.
@@ -2250,6 +2255,7 @@ def cast_run(opts):
     signal.signal(signal.SIGINT, lambda *a: stop.append(1))
     signal.signal(signal.SIGUSR1, lambda *a: map_req.append(1))
     cur_map = opts["map"]
+    kbd_layout = opts.get("kbd_layout", "us")
     sink_module = old_default = None
     afd_r = afd_w = None
     if opts["sound"]:
@@ -2288,7 +2294,8 @@ def cast_run(opts):
                 CAST_W, CAST_H, fps, CAST_CHANNELS if sound else 0,
                 CAST_RATE if sound else 0, opts["av_offset"], 0))
             c.send_msg(MSG_INPUT_MAP, map_pack(cur_map))
-            print(f"map: {cur_map['name']}", flush=True)
+            c.send_msg(MSG_KEYMAP, keymap_pack(kbd_layout))
+            print(f"map: {cur_map['name']}; keyboard: {kbd_layout}", flush=True)
             app_was = True
             buf, abuf = bytearray(), bytearray()
             aus = keys = sent_bytes = audio_msgs = 0
@@ -2348,6 +2355,7 @@ def cast_run(opts):
                         if st["app"] and not app_was:
                             # The app came back with its default map.
                             c.send_msg(MSG_INPUT_MAP, map_pack(cur_map))
+                            c.send_msg(MSG_KEYMAP, keymap_pack(kbd_layout))
                             print(f"app back: map {cur_map['name']} sent again", flush=True)
                         app_was = st["app"]
                         st.update({"time": time.time(), "pid": os.getpid(),
@@ -2410,7 +2418,7 @@ def cast_pid():
 def cmd_cast_start(args):
     opts = {"source": None, "fps": 60, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
             "sound": True, "default_sink": False, "av_offset": CAST_AV_OFFSET_MS}
-    map_spec = None
+    map_spec = kbd_layout = None
     it = iter(args)
     for a in it:
         if a == "--test":
@@ -2437,6 +2445,10 @@ def cmd_cast_start(args):
             map_spec = next(it, None)
             if not map_spec:
                 raise VitaError("--map PROFILE|FILE")
+        elif a == "--kbd-layout":
+            kbd_layout = next(it, None)
+            if kbd_layout not in KEYMAP_LAYOUTS:
+                raise VitaError(f"--kbd-layout {'|'.join(KEYMAP_LAYOUTS)}")
         elif a.startswith("-"):
             raise VitaError(f"cast start: unknown option {a}")
         else:
@@ -2447,6 +2459,7 @@ def cmd_cast_start(args):
         print("cast already running (vitactl.py cast stop first)")
         return
     opts["map"] = map_load(map_spec)    # a bad map file fails here
+    opts["kbd_layout"] = keymap_layout(kbd_layout)
     VitaCast().close()      # fails here, in the foreground, if the plugin can't cast
     for name in ("cast.json", "cast.log"):
         try:
@@ -2543,7 +2556,7 @@ CAST_MAP_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or
                              os.path.expanduser("~/.config"), "vitasync", "cast-map.conf")
 CAST_MAP_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "cast-map.example.conf")
-T_NONE, T_PAD, T_HAT, T_KEY, T_MOUSE, T_ON, T_POINTER, T_SCROLL = range(8)
+T_NONE, T_PAD, T_HAT, T_KEY, T_MOUSE, T_ON, T_POINTER, T_SCROLL, T_KEYBOARD = range(9)
 
 # The Vita's controls in the protocol's order (enum cast_src), with what
 # each does when no map says otherwise (the app's own default).
@@ -2636,6 +2649,8 @@ def map_target(source, text):
         return (T_HAT, HAT_TARGETS[t], 0)
     if t in MOUSE_TARGETS:
         return (T_MOUSE, MOUSE_TARGETS[t], 0)
+    if t == "KEYBOARD":
+        return (T_KEYBOARD, 0, 0)
     if t.startswith("KEY_"):
         code = mods = 0
         for part in t.split("+"):
@@ -2655,6 +2670,8 @@ def map_target_name(kind, code, mods):
     """The canonical text of an entry."""
     if kind == T_ON:
         return "on"
+    if kind == T_KEYBOARD:
+        return "KEYBOARD"
     for name, k in STICK_TARGETS.items():
         if kind == k:
             return name
@@ -2767,6 +2784,117 @@ def map_print(m):
     print(f"  LONGPRESS_MS = {m['longpress_ms']}" +
           (" (no long press)" if not m["longpress_ms"] else "") +
           f", MOVE_THRESHOLD = {m['move']}, STICK_SPEED = {m.get('stick_speed', 20)}")
+
+
+# The text typed on the Vita's keyboard (target KEYBOARD) reaches the PC as
+# key presses, which the PC reads through its own layout: the app types
+# each character with the key this table gives (CAST_MSG_KEYMAP, sent with
+# the map). Keys by their Linux names (US positions), each with its levels:
+# plain, Shift, AltGr, Shift+AltGr, as in /usr/share/X11/xkb/symbols (fr:
+# "basic", with what it takes from "latin" and "pc"). dead_* are dead keys:
+# with one, the app types ê as ^ then e.
+MSG_KEYMAP = 5
+CAST_KEYMAP_VERSION = 1
+CAST_KEYMAP_MAX = 512
+KEYMAP_ENTRY = struct.Struct("<HBBBBH")     # ch, usage, mods, dead usage, dead mods
+KEYMAP_LEVEL_MODS = (0, 0x02, 0x40, 0x42)   # none, left Shift, AltGr (right Alt), both
+KEYMAP_DEAD = {     # dead key: (combining mark, the character it types before a space)
+    "dead_circumflex": ("̂", "^"), "dead_diaeresis": ("̈", "¨"),
+    "dead_grave": ("̀", "`"), "dead_acute": ("́", "´"),
+    "dead_tilde": ("̃", "~"),
+}
+KEYMAP_LAYOUTS = {
+    "us": {
+        "KEY_GRAVE": "`~", "KEY_1": "1!", "KEY_2": "2@", "KEY_3": "3#", "KEY_4": "4$",
+        "KEY_5": "5%", "KEY_6": "6^", "KEY_7": "7&", "KEY_8": "8*", "KEY_9": "9(",
+        "KEY_0": "0)", "KEY_MINUS": "-_", "KEY_EQUAL": "=+",
+        **{f"KEY_{c}": c.lower() + c for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"},
+        "KEY_LEFTBRACE": "[{", "KEY_RIGHTBRACE": "]}", "KEY_SEMICOLON": ";:",
+        "KEY_APOSTROPHE": "'\"", "KEY_BACKSLASH": "\\|", "KEY_COMMA": ",<",
+        "KEY_DOT": ".>", "KEY_SLASH": "/?",
+    },
+    "fr": {
+        "KEY_GRAVE": "²~¬¬", "KEY_1": "&1¹¡", "KEY_2": "é2~⅛", "KEY_3": "\"3#£",
+        "KEY_4": "'4{$", "KEY_5": "(5[⅜", "KEY_6": "-6|⅝", "KEY_7": "è7`⅞",
+        "KEY_8": "_8\\™", "KEY_9": "ç9^±", "KEY_0": "à0@°", "KEY_MINUS": ")°]¿",
+        "KEY_EQUAL": ("=", "+", "}", None),
+        "KEY_Q": "aAæÆ", "KEY_W": "zZ«<", "KEY_E": "eE€¢", "KEY_R": "rR¶®",
+        "KEY_T": "tTŧŦ", "KEY_Y": "yY←¥", "KEY_U": "uU↓↑", "KEY_I": "iI→ı",
+        "KEY_O": "oOøØ", "KEY_P": "pPþÞ",
+        "KEY_LEFTBRACE": ("dead_circumflex", "dead_diaeresis", "dead_diaeresis", None),
+        "KEY_RIGHTBRACE": ("$", "£", "¤", None),
+        "KEY_A": "qQ@Ω", "KEY_S": "sSßẞ", "KEY_D": "dDðÐ", "KEY_F": "fFđª",
+        "KEY_G": "gGŋŊ", "KEY_H": "hHħĦ", "KEY_J": ("j", "J", None, None),
+        "KEY_K": "kKĸ&", "KEY_L": "lLłŁ", "KEY_SEMICOLON": "mMµº",
+        "KEY_APOSTROPHE": ("ù", "%", "dead_circumflex", None),
+        "KEY_BACKSLASH": ("*", "µ", "dead_grave", None), "KEY_102ND": "<>|¦",
+        "KEY_Z": "wWłŁ", "KEY_X": "xX»>", "KEY_C": "cC¢©", "KEY_V": "vV„‚",
+        "KEY_B": "bB“‘", "KEY_N": "nN”’", "KEY_M": (",", "?", "dead_acute", None),
+        "KEY_COMMA": ";.•×", "KEY_DOT": ":/·÷", "KEY_SLASH": ("!", "§", None, None),
+    },
+}
+
+
+def keymap_table(layout):
+    """{character: (usage, mods, dead usage, dead mods)} for a layout of
+    KEYMAP_LAYOUTS. The plainest way to type each character wins: a lower
+    level, then a key of its own over a dead key."""
+    table, dead = {}, {}
+    for ch, name in ((" ", "KEY_SPACE"), ("\n", "KEY_ENTER"), ("\t", "KEY_TAB")):
+        table[ch] = (KEYS[name][1], 0, 0, 0)
+    for level, mods in enumerate(KEYMAP_LEVEL_MODS):
+        for name, levels in KEYMAP_LAYOUTS[layout].items():
+            sym = levels[level] if level < len(levels) else None
+            if not sym:
+                continue
+            usage = KEYS[name][1]
+            if sym in KEYMAP_DEAD:
+                dead.setdefault(sym, (usage, mods))
+            else:
+                table.setdefault(sym, (usage, mods, 0, 0))
+    for sym, (dusage, dmods) in dead.items():
+        mark, spacing = KEYMAP_DEAD[sym]
+        table.setdefault(spacing, (KEYS["KEY_SPACE"][1], 0, dusage, dmods))
+        for base in "ACEINOUYaceinouy":
+            composed = unicodedata.normalize("NFC", base + mark)
+            if len(composed) == 1 and base in table:
+                usage, mods = table[base][:2]
+                table.setdefault(composed, (usage, mods, dusage, dmods))
+    return table
+
+
+def keymap_pack(layout):
+    entries = [KEYMAP_ENTRY.pack(ord(ch), *keys, 0)
+               for ch, keys in keymap_table(layout).items() if ord(ch) < 0x10000]
+    entries = entries[:CAST_KEYMAP_MAX]
+    return struct.pack("<HH", CAST_KEYMAP_VERSION, len(entries)) + b"".join(entries)
+
+
+def keymap_layout(want=None):
+    """The PC's layout for the Vita's keyboard: want (--kbd-layout), else the
+    first layout of setxkbmap -query. A layout without a table types as us,
+    with a warning; so does a variant (e.g. fr(bepo)), as its base."""
+    if want:
+        if want not in KEYMAP_LAYOUTS:
+            raise VitaError(f"--kbd-layout: {' or '.join(KEYMAP_LAYOUTS)}")
+        return want
+    try:
+        out = subprocess.run(["setxkbmap", "-query"], capture_output=True, text=True,
+                             timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    layout = re.search(r"^layout:\s*([^,\s]*)", out, re.M)
+    variant = re.search(r"^variant:\s*([^,\s]*)", out, re.M)
+    layout = layout.group(1) if layout else ""
+    variant = variant.group(1) if variant else ""
+    if layout not in KEYMAP_LAYOUTS:
+        print(f"warning: keyboard layout {layout or '(unknown)'} has no table: the Vita's "
+              "keyboard types as on a US keyboard (--kbd-layout to choose)", file=sys.stderr)
+        return "us"
+    if variant:
+        print(f"warning: keyboard layout {layout}({variant}): the Vita's keyboard types "
+              f"as on plain {layout}", file=sys.stderr)
+    return layout
 
 
 def map_file_ensure():
@@ -3084,7 +3212,8 @@ def run_command(argv):
         else:
             raise VitaError("usage: cast start [--test | FILE | WxH+X+Y] [--fps N] "
                             "[--bitrate 8M] [--encoder x264|vaapi] [--qp N] [--no-sound] "
-                            "[--default-sink] [--av-offset MS] [--map PROFILE|FILE] | "
+                            "[--default-sink] [--av-offset MS] [--map PROFILE|FILE] "
+                            "[--kbd-layout fr|us] | "
                             "cast stop | cast map PROFILE|FILE | cast map --show [PROFILE|FILE] | "
                             "cast --bench [SECONDS]")
         return

@@ -3,8 +3,10 @@
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/touch.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 #include "input.h"
+#include "kbd.h"
 #include "live.h"
 #include "log.h"
 
@@ -91,6 +93,134 @@ void input_set_map(const struct cast_input_map *in, unsigned int len)
 		 m->longpress_ms, m->move_threshold);
 }
 
+/* ---- The PC's keyboard layout: which key types each character ---- */
+
+struct keymap {
+	unsigned int count;
+	struct cast_keymap_entry entry[CAST_KEYMAP_MAX];
+};
+
+static struct keymap keymaps[2];	/* as the map: filled, then switched */
+static volatile int keymap_cur = -1;	/* -1: none came */
+
+void input_set_keymap(const struct cast_keymap *in, unsigned int len)
+{
+	int next = keymap_cur == 0 ? 1 : 0;
+	struct keymap *k = &keymaps[next];
+	unsigned int n;
+
+	if (len < sizeof(*in) || in->version != CAST_KEYMAP_VERSION) {
+		log_line("keymap: version %u, %u bytes: ignored", len >= 2 ? in->version : 0, len);
+		return;
+	}
+	n = in->count;
+	if (n > CAST_KEYMAP_MAX)
+		n = CAST_KEYMAP_MAX;
+	if (len < sizeof(*in) + n * sizeof(in->entry[0]))
+		n = (len - sizeof(*in)) / sizeof(in->entry[0]);
+	memcpy(k->entry, in->entry, n * sizeof(in->entry[0]));
+	k->count = n;
+	__sync_synchronize();
+	keymap_cur = next;
+	log_line("keymap: %u characters", n);
+}
+
+static const struct cast_keymap_entry *keymap_find(uint16_t ch)
+{
+	int cur = keymap_cur;
+	const struct keymap *k;
+	unsigned int i;
+
+	if (cur < 0)
+		return NULL;
+	k = &keymaps[cur];
+	for (i = 0; i < k->count; i++)
+		if (k->entry[i].ch == ch)
+			return &k->entry[i];
+	return NULL;
+}
+
+/* ---- Typing the keyboard's text ---- */
+
+#define TYPE_MAX	512
+
+static uint16_t type_buf[TYPE_MAX];
+static volatile unsigned int type_len;	/* characters to type; 0: none */
+static unsigned int type_pos, type_step, type_ticks, type_skipped;
+static uint16_t type_skipped_ch[8];
+
+void input_type_text(const uint16_t *text, unsigned int len)
+{
+	if (type_len) {
+		log_line("keyboard: still typing, text ignored");
+		return;
+	}
+	if (keymap_cur < 0) {
+		log_line("keyboard: no keymap from the PC (vitactl.py too old?): "
+			 "nothing typed");
+		return;
+	}
+	if (len > TYPE_MAX)
+		len = TYPE_MAX;
+	memcpy(type_buf, text, len * sizeof(text[0]));
+	type_pos = type_step = type_ticks = type_skipped = 0;
+	__sync_synchronize();
+	type_len = len;
+}
+
+/* One tick of typing: the keyboard report for now. Each character: its dead
+ * key pressed then released, if it has one, then its key pressed then
+ * released, each MIN_TICKS long (the release lets a repeated letter type
+ * twice). Characters the PC's layout doesn't have are skipped. */
+static void type_tick(struct vsc_input *in)
+{
+	const struct cast_keymap_entry *e = NULL;
+
+	while (type_pos < type_len) {
+		e = keymap_find(type_buf[type_pos]);
+		if (e && e->usage)
+			break;
+		if (type_skipped < sizeof(type_skipped_ch) / sizeof(type_skipped_ch[0]))
+			type_skipped_ch[type_skipped] = type_buf[type_pos];
+		type_skipped++;
+		type_pos++;
+		type_step = 0;
+		e = NULL;
+	}
+	if (!e) {
+		char list[8 * 7 + 1] = "";
+		unsigned int i, n = type_skipped < 8 ? type_skipped : 8;
+
+		for (i = 0; i < n; i++)
+			snprintf(list + i * 7, sizeof(list) - i * 7, " U+%04X", type_skipped_ch[i]);
+		log_line("keyboard: typed %u characters, %u skipped (not on the PC's layout)%s",
+			 type_len - type_skipped, type_skipped, list);
+		type_len = 0;
+		return;
+	}
+	if (type_step == 0 && !e->dead_usage)
+		type_step = 2;
+	switch (type_step) {
+	case 0:
+		in->keyboard.mods = e->dead_mods;
+		in->keyboard.keys[0] = e->dead_usage;
+		break;
+	case 2:
+		in->keyboard.mods = e->mods;
+		in->keyboard.keys[0] = e->usage;
+		break;
+	default:
+		break;		/* 1, 3: all released */
+	}
+	if (++type_ticks >= MIN_TICKS) {
+		type_ticks = 0;
+		if (++type_step > 3) {
+			type_step = 0;
+			type_pos++;
+		}
+	}
+}
+
 /* ---- Building the reports ---- */
 
 struct build {
@@ -163,6 +293,7 @@ static int p0x, p0y;			/* where the finger came down */
 static uint16_t touch_x, touch_y;
 static uint16_t mouse_x = 960, mouse_y = 544;
 static uint8_t mouse_was;
+static int longpress_was;
 
 /* Front finger -> touchscreen tip and position, and whether the long press
  * fires. */
@@ -245,8 +376,11 @@ static void press_sources(struct build *b, const struct cast_input_map *m, uint3
 	for (i = 0; i < CAST_SRC_LONGPRESS; i++) {
 		uint32_t bit = 1u << i;
 
-		if ((on & bit) && !(prev_on & bit))
+		if ((on & bit) && !(prev_on & bit)) {
 			hold[i] = MIN_TICKS;
+			if (m->entry[i].kind == CAST_T_KEYBOARD)
+				kbd_request_open();
+		}
 		if ((on & bit) || hold[i])
 			apply(b, &m->entry[i]);
 		if (hold[i])
@@ -391,6 +525,9 @@ static void read_controls(struct vsc_input *in)
 	if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &front, 1) < 0)
 		front.reportNum = 0;
 	front_touch(m, front.reportNum > 0, front.report[0].x, front.report[0].y, in, &longpress);
+	if (longpress && !longpress_was && m->entry[CAST_SRC_LONGPRESS].kind == CAST_T_KEYBOARD)
+		kbd_request_open();
+	longpress_was = longpress;
 	if (longpress) {
 		apply(&b, &m->entry[CAST_SRC_LONGPRESS]);
 		if (b.mouse && !mouse_was) {
@@ -413,25 +550,86 @@ static void read_controls(struct vsc_input *in)
 	in->rel.wheel = take(&rel_fw);
 }
 
+/* Forgets what the controls were doing: the next read starts afresh. */
+static void reset_controls(void)
+{
+	t_state = T_IDLE;
+	mouse_was = 0;
+	longpress_was = 0;
+	rel_fx = rel_fy = rel_fw = 0;
+	scroll_dir = 0;
+	memset(hold, 0, sizeof(hold));
+	prev_on = 0;
+}
+
+/* Whether a button or a finger on either panel is down. */
+static int anything_down(void)
+{
+	SceCtrlData pad;
+	SceTouchData t;
+	unsigned int i;
+
+	memset(&pad, 0, sizeof(pad));
+	if (sceCtrlPeekBufferPositive(0, &pad, 1) >= 0) {
+		for (i = 0; i < sizeof(src_buttons) / sizeof(src_buttons[0]); i++)
+			if (pad.buttons & src_buttons[i])
+				return 1;
+	}
+	memset(&t, 0, sizeof(t));
+	if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0)
+		return 1;
+	memset(&t, 0, sizeof(t));
+	if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &t, 1) >= 0 && t.reportNum > 0)
+		return 1;
+	return 0;
+}
+
 static int input_thread(SceSize args, void *argp)
 {
 	struct vsc_input in;
 	int sending = 0;
+	int held_back = 0;	/* controls not sent: the keyboard, or typing */
+	int wait_release = 0;	/* after the keyboard: until all is let go */
 
 	(void)args;
 	(void)argp;
 	while (!quit) {
 		if (live_streaming()) {
-			read_controls(&in);
-			vsc_input(&in);		/* the plugin sends what changed */
+			if (kbd_is_open()) {
+				/* The dialog takes the controls: the PC gets
+				 * everything released, once. */
+				if (!held_back) {
+					reset_controls();
+					neutral(&in);
+					vsc_input(&in);
+					held_back = 1;
+				}
+				wait_release = 1;
+			} else if (type_len) {
+				neutral(&in);
+				type_tick(&in);
+				vsc_input(&in);
+				held_back = 1;
+			} else if (wait_release && anything_down()) {
+				/* The press that closed the dialog: not for
+				 * the PC. */
+				if (held_back) {
+					neutral(&in);
+					vsc_input(&in);
+				}
+			} else {
+				if (held_back) {
+					reset_controls();
+					held_back = 0;
+				}
+				wait_release = 0;
+				read_controls(&in);
+				vsc_input(&in);		/* the plugin sends what changed */
+			}
 			sending = 1;
 		} else if (sending) {
-			t_state = T_IDLE;
-			mouse_was = 0;
-			rel_fx = rel_fy = rel_fw = 0;
-			scroll_dir = 0;
-			memset(hold, 0, sizeof(hold));
-			prev_on = 0;
+			reset_controls();
+			type_len = 0;
 			neutral(&in);
 			vsc_input(&in);
 			sending = 0;

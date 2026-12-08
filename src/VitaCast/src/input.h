@@ -25,4 +25,12 @@ void input_stop(void);	/* the PC gets everything released */
  * reader thread; the input thread picks it up at its next read. */
 void input_set_map(const struct cast_input_map *m, unsigned int len);
 
+/* The PC's layout (CAST_MSG_KEYMAP, len bytes), as input_set_map. */
+void input_set_keymap(const struct cast_keymap *k, unsigned int len);
+
+/* Types text (UTF-16, len characters) on the PC through the keyboard
+ * report, with the PC's keymap; the controls wait until it is done. Called
+ * by the keyboard's thread when the dialog closed with OK. */
+void input_type_text(const uint16_t *text, unsigned int len);
+
 #endif

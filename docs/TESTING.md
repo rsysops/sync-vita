@@ -70,6 +70,7 @@ The last run each test passed in, filled in after each run (see
 | C13 | 2026-12-08 | c33fcdf | 162 |
 | C14 | 2026-12-08 | c33fcdf | 162 |
 | C15 | 2026-12-08 | e45982d | 162 |
+| C16 | 2026-12-08 | 0dcf032 | 162 |
 
 ## How to use it
 
@@ -575,7 +576,7 @@ Commits: e45982d.
 
 ### C16. The Vita's keyboard types on the PC (semi)
 
-Commits: the one that adds the KEYBOARD target (app 01.01).
+Commits: 0dcf032.
 
 - **Do:** `cast start` with a map where TRIANGLE = KEYBOARD (the
   `desktop` profile of `cast-map.example.conf`, or a copy of it as a map

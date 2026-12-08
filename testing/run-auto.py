@@ -1,0 +1,871 @@
+#!/usr/bin/env python3
+"""Runs the **auto** tests of docs/TESTING.md on the Vita, in order, through
+src/linux/vitactl.py, and writes what it measured to DEST/report.md.
+
+  testing/run-auto.py [--quick] [--only B1,C4] [--dest DIR] [--no-wait]
+                      [--stop-cast] [--list]
+
+  --quick      the quick pass (docs/TESTING.md, "Quick pass")
+  --only IDS   these tests only, comma-separated
+  --dest DIR   where shots, recordings and report.md go
+               (default /tmp/sync-vita-tests-DATE-TIME)
+  --no-wait    don't wait for VitaSync Cast: the C tests are skipped if it
+               isn't reading within 10 s
+  --stop-cast  stop a cast that is already running (otherwise the C tests
+               are skipped, or the terminal asks)
+  --list       list the tests and stop
+
+Safety: nothing on the Vita is deleted or replaced. The F tests write only
+under a new ux0:data/VitaSync-test/<run>/; at the end the runner prints the
+commands that would remove it, and runs each only after a [y/N] in the
+terminal (without a terminal it only prints them). During the C input
+tests, the Vita's X devices are floated (detached from the desktop), so the
+test clicks and keys don't land on the PC's desktop; they are put back at
+the end, even after Ctrl+C.
+
+The run stops when the Vita leaves USB or its heartbeat stops; a failed test
+doesn't stop it. Needs the plugin's udev rule, ffmpeg, xinput, pactl.
+"""
+import atexit
+import datetime
+import glob
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+VITACTL_PY = os.path.join(ROOT, "src", "linux", "vitactl.py")
+sys.path.insert(0, os.path.dirname(VITACTL_PY))
+sys.path.insert(0, HERE)
+import vitactl          # noqa: E402  (parsers and state files only)
+import av_offset        # noqa: E402
+import hid_events       # noqa: E402
+import js_events        # noqa: E402
+
+PASS, FAIL, SKIP, LOOK = "pass", "FAIL", "skipped", "look"
+TESTS = []
+
+
+def test(tid, title, quick=False, app=False, full=False):
+    """Registers a test. app: needs VitaSync Cast reading a cast; full: only
+    in a whole run (long), never with --quick."""
+    def deco(fn):
+        TESTS.append({"id": tid, "title": title, "fn": fn, "quick": quick, "app": app,
+                      "full": full})
+        return fn
+    return deco
+
+
+class Stop(Exception):
+    """The Vita is gone: end the run."""
+
+
+# ---- running vitactl ----
+
+def vc(*args, timeout=90):
+    """vitactl.py ARGS; (return code, stdout + stderr)."""
+    r = subprocess.run([sys.executable, VITACTL_PY, *map(str, args)], capture_output=True,
+                       text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def vc_ok(*args, timeout=90):
+    rc, out = vc(*args, timeout=timeout)
+    if rc:
+        raise RuntimeError(f"vitactl {' '.join(map(str, args))}: {out.splitlines()[-1:] or rc}")
+    return out
+
+
+def vc_bg(*args):
+    """vitactl.py ARGS in the background (an input lasting a while)."""
+    return subprocess.Popen([sys.executable, VITACTL_PY, *map(str, args)],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            stdin=subprocess.DEVNULL)
+
+
+def vita_present():
+    for d in glob.glob("/sys/bus/usb/devices/*"):
+        try:
+            with open(d + "/idVendor") as v, open(d + "/idProduct") as p:
+                if v.read().strip() == "054c" and p.read().strip() == "1337":
+                    return True
+        except OSError:
+            pass
+    return False
+
+
+def status():
+    return vc("status", timeout=30)[1]
+
+
+def build_of(text):
+    m = re.search(r"plugin: build (\d+)", text)
+    return int(m.group(1)) if m else None
+
+
+def check_alive():
+    if not vita_present():
+        raise Stop("the Vita is gone from USB (no 054c:1337)")
+    if build_of(status()) is None:
+        raise Stop("no heartbeat from the plugin")
+
+
+def cast_state():
+    try:
+        with open(vitactl.state_file("cast.json")) as f:
+            st = json.load(f)
+        return st if time.time() - st["time"] < 3 else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def watch_running(audio=None):
+    rc, out = vc("watch", "status")
+    if not out.startswith("running") or "no recent frame" in out:     # not "not running"
+        return False
+    return audio is None or (("with sound" in out) == audio)
+
+
+def ensure_watch(ctx, audio=False):
+    if watch_running(audio):
+        return
+    vc("watch", "stop")
+    vc_ok(*(["watch", "start", "--audio"] if audio else ["watch", "start"]), timeout=60)
+    ctx["started_watch"] = True
+    end = time.time() + 20      # the first frames
+    while time.time() < end and not watch_running(audio):
+        time.sleep(0.5)
+    time.sleep(0.5)
+
+
+def shot(ctx, name):
+    path = os.path.join(ctx["dest"], f"{len(ctx['shots']) + 1:02d}-{name}.png")
+    vc_ok("shot", path)
+    ctx["shots"].append(path)
+    return path
+
+
+def png_size(path):
+    with open(path, "rb") as f:
+        head = f.read(24)
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
+def mean_rgb(path):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-vf", "scale=1:1",
+                          "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+    return tuple(raw[:3]) if len(raw) >= 3 else None
+
+
+def record(ctx, name, seconds, during=None):
+    """Records SECONDS of the Vita (watch must run) while DURING (a list of
+    vitactl command lists) runs; returns (file, analyze's text)."""
+    path = os.path.join(ctx["dest"], name + ".mkv")
+    rec = subprocess.Popen([sys.executable, VITACTL_PY, "record", str(seconds), path],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(0.3)
+    for args in during or []:
+        if args[0] == "wait":
+            time.sleep(args[1])
+        else:
+            vc(*args)
+    rec.wait(timeout=seconds + 60)
+    return path, vc("analyze", path, timeout=300)[1]
+
+
+def frames_per_s(analysis):
+    m = re.search(r"stream: ([\d.]+) frames/s", analysis)
+    return float(m.group(1)) if m else 0.0
+
+
+def pictures_per_s(analysis):
+    m = re.search(r"picture: \d+ different pictures, ([\d.]+)/s", analysis)
+    return float(m.group(1)) if m else 0.0
+
+
+# ---- the Vita's X devices, floated during the input tests ----
+
+class Floated:
+    """Detaches the Vita's X pointers and keyboard from the desktop."""
+
+    def __enter__(self):
+        self.devs = []
+        out = subprocess.run(["xinput", "list", "--short"], capture_output=True, text=True).stdout
+        for line in out.splitlines():
+            m = re.search(r"SONY PSVita.*?id=(\d+)\s+\[slave +(pointer|keyboard)", line)
+            if m:
+                self.devs.append(m.groups())
+        for dev, _ in self.devs:
+            subprocess.run(["xinput", "float", dev])
+        atexit.register(self.restore)
+        return self
+
+    def restore(self):
+        for dev, kind in self.devs:
+            master = subprocess.run(["xinput", "list", "--id-only", f"Virtual core {kind}"],
+                                    capture_output=True, text=True).stdout.strip()
+            subprocess.run(["xinput", "reattach", dev, master])
+        self.devs = []
+
+    def __exit__(self, *exc):
+        self.restore()
+
+
+# ---- B: start-up ----
+
+@test("B1", "The plugin takes USB", quick=True)
+def t_b1(ctx):
+    st = status()
+    build = build_of(st)
+    found = [l for l in st.splitlines() if l.startswith(("hidraw:", "video:"))]
+    ok = vita_present() and build and all("not found" not in l for l in found)
+    return (PASS if ok else FAIL), f"build {build}; " + "; ".join(found)
+
+
+@test("B2", "The PC's input devices", quick=True)
+def t_b2(ctx):
+    with open("/proc/bus/input/devices") as f:
+        names = re.findall(r'N: Name="(SONY PSVita[^"]*)"', f.read())
+    want = {"SONY PSVita Touchscreen", "SONY PSVita Mouse", "SONY PSVita Keyboard"}
+    absolute = vitactl.cast_pointer_ids()
+    ok = want <= set(names) and names.count("SONY PSVita") == 2 and len(absolute) == 2
+    return (PASS if ok else FAIL), (f"{', '.join(names)}; absolute pointers in X: "
+                                    f"{', '.join(absolute) or 'none'}")
+
+
+# ---- V: video ----
+
+@test("V1", "The Vita's screen on the PC", quick=True)
+def t_v1(ctx):
+    ensure_watch(ctx)
+    out = vc("watch", "status")[1]
+    m = re.search(r"last frame ([\d.]+) s ago", out)
+    path = shot(ctx, "v1-screen")
+    size = png_size(path)
+    ok = m and float(m.group(1)) < 1 and size == (960, 544)
+    return (LOOK if ok else FAIL), (f"frame {m.group(1) if m else '?'} s old, shot {size[0]}x"
+                                    f"{size[1]}: look at {os.path.basename(path)}")
+
+
+@test("V2", "Video sizes and frame rates")
+def t_v2(ctx):
+    rates = {}
+    for size, least in (("480x272", 55), ("960x544", 45)):
+        vc("watch", "stop")
+        vc_ok("watch", "start", "--size", size, timeout=60)
+        end = time.time() + 20
+        while time.time() < end and not watch_running():
+            time.sleep(0.5)
+        time.sleep(1)
+        _, text = record(ctx, f"v2-{size}", 4)
+        rates[size] = (frames_per_s(text), least)
+    vc("watch", "stop")
+    ensure_watch(ctx)
+    ok = all(r >= least for r, least in rates.values())
+    return (PASS if ok else FAIL), ", ".join(f"{s}: {r:.1f} frames/s (at least {least})"
+                                            for s, (r, least) in rates.items())
+
+
+@test("V3", "Input right after watch stop")
+def t_v3(ctx):
+    vc("watch", "stop")
+    time.sleep(1.5)
+    p = vc_bg("hold", "L", "1500")
+    time.sleep(0.8)
+    st = status()
+    p.wait()
+    ensure_watch(ctx)
+    m = re.search(r"console sees: ([^;]*)", st)
+    seen = m.group(1) if m else "?"
+    return (PASS if "L" in seen.split() else FAIL), f"console sees: {seen}"
+
+
+# ---- A: the Vita's sound ----
+
+@test("A1", "The Vita's sound in watch, record and analyze")
+def t_a1(ctx):
+    ensure_watch(ctx, audio=True)
+    _, text = record(ctx, "a1-sound", 5, [["wait", 0.8], ["press", "VOLUP"], ["wait", 1.2],
+                                          ["press", "VOLDOWN"]])
+    sound = next((l for l in text.splitlines() if l.startswith("sound:")), "no sound section")
+    ok = "with sound" in vc("watch", "status")[1] and sound.startswith("sound:") \
+        and "none decoded" not in sound
+    silent = "silent all along" in text
+    vc("watch", "stop")
+    ensure_watch(ctx)
+    return (PASS if ok else FAIL), sound + (" (silent all along: normal if nothing played)"
+                                            if silent else "")
+
+
+# ---- I: input from the PC ----
+
+@test("I1", "Swipes and the volume bar")
+def t_i1(ctx):
+    ensure_watch(ctx)
+    vc_ok("swipe", "480", "450", "480", "100")
+    a = shot(ctx, "i1-next-page")
+    vc_ok("swipe", "480", "100", "480", "450")
+    b = shot(ctx, "i1-back")
+    vc_ok("press", "VOLUP")
+    c = shot(ctx, "i1-volume")
+    vc_ok("press", "VOLDOWN")
+    return LOOK, f"look at {', '.join(os.path.basename(x) for x in (a, b, c))}: page, page back, volume bar"
+
+
+@test("I2", "Buttons held, sticks left alone", quick=True)
+def t_i2(ctx):
+    p = vc_bg("hold", "L", "1500")
+    time.sleep(0.8)
+    during = status()
+    p.wait()
+    time.sleep(0.3)
+    after = status()
+    seen = re.search(r"console sees: ([^;]*); sticks L (\d+),(\d+) R (\d+),(\d+)", during)
+    held = re.search(r"held by vitactl: ([^;]*); front touch (\w+), rear touch (\w+)", after)
+    ok = (seen and "L" in seen.group(1).split()
+          and all(abs(int(v) - 128) <= 12 for v in seen.groups()[1:])
+          and held and held.group(1) == "none" and held.groups()[1:] == ("up", "up"))
+    return (PASS if ok else FAIL), (f"during: {seen.group(0) if seen else '?'}; after: "
+                                    f"{held.group(0) if held else '?'}")
+
+
+@test("I3", "Front and rear touch")
+def t_i3(ctx):
+    res = []
+    for port, args in (("front", ["touch", "480", "272", "1500"]),
+                       ("rear", ["touch", "--rear", "480", "272", "1500"])):
+        p = vc_bg(*args)
+        time.sleep(0.8)
+        st = status()
+        p.wait()
+        down = re.search(rf"{port} touch (\w+)", st)
+        reads = re.search(rf"{port} (\d+)", st.split("touch reads patched")[-1])
+        res.append((port, down.group(1) if down else "?", int(reads.group(1)) if reads else 0))
+    ok = all(d == "down" and n > 0 for _, d, n in res)
+    return (PASS if ok else FAIL), "; ".join(f"{p} touch {d}, {n} reads patched" for p, d, n in res)
+
+
+# ---- F: files over USB ----
+
+def remote_dir(ctx):
+    base = "ux0:data/VitaSync-test"
+    if vc("stat", base)[0]:
+        vc_ok("mkdir", base)
+        ctx["cleanup"].append(["rmdir", base])
+    path = f"{base}/{ctx['run_id']}"
+    if not ctx.get("remote_made"):
+        vc_ok("mkdir", path)
+        ctx["remote_made"] = True
+        ctx["cleanup"].append(["rmdir", path])
+    return path
+
+
+@test("F1", "Push, stat, pull", quick=True)
+def t_f1(ctx):
+    d = remote_dir(ctx)
+    local = os.path.join(HERE, "usb-test.txt")
+    push = vc_ok("push", local, d + "/")
+    ctx["cleanup"].append(["rm", d + "/usb-test.txt"])
+    st = vc_ok("stat", d + "/usb-test.txt")
+    back = os.path.join(ctx["dest"], "f1-usb-test.txt")
+    vc_ok("pull", d + "/usb-test.txt", back)
+    same = open(local, "rb").read() == open(back, "rb").read()
+    ok = "175 bytes" in push and "175 bytes" in st and same
+    return (PASS if ok else FAIL), f"{st}; pulled back {'identical' if same else 'DIFFERENT'}"
+
+
+@test("F2", "mkdir, mv, ls")
+def t_f2(ctx):
+    d = remote_dir(ctx)
+    vc_ok("mkdir", d + "/sub")
+    ctx["cleanup"].append(["rmdir", d + "/sub"])
+    vc_ok("push", os.path.join(HERE, "usb-test.txt"), d + "/sub/a.txt")
+    vc_ok("mv", d + "/sub/a.txt", d + "/sub/b.txt")
+    ctx["cleanup"].append(["rm", d + "/sub/b.txt"])
+    listing = vc_ok("ls", d + "/sub")
+    ok = "b.txt" in listing and "a.txt" not in listing
+    return (PASS if ok else FAIL), "ls after mv: " + " ".join(listing.split()[-1:])
+
+
+@test("F3", "Folders with -r")
+def t_f3(ctx):
+    d = remote_dir(ctx)
+    src = os.path.join(ctx["dest"], "f3-folder")
+    os.makedirs(os.path.join(src, "inner"), exist_ok=True)
+    files = {"one.txt": b"one\n", "inner/two.bin": os.urandom(70000), "inner/three.txt": b"3\n"}
+    for name, data in files.items():
+        with open(os.path.join(src, name), "wb") as f:
+            f.write(data)
+    vc_ok("push", "-r", src, d + "/", timeout=120)
+    for name in files:
+        ctx["cleanup"].append(["rm", f"{d}/f3-folder/{name}"])
+    ctx["cleanup"].append(["rmdir", f"{d}/f3-folder/inner"])
+    ctx["cleanup"].append(["rmdir", f"{d}/f3-folder"])
+    back = os.path.join(ctx["dest"], "f3-back")
+    vc_ok("pull", "-r", f"{d}/f3-folder", back, timeout=120)
+    same = all(open(os.path.join(back, n), "rb").read() == data for n, data in files.items()
+               if os.path.exists(os.path.join(back, n)))
+    present = all(os.path.exists(os.path.join(back, n)) for n in files)
+    return (PASS if same and present else FAIL), f"{len(files)} files and a folder there and back, " + \
+        ("identical" if same and present else "DIFFERENT or missing")
+
+
+@test("F4", "What is refused")
+def t_f4(ctx):
+    d = remote_dir(ctx)
+    rc_part, out_part = vc("ls", "vs0:")
+    if not vc("stat", d + "/usb-test.txt")[0]:
+        target = d + "/usb-test.txt"
+    else:
+        vc_ok("push", os.path.join(HERE, "usb-test.txt"), d + "/f4.txt")
+        ctx["cleanup"].append(["rm", d + "/f4.txt"])
+        target = d + "/f4.txt"
+    rc_over, out_over = vc("push", os.path.join(HERE, "ftp-test.txt"), target)
+    ok = rc_part != 0 and rc_over != 0
+    return (PASS if ok else FAIL), (f"ls vs0: {out_part.splitlines()[-1] if out_part else rc_part}; "
+                                    f"replacing without --yes: {out_over.splitlines()[-1] if out_over else rc_over}")
+
+
+@test("F5", "Speed")
+def t_f5(ctx):
+    d = remote_dir(ctx)
+    local = os.path.join(ctx["dest"], "f5-8MiB.bin")
+    with open(local, "wb") as f:
+        f.write(os.urandom(8 << 20))
+    push = vc_ok("push", local, d + "/", timeout=120)
+    ctx["cleanup"].append(["rm", d + "/f5-8MiB.bin"])
+    back = local + ".back"
+    pull = vc_ok("pull", d + "/f5-8MiB.bin", back, timeout=120)
+    rate = lambda s: float(re.search(r"\(([\d.]+) MB/s\)", s).group(1))
+    same = open(local, "rb").read() == open(back, "rb").read()
+    up, down = rate(push), rate(pull)
+    os.remove(local)
+    os.remove(back)
+    ok = same and up >= 5 and down >= 5
+    return (PASS if ok else FAIL), f"push {up} MB/s, pull {down} MB/s, {'identical' if same else 'DIFFERENT'}"
+
+
+# ---- C: cast ----
+
+def start_cast(ctx, *args):
+    """cast start ARGS (the default map: an empty file), then waits for the
+    app to read again."""
+    vc("cast", "stop")
+    vc_ok("cast", "start", *args, timeout=60)
+    ctx["started_cast"] = True
+    return wait_app(20)
+
+
+def wait_app(seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        st = cast_state()
+        if st and st.get("app"):
+            return st
+        time.sleep(0.5)
+    return None
+
+
+@test("C1", "The link to the Vita", quick=True, app=True)
+def t_c1(ctx):
+    vc("cast", "stop")
+    out = vc_ok("cast", "--bench", "5", timeout=60)
+    m = re.search(r"= ([\d.]+) MB/s", out)
+    start_cast(ctx, "--test", "--map", ctx["default_map"])
+    rate = float(m.group(1)) if m else 0
+    return (PASS if rate >= 10 else FAIL), f"{rate} MB/s; " + (out.splitlines()[-1] if out else "")
+
+
+@test("C2", "The test pattern on the Vita", quick=True, app=True)
+def t_c2(ctx):
+    ensure_watch(ctx)
+    a = cast_state()
+    time.sleep(5)
+    b = cast_state()
+    if not a or not b:
+        return FAIL, "no cast counters"
+    dt = b["time"] - a["time"]
+    sa, sb = a["app_stats"], b["app_stats"]
+    shown = (sb["shown"] - sa["shown"]) / dt
+    full = b["dropped_full"] - a["dropped_full"]
+    under = sb["audio_underruns"] - sa["audio_underruns"]
+    _, text = record(ctx, "c2-pattern", 5)
+    pics = pictures_per_s(text)
+    ok = b["app"] and shown >= 55 and full == 0 and sb["errors"] == 0 and under == 0 and pics >= 40
+    return (PASS if ok else FAIL), (f"{shown:.1f} pictures shown/s, {full} dropped (queue full), "
+                                    f"{sb['errors']} decode errors, {under} underruns, sound buffer "
+                                    f"{sb['audio_level_ms']} ms; recorded: {pics:.1f} different "
+                                    "pictures/s")
+
+
+@test("C3", "Stop and start", app=True)
+def t_c3(ctx):
+    ensure_watch(ctx)
+    vc_ok("cast", "stop")
+    time.sleep(3)
+    grey = mean_rgb(shot(ctx, "c3-stopped"))
+    st = start_cast(ctx, "--test", "--map", ctx["default_map"])
+    time.sleep(2)
+    back = mean_rgb(shot(ctx, "c3-again"))
+    # The app's grey (0x303030) reads about 41,31,42 through the video.
+    is_grey = grey and max(grey) < 70
+    ok = is_grey and st and back and max(abs(a - b) for a, b in zip(back, grey)) > 20
+    return (PASS if ok else FAIL), f"stopped: mean colour {grey} (dark grey); started again: " \
+        f"app {'reading' if st else 'NOT reading'}, mean colour {back}"
+
+
+C4_PAD = [("CROSS", 0), ("CIRCLE", 1), ("TRIANGLE", 3), ("SQUARE", 4), ("L", 6), ("R", 7),
+          ("SELECT", 10), ("START", 11)]
+C4_REAR = [("200 100", 8), ("760 100", 9), ("200 450", 13), ("760 450", 14)]
+
+
+@test("C4", "The gamepad", quick=True, app=True)
+def t_c4(ctx):
+    with js_events.Capture() as js:
+        for button, _ in C4_PAD:
+            vc_ok("press", button)
+            time.sleep(0.15)
+        for pos, _ in C4_REAR:
+            vc_ok("touch", "--rear", *pos.split(), "200")
+            time.sleep(0.15)
+        vc_ok("press", "UP")
+        vc_ok("stick", "L", "255", "0", "300")
+        vc_ok("stick", "R", "0", "255", "300")
+    want = [n for _, n in C4_PAD + C4_REAR]
+    missing = [n for n in want if n not in js.presses]
+    extra = sorted(set(js.presses) - set(want))
+    ax = js.axes
+    sticks = (ax.get(0, (0, 0))[1] >= 32000 and ax.get(1, (0, 0))[0] <= -32000
+              and ax.get(2, (0, 0))[0] <= -32000 and ax.get(3, (0, 0))[1] >= 32000)
+    hat = ax.get(5, (0, 0))[0] <= -32000
+    ok = not missing and not extra and sticks and hat
+    return (PASS if ok else FAIL), (f"buttons {sorted(set(js.presses))} (missing {missing or 'none'}, "
+                                    f"extra {extra or 'none'}); sticks to both ends: {sticks}; "
+                                    f"D-pad up on the hat: {hat}")
+
+
+def near(a, b, tol=6):
+    return abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol
+
+
+@test("C5", "Tap and drag on the touchscreen", app=True)
+def t_c5(ctx):
+    with Floated(), hid_events.Capture() as cap:
+        vc_ok("touch", "480", "272", "100")
+        time.sleep(0.8)
+        tap = len(cap.reports)
+        vc_ok("swipe", "100", "100", "600", "400", "400")
+        time.sleep(0.8)
+    touches = [hid_events.touch(d) for _, i, d in cap.reports if i == hid_events.TOUCH]
+    first = touches[:2]
+    tap_ok = (len(first) == 2 and first[0][0] == 1 and first[1][0] == 0
+              and near(first[0][1:], (960, 544)) and first[1][1:] == first[0][1:])
+    drag = [hid_events.touch(d) for _, i, d in cap.reports[tap:] if i == hid_events.TOUCH]
+    down = [t for t in drag if t[0] == 1]
+    drag_ok = (len(down) >= 5 and drag and drag[-1][0] == 0 and drag[-1][1:] == down[-1][1:]
+               and near(down[0][1:], (200, 200), 40) and near(down[-1][1:], (1200, 800), 40))
+    clicks = [d for _, i, d in cap.reports
+              if (i == hid_events.POINTER and hid_events.pointer(d)[0])
+              or (i == hid_events.MOUSE and hid_events.mouse(d)[0])]
+    ok = tap_ok and drag_ok and not clicks
+    return (PASS if ok else FAIL), (f"tap: {first}; drag: {len(down)} reports down from "
+                                    f"{down[0][1:] if down else '?'} to {down[-1][1:] if down else '?'}, "
+                                    f"released at {drag[-1][1:] if drag else '?'}; no mouse click: "
+                                    f"{not clicks}")
+
+
+@test("C6", "Long press: a right-click under the finger", quick=True, app=True)
+def t_c6(ctx):
+    with Floated(), hid_events.Capture() as cap:
+        vc_ok("touch", "300", "200", "800")
+        time.sleep(0.5)
+    ptr = [hid_events.pointer(d) for _, i, d in cap.reports if i == hid_events.POINTER]
+    touch_down = [d for _, i, d in cap.reports if i == hid_events.TOUCH and d[1]]
+    press = [p for p in ptr if p[0] & 2]
+    ok = (press and near(press[0][1:3], (600, 400)) and ptr[-1][0] == 0 and not touch_down)
+    return (PASS if ok else FAIL), (f"pointer reports {ptr}; touchscreen down: "
+                                    f"{len(touch_down)} (0 expected)")
+
+
+C7_MAP = """# test C7 (testing/run-auto.py)
+[default]
+START = KEY_ESC
+SELECT = KEY_LEFTCTRL+KEY_A
+R = MOUSE_RIGHT
+REAR_UL = none
+RSTICK = MOUSE
+LSTICK = SCROLL
+"""
+
+
+@test("C7", "A map: keys, mouse, nothing, sticks as mouse", app=True)
+def t_c7(ctx):
+    path = os.path.join(ctx["dest"], "c7-map.conf")
+    with open(path, "w") as f:
+        f.write(C7_MAP)
+    vc_ok("cast", "map", path)
+    with Floated(), hid_events.Capture() as cap:
+        marks = []
+        for args in (["press", "START"], ["press", "SELECT"], ["press", "R"],
+                     ["touch", "--rear", "200", "100", "200"], ["stick", "R", "255", "128", "500"],
+                     ["stick", "L", "128", "0", "500"]):
+            marks.append(len(cap.reports))
+            vc_ok(*args)
+            time.sleep(0.3)
+        marks.append(len(cap.reports))
+    part = lambda k, rid: [d for _, i, d in cap.reports[marks[k]:marks[k + 1]] if i == rid]
+    esc = any(0x29 in hid_events.keyboard(d)[1] for d in part(0, hid_events.KEYBOARD))
+    ctrl_a = any(hid_events.keyboard(d) == (1, [4]) for d in part(1, hid_events.KEYBOARD))
+    rclick = any(hid_events.mouse(d)[0] & 2 for d in part(2, hid_events.MOUSE))
+    rear_off = not any(hid_events.pad(d)[0] & 0x100 for d in part(3, hid_events.PAD))
+    dx = sum(hid_events.mouse(d)[1] for d in part(4, hid_events.MOUSE))
+    wheel = sum(hid_events.mouse(d)[3] for d in part(5, hid_events.MOUSE))
+    ok = esc and ctrl_a and rclick and rear_off and dx > 50 and wheel > 0
+    return (PASS if ok else FAIL), (f"START = Esc: {esc}; SELECT = Ctrl+A: {ctrl_a}; R = right "
+                                    f"click: {rclick}; rear corner off: {rear_off}; right stick "
+                                    f"moved the mouse {dx} px; left stick up: wheel {wheel:+d}")
+
+
+@test("C8", "Changing the map live; a bad line refused", app=True)
+def t_c8(ctx):
+    vc_ok("cast", "map", ctx["default_map"])
+    with hid_events.Capture() as cap:
+        vc_ok("touch", "--rear", "200", "100", "200")
+        time.sleep(0.3)
+    back = any(hid_events.pad(d)[0] & 0x100 for _, i, d in cap.reports if i == hid_events.PAD)
+    bad = os.path.join(ctx["dest"], "c8-bad.conf")
+    with open(bad, "w") as f:
+        f.write("[default]\nSTART = KEY_ESCAPE\n")
+    rc, out = vc("cast", "map", bad)
+    refused = rc != 0 and ":2:" in out
+    show = vc("cast", "map", "--show")[1].splitlines()[0]
+    ok = back and refused and os.path.basename(ctx["default_map"]) in show
+    return (PASS if ok else FAIL), (f"rear corner a gamepad button again: {back}; bad line: "
+                                    f"{out.splitlines()[-1] if out else rc}; --show: {show}")
+
+
+@test("C9", "The cast's sound", app=True)
+def t_c9(ctx):
+    ensure_watch(ctx, audio=True)
+    _, text = record(ctx, "c9-beeps", 5)
+    m = re.search(r"sound: [\d.]+ s, peak ([-\d.]+) dB, average ([-\d.]+) dB, (\d+)% silent", text)
+    sound = m.group(0) if m else "no sound section"
+    # The pattern's sound is a 1 kHz tone, louder for a moment each second:
+    # never silent, so no "sudden sound" (that needs quiet before it).
+    ok = m and float(m.group(2)) > -40 and int(m.group(3)) < 10
+    return (PASS if ok else FAIL), sound
+
+
+@test("C10", "The A/V offset, measured", app=True)
+def t_c10(ctx):
+    clip = os.path.join(ctx["dest"], "c10-flash-beep.mkv")
+    av_offset.make(clip)
+    st = start_cast(ctx, clip, "--map", ctx["default_map"])
+    if not st:
+        return FAIL, "the app didn't read the clip"
+    ensure_watch(ctx, audio=True)
+    time.sleep(3)
+    path, _ = record(ctx, "c10-av", 8)
+    r = av_offset.measure(path)
+    start_cast(ctx, "--test", "--map", ctx["default_map"])
+    med = r["median_ms"]
+    ok = med is not None and r["flashes"] >= 4 and abs(med) <= 80
+    return (PASS if ok else FAIL), (f"{r['flashes']} flashes, {r['beeps']} beeps; sound after "
+                                    f"picture: {med if med is not None else '?'} ms (median of "
+                                    f"{r['offsets_ms']}; --av-offset "
+                                    f"{vitactl.CAST_AV_OFFSET_MS} ms)")
+
+
+@test("C11", "The desktop for a minute", app=True, full=True)
+def t_c11(ctx):
+    before_sink = subprocess.run(["pactl", "get-default-sink"], capture_output=True,
+                                 text=True).stdout.strip()
+    st = start_cast(ctx, "--map", ctx["default_map"])
+    if not st:
+        return FAIL, "the app didn't read the desktop cast"
+    time.sleep(5)
+    a = cast_state()
+    time.sleep(60)
+    b = cast_state()
+    with open(vitactl.state_file("cast.log")) as f:
+        pointers = next((l.strip() for l in f if l.startswith("touchscreen and mouse")), "?")
+    start_cast(ctx, "--test", "--map", ctx["default_map"])
+    after_sink = subprocess.run(["pactl", "get-default-sink"], capture_output=True,
+                                text=True).stdout.strip()
+    if not a or not b:
+        return FAIL, "no cast counters"
+    dt = b["time"] - a["time"]
+    sa, sb = a["app_stats"], b["app_stats"]
+    shown = (sb["shown"] - sa["shown"]) / dt
+    full = b["dropped_full"] - a["dropped_full"]
+    under = sb["audio_underruns"] - sa["audio_underruns"]
+    ok = (b["app"] and shown >= 50 and full == 0 and under == 0 and after_sink == before_sink
+          and "not found" not in pointers)
+    return (PASS if ok else FAIL), (f"{shown:.1f} shown/s over {dt:.0f} s, {full} dropped (queue "
+                                    f"full), {under} underruns; {pointers}; default output "
+                                    f"{'kept' if after_sink == before_sink else 'CHANGED'}")
+
+
+# ---- the run ----
+
+def ask(question):
+    if not sys.stdin.isatty():
+        return False
+    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+
+
+def git_commit():
+    head = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True,
+                          text=True).stdout.strip()
+    # Dirty: the code under test differs from the commit (src/, the build
+    # scripts). Docs, TODO and these tests don't count.
+    out = subprocess.run(["git", "-C", ROOT, "status", "--porcelain", "--untracked-files=no"],
+                         capture_output=True, text=True).stdout.splitlines()
+    dirty = [l for l in out if l[3:].split(" -> ")[-1].startswith(("src/", "build-"))]
+    return head + ("-dirty" if dirty else "")
+
+
+def main():
+    args = sys.argv[1:]
+    if "-h" in args or "--help" in args:
+        print(__doc__.strip())
+        return 0
+    if "--list" in args:
+        for t in TESTS:
+            print(f"{t['id']:4} {t['title']}" + (" (quick pass)" if t["quick"] else "")
+                  + (" (whole run only)" if t["full"] else ""))
+        return 0
+    opt = lambda name: args[args.index(name) + 1] if name in args else None
+    now = datetime.datetime.now()
+    dest = opt("--dest") or f"/tmp/sync-vita-tests-{now:%Y%m%d-%H%M}"
+    os.makedirs(dest, exist_ok=True)
+    if "--only" in args:
+        only = [x.strip().upper() for x in opt("--only").split(",")]
+        chosen = [t for t in TESTS if t["id"] in only]
+    elif "--quick" in args:
+        chosen = [t for t in TESTS if t["quick"]]
+    else:
+        chosen = [t for t in TESTS if not t.get("skip")]
+    ctx = {"dest": dest, "run_id": f"{now:%Y%m%d-%H%M%S}", "shots": [], "cleanup": [],
+           "default_map": os.path.join(dest, "default.conf")}
+    with open(ctx["default_map"], "w") as f:
+        f.write("# the built-in map (run-auto.py)\n[default]\n")
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))
+
+    commit = git_commit()
+    st = status()
+    build = build_of(st)
+    print(f"sync-vita {commit}, plugin build {build}; results in {dest}")
+    was_watching = watch_running()
+    results, stopped = [], None
+    cast_ok = None      # C tests: None until first needed
+    try:
+        for t in chosen:
+            if t["app"] and cast_ok is None:
+                cast_ok = prepare_cast(ctx, args)
+            if t["app"] and not cast_ok:
+                results.append((t, SKIP, "no VitaSync Cast reading a cast"))
+                print(f"{t['id']:4} {SKIP}")
+                continue
+            check_alive()
+            print(f"{t['id']:4} {t['title']} ...", end=" ", flush=True)
+            t0 = time.time()
+            try:
+                res, note = t["fn"](ctx)
+            except Stop:
+                raise
+            except Exception as e:      # noqa: BLE001  (a test's own error fails it)
+                res, note = FAIL, f"error: {e}"
+            print(f"{res} ({time.time() - t0:.0f} s): {note}", flush=True)
+            results.append((t, res, note))
+    except Stop as e:
+        stopped = str(e)
+        print(f"\nSTOPPED: {stopped}")
+        try:
+            shot(ctx, "stopped")
+        except Exception:   # noqa: BLE001
+            pass
+    except KeyboardInterrupt:
+        stopped = "Ctrl+C"
+        print("\nstopped (Ctrl+C)")
+    finally:
+        if ctx.get("started_cast"):
+            vc("cast", "stop")
+        if ctx.get("started_watch") or not was_watching:
+            vc("watch", "stop")
+            if was_watching:
+                vc("watch", "start")
+    write_report(ctx, results, chosen, stopped, commit, build, now)
+    cleanup(ctx)
+    return 1 if stopped or any(r == FAIL for _, r, _ in results) else 0
+
+
+def prepare_cast(ctx, args):
+    if vitactl.cast_pid():
+        if "--stop-cast" in args or ask("A cast is running: stop it for the C tests?"):
+            vc("cast", "stop")
+        else:
+            print("a cast is running: the C tests are skipped (--stop-cast stops it)")
+            return False
+    vc_ok("cast", "start", "--test", "--map", ctx["default_map"], timeout=60)
+    ctx["started_cast"] = True
+    if wait_app(5):
+        return True
+    if "--no-wait" in args:
+        return bool(wait_app(10))
+    print("Open VitaSync Cast on the Vita (waiting up to 3 minutes) ...", flush=True)
+    return bool(wait_app(180))
+
+
+def write_report(ctx, results, chosen, stopped, commit, build, now):
+    lines = [f"# sync-vita auto tests, {now:%Y-%m-%d %H:%M}", "",
+             f"Commit {commit}, plugin build {build}. Folder: `{ctx['dest']}`.", ""]
+    if stopped:
+        lines += [f"**Stopped:** {stopped}.", ""]
+    lines += ["| test | result | measured |", "|---|---|---|"]
+    for t, res, note in results:
+        lines.append(f"| {t['id']} {t['title']} | {res} | {note.replace('|', '/')} |")
+    ran = {t["id"] for t, _, _ in results}
+    left = [t["id"] for t in chosen if t["id"] not in ran]
+    if left:
+        lines += ["", f"Not run: {', '.join(left)}."]
+    passed = [t["id"] for t, res, _ in results if res == PASS]
+    if passed and not commit.endswith("-dirty"):
+        lines += ["", "Rows for docs/TESTING.md, Last passes (the `look` tests too, once their "
+                  "shots are checked):", "", "```"]
+        lines += [f"| {tid} | {now:%Y-%m-%d} | {commit} | {build} |" for tid in passed]
+        lines += ["```"]
+    elif passed:
+        lines += ["", "A -dirty build: no Last passes rows."]
+    path = os.path.join(ctx["dest"], "report.md")
+    with open(path, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    print(f"\nreport: {path}")
+
+
+def cleanup(ctx):
+    if not ctx["cleanup"]:
+        return
+    # Files first, then folders, the deepest first.
+    order = sorted(dict.fromkeys(map(tuple, ctx["cleanup"])),
+                   key=lambda c: (c[0] != "rm", -c[1].count("/")))
+    cmds = [[c[0], "--yes", *c[1:]] for c in order]
+    print("\nTo remove the test files from the Vita, one command each:")
+    for c in cmds:
+        print("  src/linux/vitactl.py " + " ".join(c))
+    if not sys.stdin.isatty():
+        print("(no terminal: not run)")
+        return
+    for c in cmds:
+        if ask(f"run: vitactl.py {' '.join(c)}?"):
+            rc, out = vc(*c)
+            print("  " + (out.splitlines()[-1] if out else str(rc)))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

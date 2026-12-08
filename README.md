@@ -215,8 +215,9 @@ waits), then:
   "PSVita": whatever plays on it comes out of the Vita, on its speaker,
   headphones or Bluetooth headset. `--default-sink` makes it the default
   output until `cast stop`. A file brings its own sound. `--no-sound` leaves
-  sound out; `--av-offset MS` (default 100) is how long the Vita holds the
-  sound back to match the picture.
+  sound out; `--av-offset MS` (default 180) is how long the Vita holds the
+  sound back to match the picture. A Bluetooth headset adds its own delay
+  (often 100 to 200 ms): with one, a lower value may sound better.
 - **Controls:** while a cast plays, the PC has a gamepad and a touchscreen
   ("SONY PSVita" and "SONY PSVita Touchscreen"), and from plugin build 162 a
   mouse the sticks can move ("SONY PSVita Mouse"), a pointer for the long
@@ -315,8 +316,9 @@ Open problems are listed in [TODO.md](TODO.md).
   `src/VitaSync/include/cast_proto.h`.
 - `src/VitaCast/`: the VitaSync Cast app (`./build-cast.sh`, same Docker
   image): reader, decoder, sound and controls threads.
-- [TESTING.md](TESTING.md): an end-to-end test of video, sound, input, the
-  file transfer over USB and VitaShell's FTP.
+- [docs/TESTING.md](docs/TESTING.md): the tests to run on a real Vita
+  (start-up, video, sound, input, files, VitaShell alongside, casting), most
+  of them run by `testing/run-auto.py`, which writes a report.
 - `.claude/skills/vita-testing/`: a Claude Code skill that tests homebrew
   builds on the Vita with all this. Copy the folder to `~/.claude/skills/`;
   each project describes itself in `.claude/vita-testing.md`.

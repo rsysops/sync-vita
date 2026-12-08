@@ -1,0 +1,602 @@
+# Testing VitaSync on the Vita
+
+What to check on a real Vita, with the PC it's plugged into, to see that
+VitaSync works and keeps working: the plugin taking USB, the Vita's screen
+and sound on the PC, input from the PC, files over the cable, VitaShell's
+FTP and USB transfer alongside, and casting the PC to the Vita with the
+Vita's controls coming back. Most tests run by themselves:
+[`testing/run-auto.py`](../testing/run-auto.py) runs every **auto** test in
+order and writes a report; the others need a look at a shot, the user's
+eyes or ears, or the user's hands.
+
+## Contents
+
+- [Last passes](#last-passes)
+- [How to use it](#how-to-use-it)
+- [Before you start](#before-you-start)
+- [Quick pass](#quick-pass)
+- [B: start-up](#b-start-up)
+- [V: video](#v-video)
+- [A: the Vita's sound](#a-the-vitas-sound)
+- [I: input from the PC](#i-input-from-the-pc)
+- [F: files over USB](#f-files-over-usb)
+- [Y: VitaShell alongside](#y-vitashell-alongside)
+- [C: cast to the Vita](#c-cast-to-the-vita)
+- [Normal, not failures](#normal-not-failures)
+- [Which tests for which change](#which-tests-for-which-change)
+- [Not covered here](#not-covered-here)
+
+## Last passes
+
+The last run each test passed in, filled in after each run (see
+[How to use it](#how-to-use-it)). "—": no pass recorded yet.
+
+| test | last pass | commit | plugin build |
+|---|---|---|---|
+| Quick pass | 2026-12-08 | d5cfe4e | 162 |
+| B1 | 2026-12-08 | d5cfe4e | 162 |
+| B2 | 2026-12-08 | d5cfe4e | 162 |
+| B3 | — | | |
+| V1 | 2026-12-08 | d5cfe4e | 162 |
+| V2 | 2026-12-08 | d5cfe4e | 162 |
+| V3 | 2026-12-08 | d5cfe4e | 162 |
+| A1 | 2026-12-08 | d5cfe4e | 162 |
+| A2 | — | | |
+| I1 | — | | |
+| I2 | 2026-12-08 | d5cfe4e | 162 |
+| I3 | 2026-12-08 | d5cfe4e | 162 |
+| I4 | — | | |
+| F1 | 2026-12-08 | d5cfe4e | 162 |
+| F2 | 2026-12-08 | d5cfe4e | 162 |
+| F3 | 2026-12-08 | d5cfe4e | 162 |
+| F4 | 2026-12-08 | d5cfe4e | 162 |
+| F5 | 2026-12-08 | d5cfe4e | 162 |
+| Y1 | — | | |
+| Y2 | — | | |
+| Y3 | — | | |
+| Y4 | — | | |
+| C1 | 2026-12-08 | d5cfe4e | 162 |
+| C2 | 2026-12-08 | d5cfe4e | 162 |
+| C3 | 2026-12-08 | d5cfe4e | 162 |
+| C4 | 2026-12-08 | d5cfe4e | 162 |
+| C5 | 2026-12-08 | d5cfe4e | 162 |
+| C6 | 2026-12-08 | d5cfe4e | 162 |
+| C7 | 2026-12-08 | d5cfe4e | 162 |
+| C8 | 2026-12-08 | d5cfe4e | 162 |
+| C9 | 2026-12-08 | d5cfe4e | 162 |
+| C10 | — | | |
+| C11 | 2026-12-08 | d5cfe4e | 162 |
+| C12 | — | | |
+| C13 | — | | |
+| C14 | — | | |
+
+## How to use it
+
+- Each test has an ID (`C6`), a tag, the commits it covers, then **Do**
+  (what to do), **Pass** (what must be seen) and **Record** (what goes in
+  the report).
+- The tags:
+  - **auto**: `testing/run-auto.py` runs it and judges it;
+  - **shots**: `vitactl` does it all, but someone looks at the shots (the
+    runner marks it `look`; Claude reads them through the `vita-testing`
+    skill);
+  - **semi**: it needs the user's eyes, ears or hands for part of it;
+  - **by hand**: the user does it.
+- After a change, run the [quick pass](#quick-pass), then the tests that
+  [the changed code](#which-tests-for-which-change) calls for. Before a
+  merge into `master`, run the whole catalogue.
+- A failed test is recorded and the run goes on. A freeze, the Vita
+  leaving USB or a lost heartbeat stops it: take a shot if the video still
+  works, say what was being done, and show the user. The runner stops by
+  itself in those cases.
+- After a run, each test that passed gets the run's date, the short commit
+  (`git rev-parse --short HEAD`) and the plugin build (`vitactl.py status`)
+  in [Last passes](#last-passes): `report.md` lists the rows ready to
+  paste. A failed or skipped test keeps its old row; a `-dirty` tree
+  (changes under `src/` or in the build scripts) doesn't count. The Quick pass row changes only when all its tests pass in
+  one run.
+- Claude runs it through the `vita-testing` skill: the project's facts
+  (vitactl's path, the folders, what is never touched) are in
+  `.claude/vita-testing.md`.
+
+## Before you start
+
+- **The Vita:** henlo run, the plugin up (`lsusb` shows `054c:1337`, about
+  40 s after henlo's menu), VitaShell's USB transfer closed. For B, V, A, I
+  and F, LiveArea in front. For C, **VitaSync Cast** installed
+  (`ux0:app/VSCT00001`), and opened when asked; its version must match the
+  plugin's cast protocol (the app shows dark blue otherwise).
+- **The PC:** the udev rule installed (`src/linux/70-vitasync.rules`),
+  ffmpeg, an X11 session (`xinput`), PulseAudio or PipeWire (`pactl`).
+- **The setup:**
+
+  ```bash
+  VITACTL=src/linux/vitactl.py
+  DEST=/tmp/sync-vita-tests-$(date +%Y%m%d-%H%M); mkdir -p "$DEST"
+  testing/run-auto.py --dest "$DEST"            # every auto test, about 12 minutes
+  testing/run-auto.py --quick --dest "$DEST"    # the quick pass
+  testing/run-auto.py --only C6,C7              # some tests
+  ```
+
+  The runner never deletes or replaces anything on the Vita: the F tests
+  write under a new `ux0:data/VitaSync-test/<run>/`, and at the end it
+  prints the commands that remove it, each run only after a `[y/N]`.
+  **Claude asks the user before each one** (one OK, one command). It stops
+  a cast it started; a cast already running is stopped only with
+  `--stop-cast` or a yes. During the C input tests it **floats** the
+  Vita's X devices (`xinput float`): test clicks and keys reach the PC's
+  kernel, which the runner reads, but not the desktop. They are put back
+  at the end.
+- **By hand**, every shot goes to `$DEST`, numbered:
+  `$VITACTL shot "$DEST/01-<what>.png"`. Look at each one before the next
+  input.
+
+## Quick pass
+
+About 3 minutes with the runner (`testing/run-auto.py --quick`), after any
+change: B1, B2, V1 (look at its shot), I2, F1, then with VitaSync Cast
+open: C1, C2, C4, C6.
+
+## B: start-up
+
+### B1. The plugin takes USB (auto)
+
+Commits: 5e1bec9, a14b6cf, 1899fdd, 319857d.
+
+- **Do:** after henlo, wait for `054c:1337` in `lsusb`, then
+  `$VITACTL status`.
+- **Pass:** `054c:1337` there; `status` finds the hidraw and video devices
+  and shows `plugin: build N`.
+- **Record:** the build.
+
+### B2. The PC's input devices (auto)
+
+Commits: 02a55bf (gamepad, touchscreen), 7cea219 (keyboard, pointer),
+d5cfe4e (mouse; the pointer gets its own device).
+
+- **Do:** `grep Name= /proc/bus/input/devices`; the absolute pointers X
+  sees (`vitactl.cast_pointer_ids()`, the touch area's devices).
+- **Pass:** "SONY PSVita" twice (the gamepad and the long press's
+  absolute pointer), "SONY PSVita Touchscreen", "SONY PSVita Mouse", "SONY
+  PSVita Keyboard"; two absolute pointers in X (the pointer and the
+  touchscreen; not the mouse, which is relative).
+- **Record:** the names.
+
+### B3. The pointer stays put at connect (semi)
+
+Commits: 7cea219.
+
+- **Do:** the user leaves the PC's mouse pointer somewhere in the middle of
+  the screen, restarts the Vita and runs henlo.
+- **Pass:** when the plugin comes up, the pointer hasn't moved (nothing is
+  sent to the touchscreen, the pointer or the mouse until they're used).
+- **Record:** what the user saw.
+
+## V: video
+
+### V1. The Vita's screen on the PC (shots)
+
+Commits: 8496559, 87418d7, bad0d1d.
+
+- **Do:** `$VITACTL watch start`, `$VITACTL watch status`, a shot.
+- **Pass:** the last frame is under 1 s old; the shot is 960x544 and shows
+  what the Vita shows.
+- **Record:** the frame's age, what the shot shows.
+
+### V2. Video sizes and frame rates (auto)
+
+Commits: 87418d7, a1a2a24, bad0d1d.
+
+- **Do:** for 480x272 and 960x544: `watch start --size WxH`, `record 4`,
+  `analyze`.
+- **Pass:** "frames/s delivered": at least 55 at 480x272, at least 45 at
+  960x544 (about 53 is normal there).
+- **Record:** both rates.
+
+### V3. Input right after watch stop (auto)
+
+Commits: bf04255.
+
+- **Do:** `watch stop`, 1.5 s, then `hold L 1500` and `status` during it.
+- **Pass:** "console sees: L".
+- **Record:** the line.
+
+## A: the Vita's sound
+
+### A1. The Vita's sound in watch, record and analyze (auto)
+
+Commits: c9f6802, ecbb67b, 8e96e19, 4470805, f6c8dc5.
+
+- **Do:** `watch start --audio`; `record 5` during VOLUP then VOLDOWN (the
+  volume's own click); `analyze`.
+- **Pass:** `watch status` says "with sound"; `analyze` has a `sound:`
+  section. "Silent all along" passes too if nothing played (the volume
+  click is quiet at low volume).
+- **Record:** the sound line.
+
+### A2. The Vita's speaker during the capture (semi)
+
+Commits: 3019731.
+
+- **Do:** with the Vita's volume up, `watch start --audio`, then play
+  something with sound on the Vita (the PS button's sound, a game); `status`.
+- **Pass:** the user still hears it on the Vita; VOL± still changes it;
+  `status` says "Vita speaker: playing the captured sound".
+- **Record:** what the user heard.
+
+## I: input from the PC
+
+### I1. Swipes and the volume bar (shots)
+
+Commits: 96f82a3, 1b049fe.
+
+- **Do:** on LiveArea: `swipe 480 450 480 100` and a shot, `swipe 480 100
+  480 450` and a shot, `press VOLUP` and a shot right away, `press VOLDOWN`.
+- **Pass:** the page changes, then comes back; the volume bar shows (from
+  build 126 the system's overlay is in the picture, over games too).
+- **Record:** what each shot shows.
+
+### I2. Buttons held, sticks left alone (auto)
+
+Commits: 96f82a3, 1d83696.
+
+- **Do:** `hold L 1500`, `status` during it and after.
+- **Pass:** during: "console sees: L", both sticks at 128 (±12); after:
+  nothing held, front and rear touch up.
+- **Record:** both lines.
+
+### I3. Front and rear touch (auto)
+
+Commits: 96f82a3.
+
+- **Do:** `touch 480 272 1500`, then `touch --rear 480 272 1500`, `status`
+  during each.
+- **Pass:** "front touch down", then "rear touch down", and touch reads
+  patched for each.
+- **Record:** the lines.
+
+### I4. Quitting the app in front (shots)
+
+Commits: 2636b7b.
+
+- **Do:** open VitaSync Cast (or any app), then `$VITACTL kill` and a shot.
+- **Pass:** LiveArea, without the app's page (PS, then the page peeled off).
+- **Record:** the shot.
+
+## F: files over USB
+
+The plugin's own file transfer, over the cable (build 121+). The runner
+works in `ux0:data/VitaSync-test/<run>/`; by hand, use a new folder there
+too.
+
+### F1. Push, stat, pull (auto)
+
+Commits: 9486e5d, 6c97679.
+
+- **Do:** `push testing/usb-test.txt` into the folder, `stat` it, `pull` it
+  back, compare.
+- **Pass:** 175 bytes both ways, identical.
+- **Record:** the `stat` line.
+
+### F2. mkdir, mv, ls (auto)
+
+Commits: 9486e5d.
+
+- **Do:** `mkdir` a subfolder, push a file into it as `a.txt`, `mv` it to
+  `b.txt`, `ls`.
+- **Pass:** `b.txt` listed, `a.txt` gone.
+- **Record:** the listing.
+
+### F3. Folders with -r (auto)
+
+Commits: 9486e5d.
+
+- **Do:** a local folder with three files, one in a subfolder (70 KB of
+  random bytes among them): `push -r`, `pull -r`, compare.
+- **Pass:** all three back, identical.
+- **Record:** the result.
+
+### F4. What is refused (auto)
+
+Commits: 9486e5d.
+
+- **Do:** `ls vs0:`; `push` over an existing file without `--yes` and
+  without a terminal.
+- **Pass:** both refused (vs0: isn't served; replacing needs a yes).
+- **Record:** both messages.
+
+### F5. Speed (auto)
+
+Commits: 9486e5d, abbdc3f.
+
+- **Do:** an 8 MiB random file: `push`, `pull`, compare.
+- **Pass:** identical, both at least 5 MB/s (about 10 up, 15 down is
+  usual).
+- **Record:** both rates.
+
+## Y: VitaShell alongside
+
+VitaShell is opened through VitaDeploy (VitaDeploy > File Manager). While
+its FTP server runs in the background, PS is locked until it's closed:
+SELECT brings the dialog back, ○ Cancel disconnects. The FTP address comes
+from `.claude/vita-testing.md` (`VITA_IP`, `FTP_PORT`;
+`FTP="ftp://$VITA_IP:$FTP_PORT"`).
+
+### Y1. FTP in the background, with the video on (shots)
+
+Commits: 2812a75, 96f82a3.
+
+- **Do:** with `watch` running, open VitaDeploy > File Manager (`press`
+  UP/DOWN/CROSS, reading the shots). In VitaShell's settings (START), set
+  **SELECT button** to FTP and leave them. `press SELECT`, a shot,
+  `press CROSS` (keep it in the background), a shot, then
+  `curl -sS --connect-timeout 5 "$FTP/ux0:/" | head -5` and `watch status`.
+- **Pass:** the dialog shows the FTP address; after OK an icon shows left
+  of the clock; `curl` lists the card; the last frame is still under 1 s
+  old.
+- **Record:** the address, what SELECT was set to before (it stays on FTP).
+
+### Y2. A file over FTP, read on screen (shots)
+
+Commits: 2812a75.
+
+- **Do:** `curl -sS --fail -T testing/ftp-test.txt
+  "$FTP/ux0:/data/VitaSync-test/ftp-test.txt"` (the folder made first with
+  `$VITACTL mkdir`), then its size (`curl -sSI ... | grep Content-Length`).
+  In the File Manager, open it (the list doesn't refresh by itself: leave
+  the folder and come back in), a shot, `press CIRCLE`. Then delete it
+  over FTP (`curl -Q "DELE /ux0:/data/VitaSync-test/ftp-test.txt"`), **after
+  asking the user**.
+- **Pass:** 161 bytes both sides; the shot shows every line of
+  [testing/ftp-test.txt](../testing/ftp-test.txt), with `Marker:
+  VITACTL-FTP-7F3A`; after the delete, the listing no longer has it.
+- **Record:** the text as read.
+
+### Y3. Closing FTP (shots)
+
+Commits: 2812a75.
+
+- **Do:** `press SELECT` (the dialog), `press CIRCLE` (Cancel), a shot;
+  `curl -sS --connect-timeout 5 "$FTP/ux0:/"`; `press PS`, a shot.
+- **Pass:** the icon by the clock is gone, `curl` fails to connect, PS
+  reaches LiveArea.
+- **Record:** each check.
+
+### Y4. VitaShell's USB transfer, and back (semi)
+
+Commits: cf99c1f, 5808754, b6df1ac.
+
+- **Do:** after some video and input, the user opens VitaShell's USB
+  transfer (START in VitaShell, or SELECT set to USB), checks the card
+  shows up on the PC, then closes it.
+- **Pass:** `054c:1337` leaves while USB transfer is open, the Vita's card
+  appears; after closing it, `054c:1337` is back by itself within about 5 s,
+  and `watch` and input work again. No freeze.
+- **Record:** the times, anything that hung.
+
+## C: cast to the Vita
+
+The PC's picture and sound on the Vita (VitaSync Cast), the Vita's
+controls back on the PC. The runner starts `cast start --test` with the
+built-in map and asks the user to open the app if it isn't reading. The
+input tests read what the plugin sent from the PSVita's hidraw device
+(`testing/hid_events.py`) and the gamepad from `/dev/input/js*`
+(`testing/js_events.py`); X isn't used for them (see
+[Normal, not failures](#normal-not-failures)).
+
+### C1. The link to the Vita (auto)
+
+Commits: 12f36b5.
+
+- **Do:** with no cast running, `cast --bench 5`.
+- **Pass:** at least 10 MB/s.
+- **Record:** the rate.
+
+### C2. The test pattern on the Vita (auto)
+
+Commits: 06a4098, 31971b9, ac3b73c.
+
+- **Do:** `cast start --test`, the app reading; the cast's counters 5 s
+  apart; `record 5` with `watch` and `analyze`.
+- **Pass:** at least 55 pictures shown a second, no drop for a full queue,
+  no decode error, no sound underrun; the recording has at least 40
+  different pictures a second (`watch` itself delivers about 53).
+- **Record:** the counters, the recorded rate.
+
+### C3. Stop and start (auto)
+
+Commits: 31971b9.
+
+- **Do:** `cast stop`, 3 s, a shot; `cast start --test` again, a shot.
+- **Pass:** the stopped shot is the app's dark grey (every channel of the
+  mean colour under 70: 0x303030 reads about 41,31,42 through the video);
+  the app reads the new cast and the picture changes.
+- **Record:** both colours.
+
+### C4. The gamepad (auto)
+
+Commits: 02a55bf, 7cea219.
+
+- **Do:** with the built-in map: `press` × ○ △ □ L R SELECT START, `touch
+  --rear` in each corner (200,100 760,100 200,450 760,450), `press UP`,
+  `stick L 255 0`, `stick R 0 255`, while reading js.
+- **Pass:** buttons 0, 1, 3, 4, 6, 7, 10, 11 and 8, 9, 13, 14 (the rear
+  corners), nothing else; both sticks to their ends; the hat's Y axis up.
+- **Record:** the buttons and axes seen.
+
+### C5. Tap and drag on the touchscreen (auto)
+
+Commits: 02a55bf, 7cea219.
+
+- **Do:** `touch 480 272 100`, then `swipe 100 100 600 400 400`, reading
+  the reports.
+- **Pass:** the tap: tip down at panel 960,544, then up at the same place
+  (a tap is held 16 ms at least); the drag: tip down from about 200,200 to
+  about 1200,800, released where it last was (not at 0,0: build 150 moved
+  the pointer to the corner); no mouse button.
+- **Record:** the reports.
+
+### C6. Long press: a right-click under the finger (auto)
+
+Commits: 7cea219, d5cfe4e.
+
+- **Do:** `touch 300 200 800`, reading the reports.
+- **Pass:** a pointer report with the right button at panel 600,400, then
+  released; no touchscreen tip (a still finger waits 500 ms before it is
+  anything).
+- **Record:** the reports.
+
+### C7. A map: keys, mouse, nothing, sticks as mouse (auto)
+
+Commits: 7cea219, d5cfe4e.
+
+- **Do:** `cast map` a file with START = KEY_ESC, SELECT =
+  KEY_LEFTCTRL+KEY_A, R = MOUSE_RIGHT, REAR_UL = none, RSTICK = MOUSE,
+  LSTICK = SCROLL; then `press START`, `press SELECT`, `press R`, `touch
+  --rear 200 100`, `stick R 255 128 500`, `stick L 128 0 500`.
+- **Pass:** a keyboard report with Esc (0x29); one with Ctrl and A (mods
+  1, key 4); the mouse's right button; no gamepad button 8; the mouse
+  moving right more than 50 px; the wheel turning up.
+- **Record:** each.
+
+### C8. Changing the map live; a bad line refused (auto)
+
+Commits: 7cea219.
+
+- **Do:** `cast map` back to the built-in map, `touch --rear 200 100`; then
+  `cast map` a file whose line 2 is `START = KEY_ESCAPE`; `cast map --show`.
+- **Pass:** the rear corner is gamepad button 8 again, without restarting
+  the cast; the bad file is refused, naming line 2; `--show` names the map
+  in use.
+- **Record:** the messages.
+
+### C9. The cast's sound (auto)
+
+Commits: ac3b73c.
+
+- **Do:** `watch start --audio`, `record 5` of the test pattern, `analyze`.
+- **Pass:** the sound is there all along: average above −40 dB, under 10 %
+  silent. (The pattern's sound is a 1 kHz tone that gets louder for a
+  moment each second, so `analyze` finds no "sudden sound": that needs
+  quiet before it.)
+- **Record:** the sound line.
+
+### C10. The A/V offset, measured (auto)
+
+Commits: ac3b73c.
+
+- **Do:** `testing/av_offset.py make` a clip (black, a white flash and a
+  beep together at each second), `cast start` it, `record 8` with sound,
+  `testing/av_offset.py measure` the recording.
+- **Pass:** at least 4 flashes paired with beeps; sound after picture
+  within ±80 ms (the cast holds the sound back by `--av-offset`, 180 ms by
+  default). On 2026-12-08: 100 gave −89 ms twice, 220 gave +45 and +51,
+  180 gave −25 and +23 (each cast start skews the file's picture and sound
+  by up to about ±25 ms); 180 also sounded in step on the speaker.
+- **Record:** the median and the spread. If it is far from 0 over several
+  starts, change `CAST_AV_OFFSET_MS` in `vitactl.py` by that much.
+
+### C11. The desktop for a minute (auto, whole run only)
+
+Commits: 31971b9, ac3b73c, 02a55bf.
+
+- **Do:** `cast start` (the screen, its sound through the "PSVita" output),
+  the counters 60 s apart; then back to the test pattern.
+- **Pass:** at least 50 pictures shown a second, no drop for a full queue,
+  no sound underrun; the cast's log names the touchscreen's and pointer's
+  X ids; after the cast, the PC's default output is the one it was.
+- **Record:** the counters.
+
+### C12. The app in the background releases everything (semi)
+
+Commits: 02a55bf.
+
+- **Do:** with a cast and `testing/hid_events.py 15 --pad` running, the
+  user holds × and presses PS (the app goes to the background), lets go of
+  ×, then comes back to the app.
+- **Pass:** within about 0.3 s of PS, a gamepad report with no button
+  (the plugin releases everything when the app stops sending); the cast
+  goes on after coming back (the map is sent again: the cast's log says
+  "app back").
+- **Record:** the reports' times.
+
+### C13. On the desktop, by hand (semi)
+
+Commits: 31971b9, ac3b73c, 7cea219, d5cfe4e.
+
+- **Do:** `cast start --map desktop` (the profile from
+  `src/linux/cast-map.example.conf`); the user plays a video on the PC,
+  then uses the Vita: taps, drags, a long press, the right stick, the left
+  stick, L and R.
+- **Pass:** the picture is smooth and the sound clean and in step (on the
+  speaker, earphones or a Bluetooth headset); a tap clicks where tapped; a
+  long press opens the right-click menu there; the pointer stays where the
+  finger lifts; the right stick moves the pointer (a half push already
+  does), the left one scrolls (the first notch at once); L and R click where
+  the pointer is.
+- **Record:** what the user says.
+
+### C14. Editing the map (semi)
+
+Commits: 7cea219, d5cfe4e.
+
+- **Do:** with a cast running: `vitactl.py map learn test`, press START on
+  the Vita, then F5 on the PC, then Ctrl+C; `vitactl.py map edit test`,
+  change a row, Save and apply.
+- **Pass:** `~/.config/vitasync/cast-map.conf` gets `[test]` with `START =
+  KEY_F5`, comments kept; the window shows the file's values and its change
+  lands in the file and, with `cast map --show`, in the cast.
+- **Record:** the lines written.
+
+## Normal, not failures
+
+- **Video:** about 53 frames/s at 960x544 (60 at 480x272); one HID receive
+  error per detach.
+- **VitaShell's USB transfer** stops the plugin; closing it brings the
+  plugin back by itself about 5 s later, with no reboot. Twice (2026-11-25)
+  VitaShell hung for about 30 s after input during a capture; PS freed it.
+- **Cast counters:** drops "(no app)"
+  while the app is closed or in the background, and about half a second of
+  "queue full" when it goes there (TODO.md).
+- **`status`'s stick values** stay at 128 while `vitactl.py stick` runs,
+  even with an app reading the sticks; the app does get them (C4 sees them
+  on the PC). TODO.md.
+- **"N bad" in the cast counters** after `cast --bench` (C1): the bench's
+  blocks aren't messages.
+- **`status` right after `cast map`** may show the old map for up to 0.5 s
+  (the counters file is written twice a second).
+- **X with floated devices** (what the runner does) loses touch ends and
+  some button releases, though the reports are right (seen 2026-12-07):
+  which is why the C tests read hidraw, not X.
+- **The quit combo** (START + SELECT, 1 s) also reaches the PC as whatever
+  they're mapped to (Esc and Alt+Tab with the `desktop` profile). PS alone
+  only puts the app in the background: to replace its eboot, peel off its
+  LiveArea page too.
+
+## Which tests for which change
+
+| changed | tests |
+|---|---|
+| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V3, I1 to I3, Y4, the quick pass |
+| `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7 |
+| `src/VitaSync/src/audio.c`, `speaker.c` | A1, A2 |
+| `src/VitaSync/src/files.c`, `include/files.h` | F1 to F5 |
+| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12 |
+| `src/VitaCast/**` (the app) | C2 to C13 |
+| `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
+| `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
+| `src/linux/vitactl.py`: files | F1 to F5 |
+| `src/linux/vitactl.py`: cast, maps; `vitamap.py`, `cast-map.example.conf` | C1 to C14 |
+| `testing/*.py` | the tests that use them, then the quick pass |
+| The docs only | none |
+
+## Not covered here
+
+- **Can't be set off on purpose:** the file transfer that stops answering
+  and the freeze after it (TODO.md), the system keyboard's keys not
+  reaching the message box (TODO.md), a sleep during a capture.
+- **Old commits with nothing left to test:** the Windows app and its
+  tutorial (removed in 87a059f), the renames (07becda, eb87ce9), the build
+  scripts (5e1bec9, a14b6cf) beyond B1, the docs and TODO commits.
+- **Other desktops:** Wayland (the cast captures X11 only), and VAAPI on
+  other GPUs than this PC's Intel.

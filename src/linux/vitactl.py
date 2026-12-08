@@ -46,7 +46,9 @@ running):
                                        output, there while casting;
                                        --default-sink makes it the default until
                                        cast stop. --av-offset: sound held back
-                                       on the Vita (default 100 ms)
+                                       on the Vita (default 180 ms; less
+                                       with a Bluetooth headset, which
+                                       adds its own delay)
                                        --map: what the controls do (below)
   vitactl.py cast stop
   vitactl.py cast map PROFILE|FILE     change what the controls do, live
@@ -1733,7 +1735,10 @@ AU_QUIET_S = 0.003      # no more bytes for this long: the access unit is comple
 CAST_BENCH_BLOCK = CAST_MSG_MAX - 1
 CAST_RATE, CAST_CHANNELS = 48000, 2
 CAST_AUDIO_BYTES = CAST_RATE // 50 * CAST_CHANNELS * 2     # 20 ms
-CAST_AV_OFFSET_MS = 100
+# Measured 2026-12-08 (docs/TESTING.md, C10): with 100 the Vita played the
+# sound about 90 ms before the picture; 180 measured -25 to +23 ms and
+# sounded in step on the speaker.
+CAST_AV_OFFSET_MS = 180
 CAST_SINK = "psvita_cast"
 APP_STATS_V1 = ("decoded", "shown", "errors", "dropped", "last_error",
                 "decode_avg_us", "decode_max_us", "audio_xruns")

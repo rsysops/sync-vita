@@ -139,11 +139,12 @@ and wheel. Still to do:
   `sceAvcdecSetLowDelayModeNongameapp`, `sceAvcdecSetDecodeMode`,
   `sceAvcdecDecodeFlush`. `video.c` logs the delay (`first_out`,
   `delay_min`/`delay_max`) when playing the test file.
-- **Measure the A/V offset.** `--av-offset` defaults to 100 ms, chosen by
-  ear (it sounded in step on the speaker, earbuds and a Bluetooth headset).
-  Measure it: a white flash and a beep at the same time, filmed with
-  `record` (minus its own 17 ms), as in the plan. Changes if the decoder
-  delay above goes.
+- **The A/V offset with a Bluetooth headset.** `--av-offset` defaults to
+  180 ms since 2026-12-08: measured with a flash-and-beep clip (test C10:
+  100 gave the sound about 90 ms early, 180 gave -25 to +23 ms) and in step
+  by ear on the speaker. A headset adds its own delay; a per-output
+  setting, or a hint in `status`, could help. Changes if the decoder delay
+  above goes.
 - **After a drop, the picture waits for the next keyframe** (one per second,
   `-g` = the frame rate): up to 1 s frozen. A keyframe request back to the
   PC (e.g. in the app's counters, read every 0.5 s) would need an encoder
@@ -163,6 +164,9 @@ and wheel. Still to do:
   Count), for scrolling and pinching.
 - **Sound on both** the PC and the Vita: cast the default output's monitor
   instead of a null sink (`--also-local`).
+- **`status`'s sticks** stay at 128,128 during `vitactl.py stick`, even with
+  an app reading them, though the app gets them (C4). The heartbeat's
+  stick bytes (13-16) come from another read than the app's?
 - **Wayland:** screen capture is X11 only (`x11grab`).
 - **VAAPI** on this PC's Intel driver only does constant QP, and its own
   access unit delimiters are broken (`h264_metadata` inserts them instead).
@@ -174,3 +178,4 @@ and wheel. Still to do:
   Needs `vitactl.py` (`find_hidraw`), `src/linux/70-vitasync.rules` (reinstall)
   and the docs.
 * Stop screen diming & hibernation
+* Virtual Keyboard

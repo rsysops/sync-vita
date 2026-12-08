@@ -69,7 +69,7 @@ The last run each test passed in, filled in after each run (see
 | C12 | 2026-12-08 | c33fcdf | 162 |
 | C13 | 2026-12-08 | c33fcdf | 162 |
 | C14 | 2026-12-08 | c33fcdf | 162 |
-| C15 | — | — | — |
+| C15 | 2026-12-08 | e45982d | 162 |
 
 ## How to use it
 
@@ -557,7 +557,7 @@ Commits: 7cea219, d5cfe4e.
 
 ### C15. The screen stays on during a cast (semi)
 
-Commits: (this change).
+Commits: e45982d.
 
 - **Do:** in the Vita's settings (Power Save Settings), set standby to its
   shortest time. `watch stop` (the plugin keeps the screen lit itself

@@ -143,6 +143,9 @@ REPORT_ID_OUTPUT = 2      # PC -> Vita, 64 bytes on the wire
 REPORT_ID_HEARTBEAT = 1   # Vita -> PC, about every 500 ms
 HEARTBEAT_MAGIC = 0xC7
 RESEND_S = 0.1            # the plugin drops input after 1 s without reports
+# What a write or transfer gets once the Vita has left USB (VitaShell's USB
+# transfer opened, cable pulled, reboot).
+USB_GONE_ERRNOS = (errno.ENODEV, errno.EPROTO, errno.ESHUTDOWN)
 SCREEN_W, SCREEN_H = 960, 544
 AUDIO_DEVICE = "hw:CARD=PSVita,DEV=0"   # the plugin's USB sound card (build 101+)
 # How much later the sound reaches the PC than the picture of the same moment
@@ -212,10 +215,13 @@ def find_video():
     return None
 
 
+NO_HIDRAW = "Vita not found (no 054c:1337 hidraw). Is the plugin running? Check lsusb."
+
+
 def need_hidraw():
     dev = find_hidraw()
     if not dev:
-        raise VitaError("Vita not found (no 054c:1337 hidraw). Is the plugin running? Check lsusb.")
+        raise VitaError(NO_HIDRAW)
     return dev
 
 
@@ -224,6 +230,8 @@ def open_hidraw(dev, flags):
         return os.open(dev, flags)
     except PermissionError:
         raise VitaError(f"no permission on {dev}; {UDEV_HINT}")
+    except FileNotFoundError:   # gone since find_hidraw()
+        raise VitaError(NO_HIDRAW)
 
 
 # ---- video (watch) ----
@@ -1062,12 +1070,19 @@ def report(buttons=0, lx=128, ly=128, rx=128, ry=128, fingers=None, forces=None)
 
 
 NEUTRAL = report()
+LEFT_AFTER_INPUT = "vitactl: the Vita left USB after the input; the release wasn't sent (harmless)"
 
 
 def send(steps):
     """steps: list of (report, seconds). Each report is resent every 100 ms
-    for its duration; a neutral report always ends the command."""
+    for its duration; a neutral report always ends the command.
+    If the Vita leaves USB during the input, that's an error; if it leaves
+    only after (a press that opens VitaShell's USB transfer), the missing
+    release is harmless: the plugin drops input after 1 s without reports."""
     fd = open_hidraw(need_hidraw(), os.O_WRONLY)
+    start = time.time()
+    total_ms = round(sum(secs for _, secs in steps) * 1000)
+    gone = False
     try:
         for rep, secs in steps:
             end = time.time() + secs
@@ -1077,9 +1092,29 @@ def send(steps):
                 if left <= 0:
                     break
                 time.sleep(min(RESEND_S, left))
+    except OSError as e:
+        if e.errno not in USB_GONE_ERRNOS:
+            raise
+        gone = True
+        done_ms = round((time.time() - start) * 1000)
+        if done_ms < total_ms - 5:
+            raise VitaError(f"the Vita left USB during the input (after {done_ms} of {total_ms} ms)")
+        # Only the last resend failed: the input was complete.
+        print(LEFT_AFTER_INPUT, file=sys.stderr)
     finally:
-        os.write(fd, NEUTRAL)
-        os.close(fd)
+        try:
+            if not gone:
+                try:
+                    os.write(fd, NEUTRAL)
+                except OSError as e:
+                    if e.errno not in USB_GONE_ERRNOS:
+                        raise
+                    print(LEFT_AFTER_INPUT, file=sys.stderr)
+        finally:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
 
 
 def parse_buttons(names):
@@ -1484,7 +1519,7 @@ class VitaUsb:
         except OSError as e:
             if e.errno == errno.ETIMEDOUT:
                 raise FilesError(0x8001003C, "USB")
-            if e.errno in (errno.ENODEV, errno.EPROTO, errno.ESHUTDOWN):
+            if e.errno in USB_GONE_ERRNOS:
                 raise VitaError("the Vita went away (USB transfer opened, or unplugged)")
             raise VitaError(f"USB transfer failed: {e}")
 

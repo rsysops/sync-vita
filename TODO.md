@@ -61,11 +61,6 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   logging which hook fires during a tap on each dialog. Buttons work: × takes
   two presses there, but so it does by hand (the first press only shows
   the focus).
-- **`vitactl.py press` crashes if the Vita leaves USB during the press.**
-  `press SELECT` opening VitaShell's USB transfer (test Y4, 2026-12-08):
-  the press went through, then the release write failed with a Python
-  traceback (`OSError: [Errno 19] No such device` in `send()`). Catch
-  ENODEV there and say "the Vita left USB" instead.
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 

@@ -122,7 +122,6 @@ probe flavour writes its lines directly instead.
   to fire: `cancel_in()`/`cancel_out()` in `files.c` reuse the request
   after 100 ms even if SceUdcd hasn't returned it (counted as "cancels not
   returned").
-- Show dates in the PC's local time (the Vita reports UTC).
 - `push`/`pull` resuming at an offset (GET already takes one).
 
 ## Cast (PC to Vita)

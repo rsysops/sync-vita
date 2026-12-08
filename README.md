@@ -197,7 +197,7 @@ the game.
 - An interrupted copy never leaves half a file in place of the old one.
 - Speed: about 10 MB/s to the Vita and 15 MB/s from it. The video keeps
   running meanwhile.
-- Dates are shown as the Vita reports them, in UTC.
+- Dates are shown in the PC's local time (the Vita stores them in UTC).
 
 ### Cast to the Vita
 

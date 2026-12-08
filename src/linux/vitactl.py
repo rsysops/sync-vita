@@ -121,6 +121,7 @@ import struct
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 
 # SceCtrl bit values. The first 16 bits go in report bytes 1-2.
 BUTTONS = {
@@ -1603,7 +1604,7 @@ class VitaFiles(VitaUsb):
                 if magic == FILES_RESP_MAGIC and seq == self.seq:
                     y, mo, d, h, mi, sec = struct.unpack_from("<HBBBBB", data, 24)
                     return {"status": status, "mode": mode, "size": size,
-                            "mtime": f"{y:04d}-{mo:02d}-{d:02d} {h:02d}:{mi:02d}" if y else ""}
+                            "mtime": vita_time(y, mo, d, h, mi, sec)}
         raise FilesError(0x8001003C, "no answer from the plugin")
 
     def check(self, r, what):
@@ -1634,7 +1635,7 @@ class VitaFiles(VitaUsb):
             y, mo, d, h, mi, sec = struct.unpack_from("<HBBBBB", data, off + 16)
             name = data[off + 24:off + 24 + name_len].decode("utf-8", "replace")
             entries.append({"name": name, "is_dir": bool(is_dir), "size": size,
-                            "mtime": f"{y:04d}-{mo:02d}-{d:02d} {h:02d}:{mi:02d}" if y else ""})
+                            "mtime": vita_time(y, mo, d, h, mi, sec)})
             off += 24 + name_len
         return entries, bool(r["mode"] & 0x80000000)
 
@@ -1714,6 +1715,17 @@ def confirm(question, yes):
     if not sys.stdin.isatty():
         raise VitaError(f"{question}: not done (no terminal to confirm; add --yes)")
     return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+
+
+def vita_time(y, mo, d, h, mi, sec):
+    """A date from the Vita (UTC) in the PC's local time, "" if unset."""
+    if not y:
+        return ""
+    try:
+        t = datetime(y, mo, d, h, mi, sec, tzinfo=timezone.utc).astimezone()
+    except ValueError:      # a date the Vita got wrong: show it raw
+        return f"{y:04d}-{mo:02d}-{d:02d} {h:02d}:{mi:02d}"
+    return t.strftime("%Y-%m-%d %H:%M")
 
 
 def describe(st):

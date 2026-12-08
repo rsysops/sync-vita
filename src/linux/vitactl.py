@@ -2999,16 +2999,17 @@ def cmd_map_learn(args):
     try:
         if not map_send_request(learn_map()):
             raise VitaError("the cast didn't take the learning map")
-        print(f"Learning profile [{profile}] of {path}. On the Vita, press a button, the "
-              "D-pad, a rear touchpad corner, or hold a finger still on the screen; "
-              "Ctrl+C when done.")
+        print(f"Learning profile [{profile}] of {path}. Ctrl+C when done.")
         events = xi_events(xi)
         while True:
             while select.select([fd], [], [], 0)[0]:    # what came meanwhile
                 os.read(fd, 4096)
+            print("Waiting for a control on the Vita: a button, the D-pad, a rear "
+                  "touchpad corner, or a finger held still on the screen…", flush=True)
             key = learn_wait_control(fd, buttons, axes)
-            print(f"{key} ({MAP_LABELS[key]}) is {current['text'][key]}: press a key, "
-                  "a combination or a mouse button on the PC (Enter keeps it, "
+            label = "" if MAP_LABELS[key] == key else f" ({MAP_LABELS[key]})"
+            print(f"{key}{label}: now {current['text'][key]}. Waiting for the PC: press "
+                  "a key, a combination or a mouse button (Enter keeps it, "
                   "Backspace: none)", flush=True)
             target = learn_wait_target(events)
             if target:
@@ -3017,7 +3018,7 @@ def cmd_map_learn(args):
                 changed += 1
                 print(f"  {key} = {target}")
             else:
-                print("  kept")
+                print(f"  kept {current['text'][key]}")
     except KeyboardInterrupt:
         print()
     finally:

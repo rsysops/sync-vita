@@ -163,13 +163,6 @@ and wheel. Still to do:
   second (crackles) and the picture fell further behind. Fine with `watch`
   stopped. `cast start` could warn when `watch` runs, or the cast could
   default to `--encoder vaapi`.
-- **`map learn`'s prompt is unclear.** "START (START) is MOUSE_LEFT: press
-  a key…" reads as if MOUSE_LEFT had just been learned; it is the current
-  value, and nothing says the script now waits for the PC (a second START
-  press then is ignored). Say e.g. "START: now MOUSE_LEFT. Waiting for the
-  PC: press a key, a combination or a mouse button (Enter keeps it,
-  Backspace: none)", and "Waiting for a control on the Vita…" before each
-  Vita press.
 - **After a drop, the picture waits for the next keyframe** (one per second,
   `-g` = the frame rate): up to 1 s frozen. A keyframe request back to the
   PC (e.g. in the app's counters, read every 0.5 s) would need an encoder

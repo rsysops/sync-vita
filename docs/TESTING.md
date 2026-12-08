@@ -69,6 +69,7 @@ The last run each test passed in, filled in after each run (see
 | C12 | 2026-12-08 | c33fcdf | 162 |
 | C13 | 2026-12-08 | c33fcdf | 162 |
 | C14 | 2026-12-08 | c33fcdf | 162 |
+| C15 | — | — | — |
 
 ## How to use it
 
@@ -554,6 +555,24 @@ Commits: 7cea219, d5cfe4e.
   lands in the file and, with `cast map --show`, in the cast.
 - **Record:** the lines written.
 
+### C15. The screen stays on during a cast (semi)
+
+Commits: (this change).
+
+- **Do:** in the Vita's settings (Power Save Settings), set standby to its
+  shortest time. `watch stop` (the plugin keeps the screen lit itself
+  while the video or sound streams, which would hide the app's part).
+  `cast start` with a video playing on the PC; leave the
+  Vita untouched for longer than that time. Then `cast stop` with the app
+  still open and wait until the screen is off, then `cast start` again.
+- **Pass:** during the cast the screen stays bright and the Vita doesn't go
+  to standby. After `cast stop` the screen dims, then turns off, but the
+  Vita stays out of standby. On the next `cast start` the screen lights up
+  by itself. The app's log (`ux0:data/VitaSyncCast/log.txt`) has
+  "stream: screen kept on (display on = 0x00000000)" and "stream stopped:
+  screen may dim" at each switch.
+- **Record:** what the user sees, the log lines.
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272); one HID receive
@@ -588,7 +607,7 @@ Commits: 7cea219, d5cfe4e.
 | `src/VitaSync/src/audio.c`, `speaker.c` | A1, A2 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F5 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12 |
-| `src/VitaCast/**` (the app) | C2 to C13 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F5 |

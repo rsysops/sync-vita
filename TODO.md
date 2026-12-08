@@ -194,6 +194,5 @@ and wheel. Still to do:
   could become VitaSync's own (any value Sony doesn't use, e.g. `0x5653`).
   Needs `vitactl.py` (`find_hidraw`), `src/linux/70-vitasync.rules` (reinstall)
   and the docs.
-* Stop screen diming & hibernation
 * Virtual Keyboard
 * PS button

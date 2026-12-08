@@ -76,6 +76,17 @@ static int quit_requested(void)
 	return now_us() - held_since >= QUIT_HOLD_US;
 }
 
+/* Keeps the Vita out of standby; with screen != 0 also keeps the screen lit
+ * (no dimming, no OLED off), as the plugin does while it captures. */
+static void keep_awake(int screen)
+{
+	sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+	if (screen) {
+		sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_OLED_OFF);
+		sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_OLED_DIMMING);
+	}
+}
+
 /* ---- Test file (no plugin) ---- */
 
 /* Reads the whole file into a memory block. Returns its size, or < 0. */
@@ -131,7 +142,7 @@ static void play_file(const unsigned char *data, int size)
 				return;
 			video_decode(data + pos, end - pos, pts++, 1);
 			video_wait_shown();
-			sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+			keep_awake(1);
 			frames++;
 			pos = end;
 		}
@@ -155,6 +166,8 @@ static void play_file(const unsigned char *data, int size)
 static void play_live(void)
 {
 	struct vsc_app_stats rep;
+	uint32_t last_shown = 0;
+	int live = 0;
 	int ret = audio_init();
 
 	if (ret < 0)
@@ -170,7 +183,27 @@ static void play_live(void)
 	while (!quit_requested()) {
 		live_get_stats(&rep);
 		vsc_report(&rep);
-		sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+		/* Pictures shown since the last report: a cast is running, keep
+		 * the screen lit. Without one (grey screen) let it dim and turn
+		 * off, but stay out of standby as before. */
+		if (rep.shown != last_shown) {
+			if (!live) {
+				/* Lights a screen that dimmed or went dark
+				 * while nothing came: the tick undoes the
+				 * dimming, but an OLED already off stays off
+				 * without the display-on request (seen
+				 * 2026-12-08). */
+				sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+				ret = scePowerRequestDisplayOn();
+				log_line("stream: screen kept on (display on = 0x%08X)", ret);
+				live = 1;
+			}
+		} else if (live) {
+			log_line("stream stopped: screen may dim");
+			live = 0;
+		}
+		last_shown = rep.shown;
+		keep_awake(live);
 		sceKernelDelayThread(REPORT_US);
 	}
 	input_stop();

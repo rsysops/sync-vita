@@ -36,25 +36,25 @@ The last run each test passed in, filled in after each run (see
 | Quick pass | 2026-12-08 | d5cfe4e | 162 |
 | B1 | 2026-12-08 | d5cfe4e | 162 |
 | B2 | 2026-12-08 | d5cfe4e | 162 |
-| B3 | — | | |
+| B3 | 2026-12-08 | c33fcdf | 162 |
 | V1 | 2026-12-08 | d5cfe4e | 162 |
 | V2 | 2026-12-08 | d5cfe4e | 162 |
 | V3 | 2026-12-08 | d5cfe4e | 162 |
 | A1 | 2026-12-08 | d5cfe4e | 162 |
-| A2 | — | | |
-| I1 | — | | |
+| A2 | 2026-12-08 | c33fcdf | 162 |
+| I1 | 2026-12-08 | c33fcdf | 162 |
 | I2 | 2026-12-08 | d5cfe4e | 162 |
 | I3 | 2026-12-08 | d5cfe4e | 162 |
-| I4 | — | | |
+| I4 | 2026-12-08 | c33fcdf | 162 |
 | F1 | 2026-12-08 | d5cfe4e | 162 |
 | F2 | 2026-12-08 | d5cfe4e | 162 |
 | F3 | 2026-12-08 | d5cfe4e | 162 |
 | F4 | 2026-12-08 | d5cfe4e | 162 |
 | F5 | 2026-12-08 | d5cfe4e | 162 |
-| Y1 | — | | |
-| Y2 | — | | |
-| Y3 | — | | |
-| Y4 | — | | |
+| Y1 | 2026-12-08 | c33fcdf | 162 |
+| Y2 | 2026-12-08 | c33fcdf | 162 |
+| Y3 | 2026-12-08 | c33fcdf | 162 |
+| Y4 | 2026-12-08 | c33fcdf | 162 |
 | C1 | 2026-12-08 | d5cfe4e | 162 |
 | C2 | 2026-12-08 | d5cfe4e | 162 |
 | C3 | 2026-12-08 | d5cfe4e | 162 |
@@ -64,11 +64,11 @@ The last run each test passed in, filled in after each run (see
 | C7 | 2026-12-08 | d5cfe4e | 162 |
 | C8 | 2026-12-08 | d5cfe4e | 162 |
 | C9 | 2026-12-08 | d5cfe4e | 162 |
-| C10 | — | | |
+| C10 | 2026-12-08 | c33fcdf | 162 |
 | C11 | 2026-12-08 | d5cfe4e | 162 |
-| C12 | — | | |
-| C13 | — | | |
-| C14 | — | | |
+| C12 | 2026-12-08 | c33fcdf | 162 |
+| C13 | 2026-12-08 | c33fcdf | 162 |
+| C14 | 2026-12-08 | c33fcdf | 162 |
 
 ## How to use it
 
@@ -525,7 +525,10 @@ Commits: 02a55bf.
 Commits: 31971b9, ac3b73c, 7cea219, d5cfe4e.
 
 - **Do:** `cast start --map desktop` (the profile from
-  `src/linux/cast-map.example.conf`); the user plays a video on the PC,
+  `src/linux/cast-map.example.conf`), with `watch` stopped (both at once
+  starve the PC's CPU: the sound crackles); the user sends the player's
+  sound to the "PSVita" output (it isn't the default without
+  `--default-sink`) and plays a video on the PC,
   then uses the Vita: taps, drags, a long press, the right stick, the left
   stick, L and R.
 - **Pass:** the picture is smooth and the sound clean and in step (on the

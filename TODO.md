@@ -48,6 +48,11 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   copies. Also check whether the game's own frame rate drops while an
   overlay shows during a capture (System Shock's counter read 42 with the
   volume bar up, 60 before), against the same with `watch stop`.
+- **`watch` doesn't survive VitaShell's USB transfer.** When the Vita
+  leaves USB (SELECT set to USB in VitaShell), `watch` stops; once USB
+  transfer is closed and `054c:1337` is back (4.7 s, test Y4, 2026-12-08,
+  build 162), it stays stopped and needs a `watch start`. It could wait
+  for the device and restart by itself, as input already does.
 
 ## Input
 
@@ -61,6 +66,11 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   logging which hook fires during a tap on each dialog. Buttons work: × takes
   two presses there, but so it does by hand (the first press only shows
   the focus).
+- **`vitactl.py press` crashes if the Vita leaves USB during the press.**
+  `press SELECT` opening VitaShell's USB transfer (test Y4, 2026-12-08):
+  the press went through, then the release write failed with a Python
+  traceback (`OSError: [Errno 19] No such device` in `send()`). Catch
+  ENODEV there and say "the Vita left USB" instead.
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 
@@ -144,7 +154,32 @@ and wheel. Still to do:
   100 gave the sound about 90 ms early, 180 gave -25 to +23 ms) and in step
   by ear on the speaker. A headset adds its own delay; a per-output
   setting, or a hint in `status`, could help. Changes if the decoder delay
-  above goes.
+  above goes. Against the PC's own screen, the Vita's sound now comes
+  80 ms later than with 100 (noticed by ear on 2026-12-08, C13): in step
+  with the Vita's picture, but the whole cast feels further behind.
+- **The PC's mouse pointer is hidden after the plugin connects.** After a
+  reboot + henlo (test B3, 2026-12-08, build 162), the pointer was
+  invisible though nothing was sent (no X event from the Vita's devices,
+  only DeviceChanged on ids 16 and 17 as they appeared); it still worked
+  (hover highlights) and came back only when the cursor was reset (opening
+  Cinnamon's menu). Floating the touchscreen didn't bring it back;
+  reattaching it afterwards didn't hide it again. So it's the devices
+  appearing (the absolute "SONY PSVita" or the touchscreen), not their
+  use, unlike what the README says. Check which device triggers it, and
+  whether Cinnamon (muffin) hides the cursor on a touch device added.
+- **A desktop cast and `watch` together starve the PC's CPU.** With both
+  running and a video in Brave (C13, 2026-12-08): x264 228 %, Brave 200 %,
+  watch 43 %, load 16 on 8 cores; the Vita's sound underran ~1.5 times a
+  second (crackles) and the picture fell further behind. Fine with `watch`
+  stopped. `cast start` could warn when `watch` runs, or the cast could
+  default to `--encoder vaapi`.
+- **`map learn`'s prompt is unclear.** "START (START) is MOUSE_LEFT: press
+  a key…" reads as if MOUSE_LEFT had just been learned; it is the current
+  value, and nothing says the script now waits for the PC (a second START
+  press then is ignored). Say e.g. "START: now MOUSE_LEFT. Waiting for the
+  PC: press a key, a combination or a mouse button (Enter keeps it,
+  Backspace: none)", and "Waiting for a control on the Vita…" before each
+  Vita press.
 - **After a drop, the picture waits for the next keyframe** (one per second,
   `-g` = the frame rate): up to 1 s frozen. A keyframe request back to the
   PC (e.g. in the app's counters, read every 0.5 s) would need an encoder
@@ -179,3 +214,4 @@ and wheel. Still to do:
   and the docs.
 * Stop screen diming & hibernation
 * Virtual Keyboard
+* PS button

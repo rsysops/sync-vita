@@ -58,7 +58,7 @@ The last run each test passed in, filled in after each run (see
 | Y4 | 2026-12-08 | 7ecda79 | 162 |
 | C1 | 2026-12-08 | d5cfe4e | 162 |
 | C2 | 2026-12-08 | d5cfe4e | 162 |
-| C3 | 2026-12-08 | d5cfe4e | 162 |
+| C3 | 2026-12-09 | 2e906ad | 171 |
 | C4 | 2026-12-08 | d5cfe4e | 162 |
 | C5 | 2026-12-08 | d5cfe4e | 162 |
 | C6 | 2026-12-08 | d5cfe4e | 162 |
@@ -73,6 +73,7 @@ The last run each test passed in, filled in after each run (see
 | C15 | 2026-12-08 | e45982d | 162 |
 | C16 | 2026-12-08 | 0dcf032 | 162 |
 | C17 | 2026-12-09 | 10c41a9 | 168 |
+| C18 | 2026-12-09 | 2e906ad | 171 |
 
 ## How to use it
 
@@ -637,7 +638,7 @@ button, which the plugin's read of the controls doesn't see.
 
 ### C18. The idle screen (semi)
 
-Commits: 911cb35, and the next one (STOP taken for a timeout).
+Commits: 911cb35, 2e906ad.
 
 - **Do:** `watch start`, no cast; open the app. Two shots 0.3 s apart.
   `cast start --test`, 3 s, `cast stop`, a shot within 1 s and another

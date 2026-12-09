@@ -2,7 +2,8 @@
 
 The PS Vita side of VitaSync: a taiHEN kernel plugin (`VitaSync.skprx`) that
 turns the Vita's USB port into one USB device, `054c:1337`, named "PSVita".
-How to install and use it: [the main README](../../README.md).
+How to install and use it: [the main README](../../README.md). To build it:
+[BUILD.md](../../BUILD.md).
 
 It grew from **xerpi**'s [vita-udcd-uvc](https://github.com/xerpi/vita-udcd-uvc),
 through **jeff**'s [VitaSync](https://github.com/jeff20001-new/VitaSync).

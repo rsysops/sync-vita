@@ -205,10 +205,6 @@ and wheel. Still to do:
 
 ## Small things
 
-* The USB product ID `0x1337` comes from vita-udcd-uvc (`UVC_USB_PID`); it
-  could become VitaSync's own (any value Sony doesn't use, e.g. `0x5653`).
-  Needs `vitactl.py` (`find_hidraw`), `src/linux/70-vitasync.rules` (reinstall)
-  and the docs.
 * Background screen in the app when casting is off on the PC + hints
 * Versioning for all release components + versioning sync
 
@@ -232,15 +228,20 @@ of the same device a control presses.
   vendors, whatever the product ID, that has an Xbox 360 interface
   (vendor class `FF/5D/01`: `modinfo xpad`). Sony's `054c` isn't among
   them; `1209` (pid.codes, free for open-source projects) is. So: a
-  pid.codes product ID for VitaSync (which also settles "USB product ID
-  `0x1337`" under Small things), one more interface `FF/5D/01` with an
+  pid.codes product ID for VitaSync, one more interface `FF/5D/01` with an
   interrupt endpoint each way, and the 360's 20-byte input report
   (buttons, sticks, two analog triggers; rumble comes back on the OUT
   endpoint). `xpad` claims only that interface: video, files, cast and
   the other HID devices keep their drivers, and nothing pretends to be
   Microsoft. Check first that the Vita's USB controller has two
   endpoints left (7 interfaces now). Windows would also take it, through
-  the Microsoft OS descriptors third-party 360 pads use.
+  the Microsoft OS descriptors third-party 360 pads use. Also check first
+  that a plugin can set the vendor at all: `idVendor` is 0 in
+  `usb_descriptors.h` and the Vita fills in `054c`, while
+  `ksceUdcdActivate` only takes a product ID. This is the only reason to
+  leave `0x1337` (vita-udcd-uvc's `UVC_USB_PID`): another product ID
+  under Sony's `054c` would change nothing but the number (dropped from
+  Small things on 2026-12-09).
 - **Xbox One.** `xpad` handles it too (`FF/47/D0`), but its protocol (GIP)
   needs a start-up handshake, for nothing more than the 360 on a PC.
 - **DualShock 4.** `hid-playstation` takes only Sony's own IDs

@@ -37,6 +37,7 @@
 #include "uac.h"
 #include "audio.h"
 #include "speaker.h"
+#include "wake.h"
 
 /* ---- USB side ---- */
 #define REQ_PACKETS	8			/* packets per request (8 ms) */
@@ -298,9 +299,9 @@ static int usb_thread(SceSize args, void *argp)
 			resend = 0;
 			wait_since = 0;
 			streaming = 1;
-			/* Counts as activity: lights a screen that had gone dim
-			 * or dark, so the capture isn't of a sleeping Vita. */
-			ksceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+			/* Lights a screen that had gone dim or dark, so the
+			 * capture isn't of a sleeping Vita. */
+			screen_wake();
 			next_awake = 0;
 		}
 

@@ -17,6 +17,7 @@
 #include "files.h"
 #include "cast.h"
 #include "speaker.h"
+#include "wake.h"
 
 /* Debug log (make DEBUG=1): lines are buffered and written to
  * ux0:dump/VitaSync_log.txt by DFLUSH(), or by DFLUSH_SAFE() once VitaShell's
@@ -980,13 +981,13 @@ static void pc_hid_send_input_heartbeat(void)
 	files_heartbeat(&hb[5], &hb[6], &hb[58]);
 	hb[63] =
 #if defined(PLANES_PROBE)
-		170;
+		173;
 #elif defined(USB_PROBE)
-		169;
+		172;
 #else
-		168;
+		171;
 #endif
-	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only), 129 no quit-the-game (report byte 18 ignored: ksceAppMgrKillProcess crashed the Vita), 130 = 129 + USB probe (test only), 131 = 129 + display planes probe (test only), 132 pushed files readable by apps (created 0777, was 6: system only), 133 = 132 + USB probe (test only), 134 = 132 + display planes probe (test only), 135 file thread state in the heartbeat (bytes 5, 6, 58), 136 = 135 + USB probe (test only), 137 = 135 + display planes probe (test only), 138 cast interface 6 (bulk OUT, counted only), 139 = 138 + USB probe (test only), 140 = 138 + display planes probe (test only), 141 cast messages queued for the VitaSync Cast app (syscalls), 142 = 141 + USB probe (test only), 143 = 141 + display planes probe (test only), 144 = 141 with the queue taken at the app's first vsc_open, 64 KiB messages (141 stopped taiHEN from starting), 145 = 144 + USB probe (test only), 146 = 144 + display planes probe (test only), 147 cast protocol 2 (64-byte app counters, for sound), 148 = 147 + USB probe (test only), 149 = 147 + display planes probe (test only), 150 cast gamepad and touchscreen (HID report IDs 3 and 4, vsc_input), 151 = 150 + USB probe (test only), 152 = 150 + display planes probe (test only), 153 = 150 with the touch released where it was (not at 0,0: the PC pointer jumped to the corner), 154 = 153 + USB probe (test only), 155 = 153 + display planes probe (test only), 156 cast mouse and keyboard (HID report IDs 5 and 6, protocol 4), 157 = 156 + USB probe (test only), 158 = 156 + display planes probe (test only), 159 relative mouse for the sticks (HID report ID 7, protocol 5), 160 = 159 + USB probe (test only), 161 = 159 + display planes probe (test only), 162 = 159 with the absolute mouse's application usage Pointer (159: Linux merged both mice into one device), 163 = 162 + USB probe (test only), 164 = 162 + display planes probe (test only), 165 the PS button to the cast app (vsc_input returns it; withdrawn: read in the app's process, it never saw PS), 166 = 165 + USB probe (test only), 167 = 165 + display planes probe (test only), 168 = 165 with PS read in uvc_thread, 169 = 168 + USB probe (test only), 170 = 168 + display planes probe (test only) */
+	/* build id: 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita sound, 101 one audio request in flight, 105 = 101 + awake during sound capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker plays during sound capture, 108 system event probe (test only), 109 = probe + 110's fix (test only), 110 no video frame pending at sleep/reboot, 111 steps aside for VitaShell's USB transfer (StopCurrentInternal hook), frame released at video stop, 112 USB probe (test only), 113 retake 5 s after MTP restarts, 114 = 113 + USB probe (test only), 115 video stop detected (frame unread 1 s), 116 = 115 + USB probe (test only), 117 no 2 ms wait after IFTU, 118 = 117 + USB probe (test only), 119 file transfer over USB (interface 5), 120 = 119 + USB probe (test only), 121 = 119 with 5 s file timeouts, 122 = 121 + USB probe (test only), 123 = 121 + button input leaves the sticks alone, stick input exact, 124 = 123 + USB probe (test only), 125 = 123 + display planes probe (test only), 126 system overlay (keyboard, volume, notifications) blended over the app, 127 = 126 + USB probe (test only), 128 = 126 + display planes probe (test only), 129 no quit-the-game (report byte 18 ignored: ksceAppMgrKillProcess crashed the Vita), 130 = 129 + USB probe (test only), 131 = 129 + display planes probe (test only), 132 pushed files readable by apps (created 0777, was 6: system only), 133 = 132 + USB probe (test only), 134 = 132 + display planes probe (test only), 135 file thread state in the heartbeat (bytes 5, 6, 58), 136 = 135 + USB probe (test only), 137 = 135 + display planes probe (test only), 138 cast interface 6 (bulk OUT, counted only), 139 = 138 + USB probe (test only), 140 = 138 + display planes probe (test only), 141 cast messages queued for the VitaSync Cast app (syscalls), 142 = 141 + USB probe (test only), 143 = 141 + display planes probe (test only), 144 = 141 with the queue taken at the app's first vsc_open, 64 KiB messages (141 stopped taiHEN from starting), 145 = 144 + USB probe (test only), 146 = 144 + display planes probe (test only), 147 cast protocol 2 (64-byte app counters, for sound), 148 = 147 + USB probe (test only), 149 = 147 + display planes probe (test only), 150 cast gamepad and touchscreen (HID report IDs 3 and 4, vsc_input), 151 = 150 + USB probe (test only), 152 = 150 + display planes probe (test only), 153 = 150 with the touch released where it was (not at 0,0: the PC pointer jumped to the corner), 154 = 153 + USB probe (test only), 155 = 153 + display planes probe (test only), 156 cast mouse and keyboard (HID report IDs 5 and 6, protocol 4), 157 = 156 + USB probe (test only), 158 = 156 + display planes probe (test only), 159 relative mouse for the sticks (HID report ID 7, protocol 5), 160 = 159 + USB probe (test only), 161 = 159 + display planes probe (test only), 162 = 159 with the absolute mouse's application usage Pointer (159: Linux merged both mice into one device), 163 = 162 + USB probe (test only), 164 = 162 + display planes probe (test only), 165 the PS button to the cast app (vsc_input returns it; withdrawn: read in the app's process, it never saw PS), 166 = 165 + USB probe (test only), 167 = 165 + display planes probe (test only), 168 = 165 with PS read in uvc_thread, 169 = 168 + USB probe (test only), 170 = 168 + display planes probe (test only), 171 the screen lit when the video or sound starts (display-on request), 172 = 171 + USB probe (test only), 173 = 171 + display planes probe (test only) */
 
 	ep2_try_send(hb, 64);
 	touch_patched_reads[SCE_TOUCH_PORT_FRONT] = 0;
@@ -2493,6 +2494,7 @@ static int uvc_thread(SceSize args, void *argp)
 	unsigned int seen_rx = rx_sequence;
 	SceUInt64 last_rx_change = last_hb;
 	SceUInt64 next_power_tick = 0;
+	int was_streaming = 0;	/* stream as last seen, for the wake at start */
 
 	while (uvc_thread_run) {
 		unsigned int out_bits;
@@ -2509,6 +2511,19 @@ static int uvc_thread(SceSize args, void *argp)
 		pc_control_apply();
 
 		SceUInt64 now = ksceKernelGetSystemTimeWide();
+
+		/* The video starts (the PC's commit, set from a USB callback):
+		 * light a screen that went dim or dark, or the PC would record
+		 * a frozen picture. The keep-awake ticks below follow at once. */
+		{
+			int streaming = stream;
+
+			if (streaming && !was_streaming && !going_down) {
+				screen_wake();
+				next_power_tick = 0;
+			}
+			was_streaming = streaming;
+		}
 
 		/* Garde-eveil : pendant le streaming, annule TOUS les
 		 * minuteurs d'economie d'energie du systeme (veille auto,

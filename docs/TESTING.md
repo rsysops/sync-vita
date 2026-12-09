@@ -40,6 +40,7 @@ The last run each test passed in, filled in after each run (see
 | V1 | 2026-12-08 | d5cfe4e | 162 |
 | V2 | 2026-12-08 | d5cfe4e | 162 |
 | V3 | 2026-12-08 | d5cfe4e | 162 |
+| V4 | — | | |
 | A1 | 2026-12-08 | d5cfe4e | 162 |
 | A2 | 2026-12-08 | c33fcdf | 162 |
 | I1 | 2026-12-08 | c33fcdf | 162 |
@@ -203,6 +204,21 @@ Commits: bf04255.
 - **Do:** `watch stop`, 1.5 s, then `hold L 1500` and `status` during it.
 - **Pass:** "console sees: L".
 - **Record:** the line.
+
+### V4. `watch start` lights a dark screen (semi)
+
+Commits: (this change).
+
+- **Do:** `watch stop`, no cast. Open the VitaSync Cast app and leave it on
+  its grey screen: it keeps the Vita out of standby while the screen dims,
+  then goes dark (as in C15). Leave the Vita untouched until the screen is
+  off, then `$VITACTL watch start` (video only), and `$VITACTL press PS`
+  a few seconds later. Then `watch stop`, wait until the screen is off
+  again, and do the same with `watch start --audio`.
+- **Pass:** both times the Vita's screen lights by itself within about a
+  second of `watch start`, without a touch, and the PC's picture is live:
+  after `press PS` the capture shows the LiveArea, not a frozen frame.
+- **Record:** what the user sees, the build `status` gives.
 
 ## A: the Vita's sound
 
@@ -650,9 +666,9 @@ button, which the plugin's read of the controls doesn't see.
 
 | changed | tests |
 |---|---|
-| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V3, I1 to I3, Y4, the quick pass |
+| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V4, I1 to I3, Y4, the quick pass |
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7 |
-| `src/VitaSync/src/audio.c`, `speaker.c` | A1, A2 |
+| `src/VitaSync/src/audio.c`, `speaker.c` | A1, A2, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F5 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 |
 | `src/VitaCast/**` (the app) | C2 to C13, C15 to C17 |

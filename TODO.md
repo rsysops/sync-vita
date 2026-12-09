@@ -28,9 +28,6 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
 
 ## Video
 
-- **Wake the Vita when the video starts.** A Vita already asleep when
-  `watch start` runs records a frozen screen (sound capture wakes it since
-  build 105; the video path doesn't).
 - **The Vita won't sleep during a capture.** With `watch` running, a short
   press on the power button doesn't put the Vita to sleep: the PS button
   stays blue and the capture goes on after unlocking (seen 2026-11-24 on

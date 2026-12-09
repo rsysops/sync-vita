@@ -1361,7 +1361,9 @@ def cmd_status():
         console |= hb[9]
     note = "" if build >= 96 else " (SELECT, START and D-pad not reported)"
     emulation = f" (stick emulation {'on' if hb[29] & 0x20 else 'off'})" if build >= 123 else ""
-    print(f"console sees: {button_names(console & 0xFFFF)}{note}; "
+    # The kernel buttons too (PS, VOL+, VOL-): the plugin's read sees a
+    # real PS, locked or not, but not vitactl's emulated one (2026-12-09).
+    print(f"console sees: {button_names(console)}{note}; "
           f"sticks L {hb[13]},{hb[14]} R {hb[15]},{hb[16]}{emulation}")
     if build >= 126 and hb[21]:
         print("system overlay (keyboard, volume, notifications): " +

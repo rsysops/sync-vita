@@ -31,18 +31,28 @@
  *
  * Plugin -> app: syscalls (library VitaSyncCast, include/cast.h), one
  * message at a time, oldest first.
- * Plugin -> PC: vendor control request CAST_REQ_STATS (0xC1, interface 6)
- * answers struct cast_stats.
+ * Plugin -> PC: vendor control requests (0xC1, interface 6):
+ * CAST_REQ_STATS answers struct cast_stats; CAST_REQ_VERSION (protocol 6)
+ * answers struct cast_version.
+ *
+ * Two protocol numbers: CAST_PROTOCOL is what the PC sees (cast_stats);
+ * VSC_PROTOCOL is what vsc_open() returns to the app. An app goes live
+ * only when vsc_open() returns the number it was built with, so
+ * VSC_PROTOCOL changes only when the app's side changes: protocol 6 is
+ * PC-side only, and a 01.03 app still runs on a plugin that speaks it.
  */
 
 #include <stdint.h>
 
-#define CAST_PROTOCOL		5	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
+#define CAST_PROTOCOL		6	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
 				 * 4: mouse and keyboard reports, INPUT_MAP (build 156),
-				 * 5: relative mouse, sticks as pointer or wheel (build 159, 162) */
+				 * 5: relative mouse, sticks as pointer or wheel (build 159, 162),
+				 * 6: CAST_REQ_VERSION, the app's version (build 200) */
+#define VSC_PROTOCOL		5	/* vsc_open()'s return: unchanged since protocol 5 */
 #define CAST_MSG_MAGIC		0x31435356u	/* "VSC1" */
 #define CAST_MSG_MAX		(64 * 1024)	/* header included */
 #define CAST_REQ_STATS		0x01
+#define CAST_REQ_VERSION	0x02	/* protocol 6 */
 
 enum cast_msg_type {
 	CAST_MSG_CONFIG	= 0,
@@ -276,7 +286,27 @@ struct cast_stats {
 	struct vsc_app_stats app;	/* as last reported by the app */
 } __attribute__((packed));
 
+/* CAST_REQ_VERSION's answer (protocol 6). Versions are the release's
+ * (the VERSION file), NUL-terminated: "2.0.0", or "2.0.0-dev" for a build
+ * that isn't a release. app is the last app to open the stream since the
+ * Vita started (it stays after the app quits): empty if none did,
+ * VSC_APP_OLDER if it was older than 2.0.0 (it passes no version). */
+struct cast_version {
+	uint16_t plugin_build;		/* the heartbeat's build number */
+	uint16_t reserved;
+	char plugin[28];
+	char app[32];
+} __attribute__((packed));
+
+/* vsc_open()'s arguments: an app that passes its version sets magic to
+ * VSC_OPEN_MAGIC (plugin build 200+; an older plugin ignores both, and an
+ * older app leaves whatever is in the registers, which the plugin reads
+ * only after the magic matches). */
+#define VSC_OPEN_MAGIC		0x56435356u	/* "VSCV" */
+#define VSC_APP_OLDER		"older"
+
 _Static_assert(sizeof(struct cast_msg_hdr) == CAST_HDR_SIZE, "cast_msg_hdr size");
+_Static_assert(sizeof(struct cast_version) == 64, "cast_version size");
 _Static_assert(sizeof(struct cast_config) == 32, "cast_config size");
 _Static_assert(sizeof(struct vsc_info) == 32, "vsc_info size");
 _Static_assert(sizeof(struct vsc_app_stats) == 64, "vsc_app_stats size");

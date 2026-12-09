@@ -203,10 +203,6 @@ and wheel. Still to do:
 - **VAAPI** on this PC's Intel driver only does constant QP, and its own
   access unit delimiters are broken (`h264_metadata` inserts them instead).
 
-## Small things
-
-* Versioning for all release components + versioning sync
-
 ## Ideas (very low priority)
 
 Not things to fix: ways the project could grow, kept with what was found.

@@ -37,6 +37,7 @@ The last run each test passed in, filled in after each run (see
 | B1 | 2026-12-08 | d5cfe4e | 162 |
 | B2 | 2026-12-08 | d5cfe4e | 162 |
 | B3 | 2026-12-08 | c33fcdf | 162 |
+| B4 | — | — | — |
 | V1 | 2026-12-09 | 2ca6af3 | 171 |
 | V2 | 2026-12-09 | 2ca6af3 | 171 |
 | V3 | 2026-12-08 | d5cfe4e | 162 |
@@ -74,6 +75,7 @@ The last run each test passed in, filled in after each run (see
 | C16 | 2026-12-08 | 0dcf032 | 162 |
 | C17 | 2026-12-09 | 10c41a9 | 168 |
 | C18 | 2026-12-09 | 2e906ad | 171 |
+| C19 | — | — | — |
 
 ## How to use it
 
@@ -140,8 +142,8 @@ The last run each test passed in, filled in after each run (see
 ## Quick pass
 
 About 3 minutes with the runner (`testing/run-auto.py --quick`), after any
-change: B1, B2, V1 (look at its shot), I2, F1, then with VitaSync Cast
-open: C1, C2, C4, C6.
+change: B1, B2, B4, V1 (look at its shot), I2, F1, then with VitaSync
+Cast open: C1, C2, C4, C6, C19.
 
 ## B: start-up
 
@@ -177,6 +179,16 @@ Commits: 7cea219.
 - **Pass:** when the plugin comes up, the pointer hasn't moved (nothing is
   sent to the touchscreen, the pointer or the mouse until they're used).
 - **Record:** what the user saw.
+
+### B4. The plugin's version (auto)
+
+Commits: the release versions (plugin build 200).
+
+- **Do:** `$VITACTL version`, and `status` for the build.
+- **Pass:** the plugin's version is vitactl's (`2.0.0-dev` from the
+  repository, the plain version from a release), its build is the one
+  `status` shows, and no `warning:` line.
+- **Record:** the output.
 
 ## V: video
 
@@ -660,6 +672,16 @@ Commits: 911cb35, 2e906ad.
   app's log has no "stream: screen kept on" between the casts.
 - **Record:** the shots, the app's version on screen.
 
+### C19. The app's version (auto)
+
+Commits: the release versions (plugin build 200, app 2.0.0).
+
+- **Do:** with the app reading a cast, `$VITACTL version`; the cast's
+  `cast.json` has the same under `versions`.
+- **Pass:** the Cast app's version is vitactl's, no `warning:` line. An
+  app older than 2.0.0 shows as "older than 2.0.0" with a warning.
+- **Record:** the output.
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272); one HID receive
@@ -698,8 +720,9 @@ Commits: 911cb35, 2e906ad.
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7 |
 | `src/VitaSync/src/audio.c`, `speaker.c` | A1, A2, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F5 |
-| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C18 |
+| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19 |
+| `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F5 |

@@ -11,6 +11,19 @@ LIBS	= -lSceSysmemForDriver_stub -lSceThreadmgrForDriver_stub \
 # the division helpers from the kernel. Without it they come from vitasdk's
 # libc, which imports them from the user-mode SceLibKernel, and a kernel
 # plugin with that import doesn't work on the Vita.
+# The release version and the build number (build-vita.sh passes them:
+# version.sh). Test-only flavours keep the build and mark the version.
+VERSION	?= unknown
+BUILD	?= 0
+CFLAGS	+= -DVITASYNC_BUILD=$(BUILD)
+ifeq ($(PROBE), 1)
+	override VERSION := $(VERSION)+probe
+endif
+ifeq ($(PLANES), 1)
+	override VERSION := $(VERSION)+planes
+endif
+CFLAGS	+= -DVITASYNC_VERSION=\"$(VERSION)\"
+
 ifeq ($(DEBUG), 1)
 	OBJS	+= debug/log.o
 	CFLAGS	+= -DDEBUG -Idebug

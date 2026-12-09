@@ -33,6 +33,8 @@ send it buttons, sticks and touches over USB.
   vitactl.py kill                      quit the game in front: PS, then peel its
                                        LiveArea page off (run it from the game)
   vitactl.py status                    devices, watch, and what the Vita reports
+  vitactl.py version                   this script's, the plugin's and the Cast
+                                       app's versions, and whether they match
 
 Cast the PC's screen and sound to the Vita, the Vita's controls back as a
 gamepad, touchscreen, mouse and keyboard (plugin build 153+; 156+ for the
@@ -128,6 +130,10 @@ import sys
 import time
 import unicodedata
 from datetime import datetime, timezone
+
+# The release version; release.sh writes it here. "dev": a repository
+# checkout, read from the VERSION file (see vitactl_version).
+VERSION = "dev"
 
 # SceCtrl bit values. The first 16 bits go in report bytes 1-2.
 BUTTONS = {
@@ -1320,12 +1326,97 @@ def button_names(mask):
     return " ".join(n for n, b in BUTTONS.items() if mask & b) or "none"
 
 
+# ---- versions (release 2.0.0+) ----
+#
+# One release version for vitactl.py, the plugin and the VitaSync Cast app:
+# the VERSION file at the top of the repository. Builds stamp it with "-dev"
+# (version.sh); release.sh stamps the plain version, here too.
+
+def vitactl_version():
+    """VERSION if release.sh stamped it, else the repository's VERSION
+    file + "-dev"."""
+    if VERSION != "dev":
+        return VERSION
+    try:
+        here = os.path.dirname(os.path.realpath(__file__))
+        with open(os.path.join(here, "..", "..", "VERSION")) as f:
+            v = f.read().strip()
+        return f"{v}-dev" if v else "unknown"
+    except OSError:
+        return "unknown"
+
+
+def versions_with(found, note=None):
+    return {"vitactl": vitactl_version(), "plugin": None, "build": None, "app": None,
+            "note": note} | (found or {})
+
+
+def read_versions():
+    """vitactl's, the plugin's and the last Cast app's versions. During a
+    cast, the cast process holds the interface: its cast.json has them."""
+    if cast_pid():
+        try:
+            with open(state_file("cast.json")) as f:
+                found = json.load(f).get("versions")
+        except (OSError, ValueError):
+            found = None
+        return versions_with(found, None if found else "the cast hasn't read them yet")
+    try:
+        with VitaCast() as c:
+            return versions_with(c.version())
+    except VitaError as e:
+        return versions_with(None, str(e))
+
+
+def same_release(a, b):
+    """Versions equal but for a test flavour (+probe, +planes)."""
+    return a.split("+")[0] == b.split("+")[0]
+
+
+def version_warnings(v):
+    """Lines to warn with when the Vita's parts aren't vitactl's release."""
+    mine, out = v["vitactl"], []
+    if v["note"]:
+        return out
+    if not v["plugin"]:
+        out.append(f"the plugin is older than 2.0.0 (vitactl.py is {mine}): "
+                   "install the plugin from the same release")
+    elif not same_release(v["plugin"], mine):
+        out.append(f"the plugin is {v['plugin']}, vitactl.py {mine}: "
+                   "use the same release for both")
+    if v["app"] == CAST_APP_OLDER:
+        out.append(f"the VitaSync Cast app is older than 2.0.0 (vitactl.py is {mine}): "
+                   "install the app from the same release")
+    elif v["app"] and not same_release(v["app"], mine):
+        out.append(f"the VitaSync Cast app is {v['app']}, vitactl.py {mine}: "
+                   "use the same release for both")
+    return out
+
+
+def print_versions(v, short=False):
+    if v["note"]:
+        plugin = app = f"? ({v['note']})"
+    else:
+        plugin = f"{v['plugin']} (build {v['build']})" if v["plugin"] else \
+            "older than 2.0.0" + ("" if short else " (its build: vitactl.py status)")
+        app = ("older than 2.0.0" if v["app"] == CAST_APP_OLDER else v["app"]) or \
+            ("none since the Vita started" if v["plugin"] else "? (the plugin can't tell)")
+    if short:
+        print(f"versions: vitactl {v['vitactl']}, plugin {plugin}, Cast app {app}")
+    else:
+        print(f"vitactl   {v['vitactl']}\nplugin    {plugin}\nCast app  {app}")
+    for line in version_warnings(v):
+        print(f"warning: {line}")
+
+
 def cmd_status():
     hid, video = find_hidraw(), find_video()
     print(f"hidraw: {hid or 'not found'}")
     print(f"video:  {video or 'not found'}")
     print(f"watch:  {watch_state()}")
     print_cast_state()
+    versions = read_versions()
+    print_versions(versions, short=True)
     if not hid:
         return
     hb = read_heartbeat(hid)
@@ -1341,6 +1432,8 @@ def cmd_status():
         if hb[29] & bit:
             held |= BUTTONS[name]
     build = hb[63]
+    if build == 255 and versions["build"]:
+        build = versions["build"]     # past 255 (version.h): the version request has it
     print(f"plugin: build {build}, video stream {'on' if hb[21] else 'off'}, "
           f"input {'active' if hb[2] else 'idle'}, {hb[3] | (hb[4] << 8)} reports received")
     if build < 91:
@@ -1973,8 +2066,11 @@ def run_file_command(cmd, args):
 
 CAST_IF = 6
 CAST_REQ_STATS = 0x01
-CAST_PROTOCOL = 5
+CAST_REQ_VERSION = 0x02                 # protocol 6 (plugin 2.0.0, build 200)
+CAST_PROTOCOL = 6
 CAST_STATS_SIZE = 96
+CAST_VERSION = struct.Struct("<HH28s32s")   # plugin build, reserved, plugin, app
+CAST_APP_OLDER = "older"                # the last app passed no version
 CAST_MSG_MAGIC = 0x31435356            # "VSC1"
 CAST_MSG_MAX = 64 * 1024
 CAST_HDR = struct.Struct("<IBBHIIQ")   # magic, type, flags, reserved, seq, len, pts_us
@@ -2034,6 +2130,20 @@ class VitaCast(VitaUsb):
                 "transfers": transfers, "bytes": nbytes, "errors": errors,
                 "last_error": last & 0xFFFFFFFF, "queued": queued, "bad": bad,
                 "dropped_full": drop_full, "dropped_no_app": drop_no_app, "app_stats": app}
+
+    def version(self):
+        """The plugin's and the last app's versions (CAST_REQ_VERSION):
+        {"plugin", "build", "app"}; plugin None before protocol 6."""
+        if self.protocol is None:
+            self.stats()
+        if self.protocol < 6:
+            return {"plugin": None, "build": None, "app": None}
+        raw = self.control_in(CAST_REQ_VERSION, CAST_VERSION.size)
+        if len(raw) < CAST_VERSION.size:
+            raise VitaError(f"cast: short version ({len(raw)} bytes)")
+        build, _, plugin, app = CAST_VERSION.unpack_from(raw)
+        text = lambda b: b.split(b"\0", 1)[0].decode("ascii", "replace")
+        return {"plugin": text(plugin), "build": build, "app": text(app) or None}
 
     def write(self, n, timeout_ms=2000):
         return self._bulk(self.ep_out, n, timeout_ms)
@@ -2299,6 +2409,7 @@ def cast_run(opts):
             c.send_msg(MSG_INPUT_MAP, map_pack(cur_map))
             c.send_msg(MSG_KEYMAP, keymap_pack(kbd_layout))
             print(f"map: {cur_map['name']}; keyboard: {kbd_layout}", flush=True)
+            versions = c.version()
             app_was = True
             buf, abuf = bytearray(), bytearray()
             aus = keys = sent_bytes = audio_msgs = 0
@@ -2360,6 +2471,8 @@ def cast_run(opts):
                             c.send_msg(MSG_INPUT_MAP, map_pack(cur_map))
                             c.send_msg(MSG_KEYMAP, keymap_pack(kbd_layout))
                             print(f"app back: map {cur_map['name']} sent again", flush=True)
+                        if st["app"] and (not app_was or not versions["app"]):
+                            versions = c.version()     # the app gave its version
                         app_was = st["app"]
                         st.update({"time": time.time(), "pid": os.getpid(),
                                    "source": source or "screen", "encoder": encoder,
@@ -2368,7 +2481,7 @@ def cast_run(opts):
                                    "sound": sound, "audio_msgs": audio_msgs,
                                    "av_offset": opts["av_offset"],
                                    "sink": bool(sink_module), "elapsed": now - t0,
-                                   "map": cur_map})
+                                   "map": cur_map, "versions": versions})
                         tmp = state_file("cast.json.tmp")
                         with open(tmp, "w") as f:
                             json.dump(st, f)
@@ -2463,7 +2576,10 @@ def cmd_cast_start(args):
         return
     opts["map"] = map_load(map_spec)    # a bad map file fails here
     opts["kbd_layout"] = keymap_layout(kbd_layout)
-    VitaCast().close()      # fails here, in the foreground, if the plugin can't cast
+    with VitaCast() as c:   # fails here, in the foreground, if the plugin can't cast
+        versions = versions_with(c.version())
+    for line in version_warnings(versions):
+        print(f"warning: {line}")
     for name in ("cast.json", "cast.log"):
         try:
             os.remove(state_file(name))
@@ -3201,6 +3317,9 @@ def run_command(argv):
     if cmd in FILE_COMMANDS:
         run_file_command(cmd, args)
         return
+    if cmd == "version":
+        print_versions(read_versions())
+        return
     if cmd == "cast":
         sub = args[0] if args else ""
         if sub == "--bench":
@@ -3313,6 +3432,8 @@ def main():
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return 0
+    if sys.argv[1] == "--version":
+        sys.argv[1] = "version"
     try:
         run_command(sys.argv[1:])
     except VitaError as e:

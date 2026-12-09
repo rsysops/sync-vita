@@ -141,7 +141,8 @@ To build VitaSync yourself instead, see [BUILD.md](BUILD.md).
 1. Do steps 1 to 3 above (the plugin, a restart, the PC rule). The app is not
    needed.
 
-2. **Check:** `./vitactl.py status` shows the plugin's build.
+2. **Check:** `./vitactl.py version` shows the plugin's version, the same
+   as `vitactl.py`'s.
 
 3. **Try it:**
 
@@ -164,15 +165,18 @@ Download the new release, then:
 
 and restart the Vita. For the app, install the new `VitaSyncCast.vpk` as the
 first time. Always use the plugin, the app and `vitactl.py` of the same
-release.
+release: `./vitactl.py version` shows the three versions (one release
+version for all, from 2.0.0) and warns when they differ.
 
 ## Use
 
 All commands are `./src/linux/vitactl.py <command>`; `--help` lists them all.
 From the release files, that's `./vitactl.py <command>`.
 
-`./src/linux/vitactl.py status` shows the devices, the video, what the plugin
-reports (its build number, input, sound) and, during a cast, how it goes.
+`./src/linux/vitactl.py status` shows the devices, the video, the versions,
+what the plugin reports (its build number, input, sound) and, during a
+cast, how it goes. `./src/linux/vitactl.py version` shows only the
+versions: `vitactl.py`'s, the plugin's and the app's.
 
 ### Casting
 

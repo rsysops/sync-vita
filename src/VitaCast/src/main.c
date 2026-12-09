@@ -278,8 +278,8 @@ int main(void)
 	log_line("decoder ready: %dx%d, %d reference frame(s)",
 		 VIDEO_WIDTH, VIDEO_HEIGHT, REF_FRAMES);
 
-	ret = vsc_open();
-	if (ret == CAST_PROTOCOL) {
+	ret = vsc_open(VSC_OPEN_MAGIC, APP_VERSION);
+	if (ret == VSC_PROTOCOL) {
 		log_line("live: plugin protocol %d", ret);
 		play_live();
 		vsc_close();

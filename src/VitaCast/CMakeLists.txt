@@ -13,11 +13,31 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITA_APP_NAME "VitaSync Cast")
 set(VITA_TITLEID  "VSCT00001")
-set(VITA_VERSION  "01.03")
+# The release version (VERSION file at the top of the repository, through
+# build-cast.sh: version.sh), e.g. 2.0.0 or 2.0.0-dev. The app shows it
+# (log's first line, idle screen) and passes it to the plugin; param.sfo's
+# APP_VER takes MAJOR.MINOR as NN.NN (2.0.0 -> 02.00).
+if(NOT VSC_VERSION)
+  message(FATAL_ERROR "VSC_VERSION not set: build with ./build-cast.sh")
+endif()
+if(NOT VSC_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.[0-9]+")
+  message(FATAL_ERROR "VSC_VERSION '${VSC_VERSION}' is not MAJOR.MINOR.PATCH")
+endif()
+math(EXPR VSC_MAJOR "${CMAKE_MATCH_1}")
+math(EXPR VSC_MINOR "${CMAKE_MATCH_2}")
+if(VSC_MAJOR GREATER 99 OR VSC_MINOR GREATER 99)
+  message(FATAL_ERROR "APP_VER needs MAJOR and MINOR under 100")
+endif()
+if(VSC_MAJOR LESS 10)
+  set(VSC_MAJOR "0${VSC_MAJOR}")
+endif()
+if(VSC_MINOR LESS 10)
+  set(VSC_MINOR "0${VSC_MINOR}")
+endif()
+set(VITA_VERSION  "${VSC_MAJOR}.${VSC_MINOR}")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -O2 -std=gnu11")
-# The version, written once: the log's first line and the idle screen.
-add_compile_definitions(APP_VERSION="${VITA_VERSION}")
+add_compile_definitions(APP_VERSION="${VSC_VERSION}")
 
 # The plugin's cast syscalls: a stub library made from its export table
 # (VitaSyncCast_imports.yml, written by vita-elf-export from the plugin's

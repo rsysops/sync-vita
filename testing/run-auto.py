@@ -238,6 +238,17 @@ def t_b2(ctx):
                                     f"{', '.join(absolute) or 'none'}")
 
 
+@test("B4", "The plugin's version", quick=True)
+def t_b4(ctx):
+    out = vc_ok("version", timeout=30)
+    mine = re.search(r"^vitactl +(\S+)", out, re.M)
+    plugin = re.search(r"^plugin +(\S+) \(build (\d+)\)", out, re.M)
+    build = build_of(status())
+    ok = (mine and plugin and plugin.group(1) == mine.group(1)
+          and int(plugin.group(2)) == build and "warning:" not in out)
+    return (PASS if ok else FAIL), "; ".join(out.splitlines())
+
+
 # ---- V: video ----
 
 @test("V1", "The Vita's screen on the PC", quick=True)
@@ -679,6 +690,16 @@ def t_c10(ctx):
                                     f"picture: {med if med is not None else '?'} ms (median of "
                                     f"{r['offsets_ms']}; --av-offset "
                                     f"{vitactl.CAST_AV_OFFSET_MS} ms)")
+
+
+@test("C19", "The app's version", quick=True, app=True)
+def t_c19(ctx):
+    st = cast_state() or start_cast(ctx, "--test", "--map", ctx["default_map"])
+    v = (st or {}).get("versions") or {}
+    out = vc_ok("version", timeout=30)
+    mine = re.search(r"^vitactl +(\S+)", out, re.M)
+    ok = mine and v.get("app") == mine.group(1) and "warning:" not in out
+    return (PASS if ok else FAIL), "; ".join(out.splitlines())
 
 
 @test("C11", "The desktop for a minute", app=True, full=True)

@@ -27,6 +27,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "cast.h"
+#include "version.h"
 
 #define EV_DONE		1	/* the receive completed */
 #define EV_WAKE		2	/* online state changed, or exiting */
@@ -64,6 +65,9 @@ static unsigned int slot_len[MAX_SLOTS];
 static volatile int app_open;
 static volatile SceInt64 app_last_call;	/* last vsc_next, system time */
 static struct vsc_app_stats app_stats;
+/* The version of the last app that opened the stream since boot (empty:
+ * none; VSC_APP_OLDER: an app older than 2.0.0); kept after it quits. */
+static char app_version[32];
 
 static volatile unsigned int st_transfers, st_errors, st_bad;
 static volatile unsigned int st_dropped_full, st_dropped_no_app;
@@ -500,14 +504,37 @@ void cast_get_stats(struct cast_stats *out)
 	out->app = app_stats;
 }
 
+void cast_get_version(struct cast_version *out)
+{
+	memset(out, 0, sizeof(*out));
+	out->plugin_build = VITASYNC_BUILD;
+	/* A literal: its size counts the NUL. */
+	memcpy(out->plugin, VITASYNC_VERSION, sizeof(VITASYNC_VERSION) < sizeof(out->plugin) ?
+	       sizeof(VITASYNC_VERSION) : sizeof(out->plugin) - 1);
+	memcpy(out->app, app_version, sizeof(out->app));
+	out->app[sizeof(out->app) - 1] = 0;
+}
+
 /* ---- Syscalls ---- */
 
-int vsc_open(void)
+int vsc_open(uint32_t magic, const char *uversion)
 {
 	uint32_t state;
-	int ret = CAST_PROTOCOL;
+	int ret = VSC_PROTOCOL;
 
 	ENTER_SYSCALL(state);
+	if (magic == VSC_OPEN_MAGIC && uversion) {
+		char v[sizeof(app_version)];
+
+		memset(v, 0, sizeof(v));
+		if (ksceKernelStrncpyFromUser(v, uversion, sizeof(v) - 1) < 0)
+			memcpy(v, "?", 2);
+		v[sizeof(v) - 1] = 0;
+		memcpy(app_version, v, sizeof(v));
+	} else {
+		memset(app_version, 0, sizeof(app_version));
+		memcpy(app_version, VSC_APP_OLDER, sizeof(VSC_APP_OLDER));
+	}
 	if (!slots) {
 		unsigned char *base = NULL;
 		unsigned int n;

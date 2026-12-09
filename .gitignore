@@ -23,3 +23,6 @@ Thumbs.db
 
 # Local settings of the vita-testing skill (IP, paths)
 .claude/vita-testing.md
+
+# Release files (release.sh)
+dist/

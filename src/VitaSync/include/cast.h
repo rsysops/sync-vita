@@ -22,8 +22,9 @@ void cast_fini(void);
  * and hooks. */
 void cast_set_online(int online);
 
-/* Fills *out (for the control request). Safe in USB callbacks. */
+/* Fill *out (for the control requests). Safe in USB callbacks. */
 void cast_get_stats(struct cast_stats *out);
+void cast_get_version(struct cast_version *out);
 
 /* ---- Syscalls (library VitaSyncCast) ---- */
 
@@ -31,8 +32,11 @@ void cast_get_stats(struct cast_stats *out);
 #define VSC_E_FAULT		((int)0x8001000E)	/* EFAULT */
 #define VSC_E_TOO_BIG		((int)0x80010022)	/* ERANGE: didn't fit, dropped */
 
-/* Starts reading: empties the queue. Returns CAST_PROTOCOL. */
-int vsc_open(void);
+/* Starts reading: empties the queue. Returns VSC_PROTOCOL. An app 2.0.0+
+ * passes VSC_OPEN_MAGIC and its version string (at most 31 characters),
+ * which the PC reads with CAST_REQ_VERSION; with anything else in magic,
+ * the app's version shows as VSC_APP_OLDER. */
+int vsc_open(uint32_t magic, const char *version);
 
 /* The oldest message: fills *info and copies its payload (up to max
  * bytes) to buf. Waits up to timeout_us (1 s at most) for one. Returns

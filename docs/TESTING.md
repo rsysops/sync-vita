@@ -34,10 +34,10 @@ The last run each test passed in, filled in after each run (see
 | test | last pass | commit | plugin build |
 |---|---|---|---|
 | Quick pass | 2026-12-08 | d5cfe4e | 162 |
-| B1 | 2026-12-08 | d5cfe4e | 162 |
+| B1 | 2026-12-09 | 2ccd87a | 200 |
 | B2 | 2026-12-08 | d5cfe4e | 162 |
 | B3 | 2026-12-08 | c33fcdf | 162 |
-| B4 | — | — | — |
+| B4 | 2026-12-09 | 2ccd87a | 200 |
 | V1 | 2026-12-09 | 2ca6af3 | 171 |
 | V2 | 2026-12-09 | 2ca6af3 | 171 |
 | V3 | 2026-12-08 | d5cfe4e | 162 |
@@ -58,7 +58,7 @@ The last run each test passed in, filled in after each run (see
 | Y3 | 2026-12-08 | c33fcdf | 162 |
 | Y4 | 2026-12-08 | 7ecda79 | 162 |
 | C1 | 2026-12-08 | d5cfe4e | 162 |
-| C2 | 2026-12-08 | d5cfe4e | 162 |
+| C2 | 2026-12-09 | 2ccd87a | 200 |
 | C3 | 2026-12-09 | 2e906ad | 171 |
 | C4 | 2026-12-08 | d5cfe4e | 162 |
 | C5 | 2026-12-08 | d5cfe4e | 162 |
@@ -75,7 +75,7 @@ The last run each test passed in, filled in after each run (see
 | C16 | 2026-12-08 | 0dcf032 | 162 |
 | C17 | 2026-12-09 | 10c41a9 | 168 |
 | C18 | 2026-12-09 | 2e906ad | 171 |
-| C19 | — | — | — |
+| C19 | 2026-12-09 | 2ccd87a | 200 |
 
 ## How to use it
 
@@ -182,7 +182,7 @@ Commits: 7cea219.
 
 ### B4. The plugin's version (auto)
 
-Commits: the release versions (plugin build 200).
+Commits: 2ccd87a.
 
 - **Do:** `$VITACTL version`, and `status` for the build.
 - **Pass:** the plugin's version is vitactl's (`2.0.0-dev` from the
@@ -674,7 +674,7 @@ Commits: 911cb35, 2e906ad.
 
 ### C19. The app's version (auto)
 
-Commits: the release versions (plugin build 200, app 2.0.0).
+Commits: 2ccd87a.
 
 - **Do:** with the app reading a cast, `$VITACTL version`; the cast's
   `cast.json` has the same under `versions`.

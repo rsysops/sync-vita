@@ -37,11 +37,11 @@ The last run each test passed in, filled in after each run (see
 | B1 | 2026-12-08 | d5cfe4e | 162 |
 | B2 | 2026-12-08 | d5cfe4e | 162 |
 | B3 | 2026-12-08 | c33fcdf | 162 |
-| V1 | 2026-12-08 | d5cfe4e | 162 |
-| V2 | 2026-12-08 | d5cfe4e | 162 |
+| V1 | 2026-12-09 | 2ca6af3 | 171 |
+| V2 | 2026-12-09 | 2ca6af3 | 171 |
 | V3 | 2026-12-08 | d5cfe4e | 162 |
-| V4 | — | | |
-| A1 | 2026-12-08 | d5cfe4e | 162 |
+| V4 | 2026-12-09 | 2ca6af3 | 171 |
+| A1 | 2026-12-09 | 2ca6af3 | 171 |
 | A2 | 2026-12-08 | c33fcdf | 162 |
 | I1 | 2026-12-08 | c33fcdf | 162 |
 | I2 | 2026-12-08 | d5cfe4e | 162 |
@@ -207,17 +207,19 @@ Commits: bf04255.
 
 ### V4. `watch start` lights a dark screen (semi)
 
-Commits: (this change).
+Commits: 2ca6af3.
 
-- **Do:** `watch stop`, no cast. Open the VitaSync Cast app and leave it on
-  its grey screen: it keeps the Vita out of standby while the screen dims,
-  then goes dark (as in C15). Leave the Vita untouched until the screen is
-  off, then `$VITACTL watch start` (video only), and `$VITACTL press PS`
-  a few seconds later. Then `watch stop`, wait until the screen is off
-  again, and do the same with `watch start --audio`.
+- **Do:** `watch stop`, no cast (while `watch` runs, the plugin keeps the
+  screen lit). Open the VitaSync Cast app and leave it on its grey
+  screen: it keeps the Vita out of standby while the screen dims, then
+  goes dark (as in C15). Leave the Vita untouched until the screen is
+  off, then `$VITACTL watch start` (video only) and a shot. Then `watch
+  stop`, unlock, back to the app, wait until the screen is off again,
+  and do the same with `watch start --audio`.
 - **Pass:** both times the Vita's screen lights by itself within about a
-  second of `watch start`, without a touch, and the PC's picture is live:
-  after `press PS` the capture shows the LiveArea, not a frozen frame.
+  second of `watch start`, without a touch, and the shot is live: the
+  Vita locked itself when the screen went off, so it shows the lock
+  screen with the current time, not the app's frozen grey screen.
 - **Record:** what the user sees, the build `status` gives.
 
 ## A: the Vita's sound

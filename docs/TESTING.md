@@ -71,6 +71,7 @@ The last run each test passed in, filled in after each run (see
 | C14 | 2026-12-08 | c33fcdf | 162 |
 | C15 | 2026-12-08 | e45982d | 162 |
 | C16 | 2026-12-08 | 0dcf032 | 162 |
+| C17 | 2026-12-09 | 10c41a9 | 168 |
 
 ## How to use it
 
@@ -599,9 +600,8 @@ Commits: 0dcf032.
 
 ### C17. The PS button goes to the PC (semi)
 
-Commits: the one that adds the PS button (plugin build 168, app 01.02). Not automatic:
-vitactl's PS is an emulated kernel button, which the plugin's read of the
-controls doesn't see.
+Commits: 10c41a9. Not automatic: vitactl's PS is an emulated kernel
+button, which the plugin's read of the controls doesn't see.
 
 - **Do:** `cast start` with the default map, the app in front; run
   `testing/js_events.py 60` on the PC. On the Vita, press PS, then hold it

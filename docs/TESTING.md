@@ -637,17 +637,23 @@ button, which the plugin's read of the controls doesn't see.
 
 ### C18. The idle screen (semi)
 
-Commits: (to fill in).
+Commits: 911cb35, and the next one (STOP taken for a timeout).
 
 - **Do:** `watch start`, no cast; open the app. Two shots 0.3 s apart.
-  `cast start --test`, 3 s, `cast stop`, a shot. `cast start --test`
-  again, then `kill -9` the background `cast _run` process (`pgrep -f
-  "cast _run"`), 3 s, a shot. `cast stop` (it cleans up). Then `watch
-  stop` and leave the app untouched until the screen is off.
+  `cast start --test`, 3 s, `cast stop`, a shot within 1 s and another
+  3 s later. `cast start --test` again, 3 s, then kill it without its
+  STOP: `P=$(cat /run/user/$(id -u)/vitactl/cast.pid); K=$(pgrep -P $P);
+  kill -9 $P` (not `pgrep -f "cast _run"`: it also matches the shell
+  running it), 3.5 s, a shot, then `kill $K` (its ffmpeg, which `cast
+  stop` no longer finds). Then `watch stop` and leave the app untouched
+  until the screen is off.
 - **Pass:** the first shots show "VitaSync Cast", "Waiting for the PC",
   the four `vitactl.py cast` commands and the footer with the app's
   version; they differ only in the spinner under the state line. After
-  `cast stop`: "The cast stopped". After the kill: "No picture for 2 s".
+  `cast stop`: "The cast stopped" in both shots, and "stop" in the app's
+  log (up to 01.03's first build, STOP was taken for a timeout: "No
+  picture for 2 s" and "no stream for 2 s" instead). After the kill: "No
+  picture for 2 s".
   The spinner turns on all of them. Without `watch`, the screen still
   dims and goes off as in C15 (the spinner doesn't count as a cast): the
   app's log has no "stream: screen kept on" between the casts.

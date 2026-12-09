@@ -13,6 +13,7 @@
 #define AU_SLOT_MAX	(512 * 1024)	/* larger access units are dropped */
 #define IDLE_US		(2 * 1000 * 1000)	/* then the "no picture" screen */
 #define WAIT_US		(100 * 1000)
+#define NO_MSG		0xFFFFFFFFu	/* info.type until vsc_next fills it in */
 /* Access units waiting after the one being decoded before it is decoded
  * but not shown. The PC's frame clock runs a little faster than the Vita's
  * display (the plugin's queue grew by one frame every 8-10 s, 2026-12-07);
@@ -79,9 +80,15 @@ static int reader(SceSize args, void *argp)
 	(void)argp;
 	while (!quit) {
 		struct vsc_info info;
-		int n = vsc_next(&info, msg_buf, sizeof(msg_buf), WAIT_US);
+		int n;
 
-		if (n == 0)
+		/* vsc_next returns the payload's length, so 0 both on a timeout
+		 * and for a message without one (STOP): only a message fills
+		 * in info. Before 01.03, STOP was taken for a timeout and the
+		 * app noticed the end of a cast only 2 s later. */
+		info.type = NO_MSG;
+		n = vsc_next(&info, msg_buf, sizeof(msg_buf), WAIT_US);
+		if (n == 0 && info.type == NO_MSG)
 			continue;
 		if (n < 0) {
 			log_line("vsc_next = 0x%08X", n);

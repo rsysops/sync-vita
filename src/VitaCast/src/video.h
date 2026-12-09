@@ -41,10 +41,16 @@ int video_decode(const void *au, unsigned int size, uint64_t pts, int display);
 /* Waits until the last picture shown has reached the screen. */
 void video_wait_shown(void);
 
-/* Fills the screen with one colour (0xAABBGGRR), e.g. to show an error. */
+/* paint(fb, pitch, arg) writes a whole picture (A8B8G8R8, pitch in pixels)
+ * into the next framebuffer, which is then shown at the next vblank. The
+ * buffer holds whatever it last had: one of the last pictures or draws.
+ * Not counted as a picture shown (main.c reads those as "a cast runs"). */
+void video_draw(void (*paint)(uint32_t *fb, int pitch, void *arg), void *arg);
+
+/* Fills the screen with one colour (0xAABBGGRR). */
 void video_fill(uint32_t abgr);
 
-/* on: from now on pictures are decoded but not shown, and fills do nothing
+/* on: from now on pictures are decoded but not shown, and draws do nothing
  * (the keyboard shows its own buffers). Waits for a decode under way.
  * Returns the picture last shown, which stays as it is while frozen.
  * off: the next picture is shown again. */

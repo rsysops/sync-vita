@@ -205,7 +205,6 @@ and wheel. Still to do:
 
 ## Small things
 
-* Background screen in the app when casting is off on the PC + hints
 * Versioning for all release components + versioning sync
 
 ## Ideas (very low priority)

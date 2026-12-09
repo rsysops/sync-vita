@@ -512,7 +512,7 @@ def t_c3(ctx):
     st = start_cast(ctx, "--test", "--map", ctx["default_map"])
     time.sleep(2)
     back = mean_rgb(shot(ctx, "c3-again"))
-    # The app's grey (0x303030) reads about 41,31,42 through the video.
+    # The app's idle screen: dark grey text and spinner on a dark gradient.
     is_grey = grey and max(grey) < 70
     ok = is_grey and st and back and max(abs(a - b) for a, b in zip(back, grey)) > 20
     return (PASS if ok else FAIL), f"stopped: mean colour {grey} (dark grey); started again: " \

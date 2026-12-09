@@ -109,7 +109,8 @@ The last run each test passed in, filled in after each run (see
   40 s after henlo's menu), VitaShell's USB transfer closed. For B, V, A, I
   and F, LiveArea in front. For C, **VitaSync Cast** installed
   (`ux0:app/VSCT00001`), and opened when asked; its version must match the
-  plugin's cast protocol (the app shows dark blue otherwise).
+  plugin's cast protocol (the app says "No cast in the VitaSync plugin",
+  on dark blue, otherwise).
 - **The PC:** the udev rule installed (`src/linux/70-vitasync.rules`),
   ffmpeg, an X11 session (`xinput`), PulseAudio or PipeWire (`pactl`).
 - **The setup:**
@@ -210,8 +211,8 @@ Commits: bf04255.
 Commits: 2ca6af3.
 
 - **Do:** `watch stop`, no cast (while `watch` runs, the plugin keeps the
-  screen lit). Open the VitaSync Cast app and leave it on its grey
-  screen: it keeps the Vita out of standby while the screen dims, then
+  screen lit). Open the VitaSync Cast app and leave it on its idle
+  screen ("Waiting for the PC"): it keeps the Vita out of standby while the screen dims, then
   goes dark (as in C15). Leave the Vita untouched until the screen is
   off, then `$VITACTL watch start` (video only) and a shot. Then `watch
   stop`, unlock, back to the app, wait until the screen is off again,
@@ -219,7 +220,7 @@ Commits: 2ca6af3.
 - **Pass:** both times the Vita's screen lights by itself within about a
   second of `watch start`, without a touch, and the shot is live: the
   Vita locked itself when the screen went off, so it shows the lock
-  screen with the current time, not the app's frozen grey screen.
+  screen with the current time, not the app's idle screen.
 - **Record:** what the user sees, the build `status` gives.
 
 ## A: the Vita's sound
@@ -432,8 +433,8 @@ Commits: 06a4098, 31971b9, ac3b73c.
 Commits: 31971b9.
 
 - **Do:** `cast stop`, 3 s, a shot; `cast start --test` again, a shot.
-- **Pass:** the stopped shot is the app's dark grey (every channel of the
-  mean colour under 70: 0x303030 reads about 41,31,42 through the video);
+- **Pass:** the stopped shot is the app's idle screen, dark on the whole
+  (every channel of the mean colour under 70);
   the app reads the new cast and the picture changes.
 - **Record:** both colours.
 
@@ -634,6 +635,24 @@ button, which the plugin's read of the controls doesn't see.
   (0x00000000)" at each stop.
 - **Record:** what `js_events.py` printed, the log lines.
 
+### C18. The idle screen (semi)
+
+Commits: (to fill in).
+
+- **Do:** `watch start`, no cast; open the app. Two shots 0.3 s apart.
+  `cast start --test`, 3 s, `cast stop`, a shot. `cast start --test`
+  again, then `kill -9` the background `cast _run` process (`pgrep -f
+  "cast _run"`), 3 s, a shot. `cast stop` (it cleans up). Then `watch
+  stop` and leave the app untouched until the screen is off.
+- **Pass:** the first shots show "VitaSync Cast", "Waiting for the PC",
+  the four `vitactl.py cast` commands and the footer with the app's
+  version; they differ only in the spinner under the state line. After
+  `cast stop`: "The cast stopped". After the kill: "No picture for 2 s".
+  The spinner turns on all of them. Without `watch`, the screen still
+  dims and goes off as in C15 (the spinner doesn't count as a cast): the
+  app's log has no "stream: screen kept on" between the casts.
+- **Record:** the shots, the app's version on screen.
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272); one HID receive
@@ -673,7 +692,7 @@ button, which the plugin's read of the controls doesn't see.
 | `src/VitaSync/src/audio.c`, `speaker.c` | A1, A2, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F5 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C17 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C18 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F5 |

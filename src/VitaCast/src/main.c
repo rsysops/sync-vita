@@ -5,7 +5,8 @@
  * Live mode (live.c): messages come from the plugin (vsc_next); each H.264
  * access unit is decoded and shown at the next vblank, and the sound
  * played (audio.c). After a gap in the messages, nothing is decoded until
- * the next keyframe. A grey screen means no stream is coming.
+ * the next keyframe. With no stream coming, the idle screen (screen.c) says
+ * so and how to start a cast.
  *
  * Without the plugin (vsc_open fails), the app plays TEST_FILE in a loop
  * instead, as in phase 2.
@@ -31,6 +32,7 @@
 #include "kbd.h"
 #include "live.h"
 #include "log.h"
+#include "screen.h"
 #include "video.h"
 #include "vsc.h"
 
@@ -40,9 +42,6 @@
 #define REF_FRAMES	1
 #define QUIT_HOLD_US	(1000 * 1000)
 #define REPORT_US	(500 * 1000)
-
-#define COLOUR_NO_FILE	0xFF402000u	/* dark blue: no test file */
-#define COLOUR_FAILED	0xFF000040u	/* dark red: setup failed */
 
 static SceUID log_fd = -1;
 
@@ -173,15 +172,19 @@ static void play_live(void)
 {
 	struct vsc_app_stats rep;
 	uint32_t last_shown = 0;
-	int live = 0;
+	int live = 0, ticking = 0;
 	int ret = audio_init();
 
 	if (ret < 0)
 		log_line("no sound: audio_init = 0x%08X", ret);
 	ret = live_start();
 	if (ret < 0) {
+		char detail[64];
+
 		log_line("live_start = 0x%08X", ret);
-		video_fill(COLOUR_FAILED);
+		snprintf(detail, sizeof(detail), "live_start = 0x%08X", ret);
+		screen_set(SCREEN_FAILED, detail);
+		ticking = 1;	/* no decoder thread to do it */
 	}
 	ret = input_start();
 	if (ret < 0)
@@ -194,7 +197,7 @@ static void play_live(void)
 		vsc_report(&rep);
 		/* Pictures shown since the last report, or the keyboard open
 		 * (no pictures shown then): a cast is running, keep the screen
-		 * lit. Without one (grey screen) let it dim and turn off, but
+		 * lit. Without one (idle screen) let it dim and turn off, but
 		 * stay out of standby as before. */
 		if (rep.shown != last_shown || kbd_is_open()) {
 			if (!live) {
@@ -214,7 +217,16 @@ static void play_live(void)
 		}
 		last_shown = rep.shown;
 		keep_awake(live);
-		sceKernelDelayThread(REPORT_US);
+		if (ticking) {
+			SceUInt64 until = now_us() + REPORT_US;
+
+			while (now_us() < until && !quit_requested()) {
+				screen_tick();
+				sceKernelDelayThread(SCREEN_TICK_US);
+			}
+		} else {
+			sceKernelDelayThread(REPORT_US);
+		}
 	}
 	kbd_stop();
 	input_stop();
@@ -229,10 +241,13 @@ static void play_live(void)
 		 rep.audio_padded, rep.audio_overflows);
 }
 
+/* With the idle screen's spinner turning. */
 static void wait_quit(void)
 {
-	while (!quit_requested())
-		sceKernelDelayThread(50 * 1000);
+	while (!quit_requested()) {
+		screen_tick();
+		sceKernelDelayThread(SCREEN_TICK_US);
+	}
 }
 
 int main(void)
@@ -244,13 +259,19 @@ int main(void)
 
 	sceIoMkdir(DATA_DIR, 0777);
 	log_fd = sceIoOpen(LOG_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
-	log_line("VitaSync Cast 01.02 (video, sound, controls, keyboard and PS to the PC)");
+	log_line("VitaSync Cast " APP_VERSION " (video, sound, controls, keyboard and PS to the PC)");
+	ret = screen_init();
+	if (ret < 0)
+		log_line("no idle screen, plain colours: screen_init = 0x%08X", ret);
 
 	ret = video_init(REF_FRAMES, &what);
 	if (ret < 0) {
+		char detail[96];
+
 		log_line("setup failed: %s = 0x%08X (sceSysmoduleLoadModule(AVCDEC) = 0x%08X)",
 			 what, ret, module_load_result);
-		video_fill(COLOUR_FAILED);
+		snprintf(detail, sizeof(detail), "%s = 0x%08X", what, ret);
+		screen_set(SCREEN_FAILED, detail);
 		wait_quit();
 		goto done;
 	}
@@ -269,7 +290,7 @@ int main(void)
 	size = load_file(TEST_FILE, &file_uid, &data);
 	if (size <= 0) {
 		log_line("no test file: %s (0x%08X)", TEST_FILE, size);
-		video_fill(COLOUR_NO_FILE);
+		screen_set(SCREEN_NO_PLUGIN, NULL);
 		wait_quit();
 		goto done;
 	}
@@ -281,6 +302,7 @@ done:
 	if (log_fd >= 0)
 		sceIoClose(log_fd);
 	video_fini();
+	screen_fini();
 	if (file_uid >= 0)
 		sceKernelFreeMemBlock(file_uid);
 	sceKernelExitProcess(0);

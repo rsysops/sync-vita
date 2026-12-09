@@ -13,9 +13,11 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITA_APP_NAME "VitaSync Cast")
 set(VITA_TITLEID  "VSCT00001")
-set(VITA_VERSION  "01.02")
+set(VITA_VERSION  "01.03")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -O2 -std=gnu11")
+# The version, written once: the log's first line and the idle screen.
+add_compile_definitions(APP_VERSION="${VITA_VERSION}")
 
 # The plugin's cast syscalls: a stub library made from its export table
 # (VitaSyncCast_imports.yml, written by vita-elf-export from the plugin's
@@ -37,6 +39,9 @@ add_executable(VitaSyncCast
   src/input.c
   src/video.c
   src/kbd.c
+  src/screen.c
+  src/draw.c
+  src/font_data.c
 )
 add_dependencies(VitaSyncCast vsc_stubs)
 target_include_directories(VitaSyncCast PRIVATE ../VitaSync/include)
@@ -57,6 +62,7 @@ target_link_libraries(VitaSyncCast
   SceCommonDialog_stub
   SceAppUtil_stub
   SceShellSvc_stub
+  m
 )
 
 vita_create_self(eboot.bin VitaSyncCast)

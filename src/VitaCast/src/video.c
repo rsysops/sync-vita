@@ -20,7 +20,7 @@ static int show_vcount;		/* vblank count when it was set */
 static int shown_idx;		/* the buffer last set */
 
 /* While frozen (the keyboard owns the screen), pictures are decoded but not
- * shown, and fills do nothing. lock: one decode or fill at a time against
+ * shown, and draws do nothing. lock: one decode or draw at a time against
  * video_freeze. */
 static SceUID lock = -1;
 static int frozen;
@@ -295,23 +295,32 @@ void video_wait_shown(void)
 	sceDisplayWaitSetFrameBuf();
 }
 
-void video_fill(uint32_t abgr)
+void video_draw(void (*paint)(uint32_t *fb, int pitch, void *arg), void *arg)
 {
-	uint32_t *p = fb[fb_next];
-	int i;
-
-	if (!p)
+	if (!fb[fb_next])
 		return;
 	lock_video();
 	if (!frozen) {
 		wait_buffer_free();
-		p = fb[fb_next];
-		for (i = 0; i < FB_PITCH * VIDEO_HEIGHT; i++)
-			p[i] = abgr;
+		paint(fb[fb_next], FB_PITCH, arg);
 		show(fb_next);
 		fb_next = (fb_next + 1) % NUM_FB;
 	}
 	unlock_video();
+}
+
+static void paint_fill(uint32_t *p, int pitch, void *arg)
+{
+	uint32_t abgr = *(const uint32_t *)arg;
+	int i;
+
+	for (i = 0; i < pitch * VIDEO_HEIGHT; i++)
+		p[i] = abgr;
+}
+
+void video_fill(uint32_t abgr)
+{
+	video_draw(paint_fill, &abgr);
 }
 
 void video_get_stats(struct video_stats *out)

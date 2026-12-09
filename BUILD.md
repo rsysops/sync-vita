@@ -41,7 +41,10 @@ You need Docker, and the requirements listed in the
    ```
 
    then install `ux0:downloads/VitaSyncCast.vpk` with VitaShell. It needs
-   plugin build 153 or newer.
+   plugin build 153 or newer. The fonts of its idle screen are in
+   `src/VitaCast/src/font_data.c`, made with PIL by
+   `python3 src/VitaCast/tools/make_font.py` (only to change a font or a
+   size).
 
 To update the plugin later, no VitaShell needed: copy the new build over the
 old one with `./src/linux/vitactl.py push --yes src/VitaSync/VitaSync.skprx

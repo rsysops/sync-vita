@@ -176,7 +176,8 @@ reports (its build number, input, sound) and, during a cast, how it goes.
 
 ### Casting
 
-Open **VitaSync Cast** on the Vita (a grey screen: it waits), then:
+Open **VitaSync Cast** on the Vita (it waits, with these commands on its
+screen), then:
 
 ```bash
 ./src/linux/vitactl.py cast start                # the whole X11 screen
@@ -389,9 +390,9 @@ is one command.
 - **Bluetooth headset:** don't capture the sound while one is connected; it
   can leave the Vita's sound distorted until a restart.
 - **The Vita won't go to sleep** while the video runs: `watch stop` first.
-- **VitaSync Cast stays dark blue:** it found no cast in the plugin, so it
-  looks for a test file instead. `status` must show plugin build 153 or
-  newer.
+- **VitaSync Cast says "No cast in the VitaSync plugin"** (dark blue): it
+  found no cast in the plugin, and no test file to play instead. `status`
+  must show plugin build 153 or newer.
 - **The cast picture freezes for up to a second** after the app was in the
   background: it waits for the next keyframe, one per second.
 

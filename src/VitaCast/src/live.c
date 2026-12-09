@@ -6,11 +6,12 @@
 #include "input.h"
 #include "live.h"
 #include "log.h"
+#include "screen.h"
 #include "video.h"
 
 #define AU_SLOTS	8
 #define AU_SLOT_MAX	(512 * 1024)	/* larger access units are dropped */
-#define IDLE_GREY_US	(2 * 1000 * 1000)
+#define IDLE_US		(2 * 1000 * 1000)	/* then the "no picture" screen */
 #define WAIT_US		(100 * 1000)
 /* Access units waiting after the one being decoded before it is decoded
  * but not shown. The PC's frame clock runs a little faster than the Vita's
@@ -19,11 +20,9 @@
  * catches up by a frame in ~6 ms. */
 #define LAG_MAX		1
 
-#define COLOUR_WAITING	0xFF303030u	/* grey: no stream */
-
 /* Queue of access units, reader -> decoder. Free-running counters, one
  * writer each; au_sema counts the entries ready. An entry of length 0
- * means "the stream stopped": the decoder shows the grey screen. */
+ * means "the stream stopped": the decoder shows the idle screen. */
 static SceUID au_uid = -1;
 static unsigned char *au_mem;
 static unsigned int au_len[AU_SLOTS];
@@ -174,24 +173,27 @@ static int decoder(SceSize args, void *argp)
 
 	(void)args;
 	(void)argp;
-	video_fill(COLOUR_WAITING);
+	screen_set(SCREEN_WAITING, NULL);
 	while (!quit) {
-		SceUInt timeout = WAIT_US;
+		/* Idle, the wait is the spinner's tick. */
+		SceUInt timeout = streaming ? WAIT_US : SCREEN_TICK_US;
 		unsigned int len, waiting;
 		int r;
 
 		if (sceKernelWaitSema(au_sema, 1, &timeout) < 0) {
-			if (streaming && now_us() - last_msg > IDLE_GREY_US) {
-				log_line("no stream for %d s", IDLE_GREY_US / 1000000);
-				video_fill(COLOUR_WAITING);
+			if (streaming && now_us() - last_msg > IDLE_US) {
+				log_line("no stream for %d s", IDLE_US / 1000000);
+				screen_set(SCREEN_LOST, NULL);
 				streaming = 0;
+			} else if (!streaming) {
+				screen_tick();
 			}
 			continue;
 		}
 		__sync_synchronize();
 		len = au_len[au_head % AU_SLOTS];
 		if (len == 0) {
-			video_fill(COLOUR_WAITING);
+			screen_set(SCREEN_STOPPED, NULL);
 			streaming = 0;
 			au_head++;
 			continue;

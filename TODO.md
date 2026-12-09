@@ -243,3 +243,22 @@ of the same device a control presses.
   triggers, a touchpad and motion data (the Vita has motion sensors and
   two touch panels to fill them). In return: PlayStation prompts, and
   touchpad and gyro in the games that use them.
+
+### VAAPI with a bitrate (HuC firmware)
+
+`--encoder vaapi` takes the encoding off the CPU, which is what starves it
+when `watch` runs alongside an x264 cast (`cast start` warns). But on this
+PC it only does constant QP: `vainfo` (checked 2026-12-09) lists H.264
+encoding only as `VAEntrypointEncSliceLP`, the UHD 620's low-power mode,
+which needs Intel's HuC firmware for bitrate control (CBR/VBR). The
+firmware is installed (`kbl_huc_*` in `/lib/firmware/i915/`); whether it
+loads wasn't checked (needs root):
+`sudo cat /sys/kernel/debug/dri/0/gt/uc/huc_info`. If it doesn't, the
+kernel option `i915.enable_guc=2` (then a reboot) usually loads it. With
+HuC: give `h264_vaapi` the bitrate in `cast_ffmpeg_cmd` (`-b:v`, `-maxrate`
+and `-bufsize` instead of `-qp`, keeping `--qp` as an option), check that
+the Vita's decoder takes the stream, compare the picture with x264 at 8M,
+and see whether its own access unit delimiters still need `h264_metadata`.
+Then VAAPI could become the default when the GPU supports it. The MX150 in
+this PC is no way out: its chip (GP108) has no NVENC, so `h264_nvenc`
+can't use it, and it is off anyway (`prime-select intel`).

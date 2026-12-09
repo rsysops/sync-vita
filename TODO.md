@@ -153,12 +153,6 @@ and wheel. Still to do:
   appearing (the absolute "SONY PSVita" or the touchscreen), not their
   use, unlike what the README says. Check which device triggers it, and
   whether Cinnamon (muffin) hides the cursor on a touch device added.
-- **A desktop cast and `watch` together starve the PC's CPU.** With both
-  running and a video in Brave (C13, 2026-12-08): x264 228 %, Brave 200 %,
-  watch 43 %, load 16 on 8 cores; the Vita's sound underran ~1.5 times a
-  second (crackles) and the picture fell further behind. Fine with `watch`
-  stopped. `cast start` could warn when `watch` runs, or the cast could
-  default to `--encoder vaapi`.
 - **After a drop, the picture waits for the next keyframe** (one per second,
   `-g` = the frame rate): up to 1 s frozen. A keyframe request back to the
   PC (e.g. in the app's counters, read every 0.5 s) would need an encoder

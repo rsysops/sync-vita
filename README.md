@@ -195,7 +195,10 @@ screen), then:
   encoder, x264, aims at `--bitrate` (default `8M`); `--encoder vaapi` uses
   an Intel GPU at a constant quality, `--qp` (default 24, lower is better).
   `--fps` sets the frame rate (default 60). The Vita shows each picture about
-  0.1 s after the PC (its decoder holds 5 frames).
+  0.1 s after the PC (its decoder holds 5 frames). `watch` and an x264 cast
+  together can starve the PC's CPU (the sound crackles, the picture falls
+  behind): `cast start` and `watch start` warn; stop `watch` when you don't
+  need it, or use `--encoder vaapi`.
 - **Sound:** while the screen is cast, the PC has one more sound output,
   "PSVita": whatever plays on it comes out of the Vita, on its speaker,
   headphones or Bluetooth headset. `--default-sink` makes it the default

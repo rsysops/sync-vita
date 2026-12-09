@@ -58,6 +58,8 @@ running):
                                        on the Vita's keyboard (default: the
                                        first of setxkbmap -query)
                                        --map: what the controls do (below)
+                                       With watch running, x264 and watch
+                                       can starve the CPU: both starts warn
   vitactl.py cast stop
   vitactl.py cast map PROFILE|FILE     change what the controls do, live
   vitactl.py cast map --show [PROFILE|FILE]   print a map (default: the one in use)
@@ -555,6 +557,9 @@ def watch_start(size="960x544", audio=False):
         st = watch_status()
         if st.get("state") == "running":
             print(f"watch started ({find_video()}); screen in {state_file('latest.png')}")
+            # cast.json may not be there yet right after cast start: x264 is the default.
+            if cast_pid() and cast_state().get("encoder", "x264") == "x264":
+                print(f"warning: {WATCH_CAST_WARNING}")
             return
         if st.get("state") == "failed" or proc.poll() is not None:
             proc.wait()
@@ -2519,6 +2524,20 @@ def cast_run(opts):
     print("stopped", flush=True)
 
 
+# Both at once starved the PC on the desktop (C13, 2026-12-08: x264 228 %,
+# load 16 on 8 cores, the Vita's sound underran ~1.5 times a second). A
+# warning only: the C tests run both on purpose, and VAAPI is no drop-in
+# default (constant QP, Intel only).
+WATCH_CAST_WARNING = ("watch and a cast encoded with x264 can starve the PC's CPU together "
+                      "(the Vita's sound crackles, the picture falls behind); "
+                      "`vitactl.py watch stop` when you don't need it, "
+                      "or cast with --encoder vaapi")
+
+
+def watch_running():
+    return bool(watch_sup_pid() or watch_pid())
+
+
 def cast_pid():
     try:
         with open(state_file("cast.pid")) as f:
@@ -2580,6 +2599,8 @@ def cmd_cast_start(args):
         versions = versions_with(c.version())
     for line in version_warnings(versions):
         print(f"warning: {line}")
+    if encoder == "x264" and watch_running():
+        print(f"warning: {WATCH_CAST_WARNING}")
     for name in ("cast.json", "cast.log"):
         try:
             os.remove(state_file(name))
@@ -2652,6 +2673,8 @@ def print_cast_state():
               f"buffer {a['audio_level_ms']} ms (target {a['audio_target_ms']}), "
               f"{a['audio_underruns']} underruns, {a['audio_trimmed']} trimmed / "
               f"{a['audio_padded']} padded frames, {a['audio_overflows']} overflows")
+        if a["audio_underruns"] and st["encoder"] == "x264" and watch_running():
+            print(f"        note: sound underruns while watch runs: {WATCH_CAST_WARNING}")
     elif st.get("sound") is False:
         print("        sound: none")
     if st.get("map"):

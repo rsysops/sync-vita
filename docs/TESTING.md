@@ -597,6 +597,25 @@ Commits: 0dcf032.
   U+00F1".
 - **Record:** the text that came out, the log lines (frames per second).
 
+### C17. The PS button goes to the PC (semi)
+
+Commits: the one that adds the PS button (plugin build 168, app 01.02). Not automatic:
+vitactl's PS is an emulated kernel button, which the plugin's read of the
+controls doesn't see.
+
+- **Do:** `cast start` with the default map, the app in front; run
+  `testing/js_events.py 60` on the PC. On the Vita, press PS, then hold it
+  2 s, then hold ✕ 2 s. Then `cast stop`, wait 2 s, and hold PS 2 s. Then
+  `cast start` again, quit with START + SELECT, and press PS.
+- **Pass:** during the cast, `js_events.py` shows button 12 (MODE) for
+  each PS press (about 2 s for the hold) and 0 (SOUTH) for ✕; the Vita
+  stays on the picture: no LiveArea, no stop symbol, no quick menu. After
+  `cast stop`, and after quitting, PS opens the quick menu or LiveArea as
+  usual. The app's log has "PS button locked: it goes to the PC
+  (0x00000000)" at each start and "PS button unlocked: the Vita's again
+  (0x00000000)" at each stop.
+- **Record:** what `js_events.py` printed, the log lines.
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272); one HID receive
@@ -622,9 +641,10 @@ Commits: 0dcf032.
   bands (TODO.md, "Slow capture while the system overlay shows"); the
   dialog's title and text box, drawn by the app, are whole.
 - **The quit combo** (START + SELECT, 1 s) also reaches the PC as whatever
-  they're mapped to (Esc and Alt+Tab with the `desktop` profile). PS alone
-  only puts the app in the background: to replace its eboot, peel off its
-  LiveArea page too.
+  they're mapped to (Esc and Alt+Tab with the `desktop` profile). Without
+  a cast running (or with a plugin older than build 168), PS alone only
+  puts the app in the background: to replace its eboot, peel off its
+  LiveArea page too. During a cast PS goes to the PC (C17).
 
 ## Which tests for which change
 
@@ -634,8 +654,8 @@ Commits: 0dcf032.
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7 |
 | `src/VitaSync/src/audio.c`, `speaker.c` | A1, A2 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F5 |
-| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15, C16 |
+| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C17 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F5 |

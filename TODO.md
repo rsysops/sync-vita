@@ -166,10 +166,11 @@ and wheel. Still to do:
   `-g` = the frame rate): up to 1 s frozen. A keyframe request back to the
   PC (e.g. in the app's counters, read every 0.5 s) would need an encoder
   that can be asked for one; or try intra refresh.
-- **The queue fills when the app goes to the background** (PS button): the
-  plugin counts it gone only after 500 ms without `vsc_next`, so about half
-  a second of messages is dropped as "queue full", then "no app". Harmless,
-  but it makes the counters look worse than they are.
+- **The queue fills when the app goes to the background** (PS before a
+  picture comes, or with a plugin older than build 168): the plugin counts
+  it gone only after 500 ms without `vsc_next`, so about half a second of
+  messages is dropped as "queue full", then "no app". Harmless, but it
+  makes the counters look worse than they are.
 - **Smoother scrolling:** the wheel moves by whole notches. A high-resolution
   wheel (HID Resolution Multiplier, a feature report the plugin would have
   to answer) would scroll smoothly; a horizontal wheel (AC Pan) would use
@@ -211,16 +212,8 @@ and wheel. Still to do:
   could become VitaSync's own (any value Sony doesn't use, e.g. `0x5653`).
   Needs `vitactl.py` (`find_hidraw`), `src/linux/70-vitasync.rules` (reinstall)
   and the docs.
-* PS button: during a cast, it should not take the Vita to LiveArea but
-  go to the PC, as the gamepad's `MODE` button (Steam's SDL mapping for
-  the Vita already reads it as `guide`, the Steam/Xbox button: checked
-  2026-12-08). It would become a map source (`PS`, default `MODE`) like
-  the others. Leads: `sceShellUtilLock` (PS button lock) from the app
-  while it streams, then read the button (the plugin already knows it:
-  `SCE_CTRL_PSBUTTON` in `main.c`, for vitactl's PS); release the lock
-  when the cast stops or the app quits. The Vita still needs a way out
-  of the app: START + SELECT quits it; perhaps keep a long press of PS
-  for the Vita.
+* Background screen in the app when casting is off on the PC + hints
+* Versioning for all release components + versioning sync
 
 ## Ideas (very low priority)
 

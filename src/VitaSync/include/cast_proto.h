@@ -190,6 +190,12 @@ struct vsc_input {
 	uint8_t reserved[5];
 } __attribute__((packed));
 
+/* vsc_input's return value (plugin build 168+; it kept protocol 5: an
+ * older app ignores it, and an older plugin returns 0). The PS button
+ * goes to the PC through the plugin, since an app can't read it. */
+#define VSC_IN_PS		0x1	/* the PS button is down */
+#define VSC_IN_PS_KNOWN		0x2	/* this plugin reports PS: the app may lock it */
+
 /* What each of the Vita's controls becomes on the PC (CAST_MSG_INPUT_MAP,
  * PC -> app). One entry per source, in enum cast_src order; sources past
  * count keep the app's default. */
@@ -201,6 +207,7 @@ enum cast_src {
 	CAST_SRC_LONGPRESS,	/* a finger held still on the front panel */
 	CAST_SRC_LSTICK, CAST_SRC_RSTICK,	/* ON, NONE, POINTER or SCROLL */
 	CAST_SRC_TOUCH,				/* ON or NONE */
+	CAST_SRC_PS,		/* plugin build 168+, app 01.02+ */
 	CAST_SRC_COUNT
 };
 

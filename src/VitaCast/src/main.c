@@ -13,6 +13,8 @@
  * A control mapped to KEYBOARD opens the Vita's own keyboard (kbd.c): its
  * text is typed on the PC.
  *
+ * While pictures come, PS goes to the PC (input.c), not to LiveArea.
+ *
  * Events and counters go to LOG_FILE. Hold START + SELECT for 1 s to quit.
  */
 #include <psp2/ctrl.h>
@@ -242,7 +244,7 @@ int main(void)
 
 	sceIoMkdir(DATA_DIR, 0777);
 	log_fd = sceIoOpen(LOG_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
-	log_line("VitaSync Cast 01.01 (video, sound, controls and keyboard to the PC)");
+	log_line("VitaSync Cast 01.02 (video, sound, controls, keyboard and PS to the PC)");
 
 	ret = video_init(REF_FRAMES, &what);
 	if (ret < 0) {

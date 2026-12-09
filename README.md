@@ -237,7 +237,7 @@ Open **VitaSync Cast** on the Vita (a grey screen: it waits), then:
   The first two start from `src/linux/cast-map.example.conf`, which lists
   every control and target and has a `desktop` profile (right stick moves
   the pointer, left stick scrolls, L and R click, START is Esc, the D-pad is
-  the arrow keys, rear touchpad off). Then:
+  the arrow keys, PS is Super, rear touchpad off). Then:
 
   ```bash
   ./src/linux/vitactl.py cast start --map desktop   # cast with a profile
@@ -264,7 +264,10 @@ Open **VitaSync Cast** on the Vita (a grey screen: it waits), then:
   ç, ù, then ^ or ¨ before a vowel); characters the layout has no key for
   are skipped. Leave Caps Lock off on the PC.
 - **On the Vita:** hold START + SELECT for 1 s to quit the app (the PC sees
-  those presses too, unless the map turns them off). The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.
+  those presses too, unless the map turns them off). While pictures come,
+  the PS button goes to the PC only (`MODE` by default, Steam's guide
+  button; Super in the `desktop` profile), not to LiveArea: quit the app
+  or stop the cast to have it back (plugin build 168+, app 01.02+). The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.
 - `status` shows how a cast goes: what the PC sent, the Vita's queue and
   drops, pictures decoded and shown, and the sound buffer.
 
@@ -390,7 +393,7 @@ is one command.
   looks for a test file instead. `status` must show plugin build 153 or
   newer.
 - **The cast picture freezes for up to a second** after the app was in the
-  background (PS button): it waits for the next keyframe, one per second.
+  background: it waits for the next keyframe, one per second.
 
 Open problems are listed in [TODO.md](TODO.md).
 

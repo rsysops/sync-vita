@@ -13,7 +13,7 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITA_APP_NAME "VitaSync Cast")
 set(VITA_TITLEID  "VSCT00001")
-set(VITA_VERSION  "01.01")
+set(VITA_VERSION  "01.02")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -O2 -std=gnu11")
 
@@ -56,6 +56,7 @@ target_link_libraries(VitaSyncCast
   SceGxm_stub
   SceCommonDialog_stub
   SceAppUtil_stub
+  SceShellSvc_stub
 )
 
 vita_create_self(eboot.bin VitaSyncCast)

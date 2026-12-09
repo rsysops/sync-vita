@@ -22,6 +22,7 @@
 #include <psp2kern/kernel/sysmem.h>
 #include <psp2kern/kernel/sysmem/data_transfers.h>
 #include <psp2kern/kernel/cpu.h>
+#include <psp2kern/ctrl.h>
 #include <psp2kern/udcd.h>
 #include <stddef.h>
 #include <string.h>
@@ -403,9 +404,19 @@ static void input_send_changes(const struct vsc_input *want)
 	in_lock = 0;
 }
 
+/* The PS button, read here in the plugin's own thread: the same read made
+ * in vsc_input (the app's process) never sees it, locked or not (seen
+ * 2026-12-09, build 165, which did that). Neither sees vitactl's emulated PS. */
+static volatile int ps_down;
+
 void cast_input_tick(void)
 {
 	struct vsc_input want;
+	SceCtrlData pad;
+
+	memset(&pad, 0, sizeof(pad));
+	ps_down = ksceCtrlPeekBufferPositive(0, &pad, 1) >= 0 &&
+		  (pad.buttons & SCE_CTRL_PSBUTTON);
 
 	if (in_last_call &&
 	    ksceKernelGetSystemTimeWide() - in_last_call < INPUT_GONE_US)
@@ -442,6 +453,9 @@ int vsc_input(const struct vsc_input *uin)
 		in_latest = in;
 		in_last_call = ksceKernelGetSystemTimeWide();
 		input_send_changes(&in_latest);
+		/* The PS button, which the app can't read: as uvc_thread
+		 * last saw it (cast_input_tick, every 8 ms at most). */
+		ret = VSC_IN_PS_KNOWN | (ps_down ? VSC_IN_PS : 0);
 	}
 	EXIT_SYSCALL(state);
 	return ret;

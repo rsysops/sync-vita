@@ -69,7 +69,8 @@ running):
   CONTROL = TARGET. Controls: CROSS CIRCLE TRIANGLE SQUARE L R SELECT START
   UP DOWN LEFT RIGHT REAR_UL REAR_UR REAR_LL REAR_LR LONGPRESS (a finger held
   still on the screen), LSTICK RSTICK (on, none, MOUSE: moves the pointer,
-  SCROLL: the wheel; plugin build 159+), TOUCH (on or none). Targets: none;
+  SCROLL: the wheel; plugin build 159+), TOUCH (on or none), PS (plugin
+  build 168+: during a cast the Vita's shell doesn't get it). Targets: none;
   gamepad SOUTH EAST NORTH WEST TL TR TL2 TR2 SELECT START MODE THUMBL THUMBR
   HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
   Linux key names, KEY_ESC or KEY_LEFTALT+KEY_TAB (US key positions: on
@@ -2566,6 +2567,7 @@ MAP_DEFAULTS = {
     "UP": "HAT_UP", "DOWN": "HAT_DOWN", "LEFT": "HAT_LEFT", "RIGHT": "HAT_RIGHT",
     "REAR_UL": "TL2", "REAR_UR": "TR2", "REAR_LL": "THUMBL", "REAR_LR": "THUMBR",
     "LONGPRESS": "MOUSE_RIGHT", "LSTICK": "on", "RSTICK": "on", "TOUCH": "on",
+    "PS": "MODE",       # plugin build 168+, app 01.02+
 }
 MAP_SOURCES = list(MAP_DEFAULTS)
 MAP_ON_OFF = ("LSTICK", "RSTICK", "TOUCH")     # on or none; the sticks also MOUSE, SCROLL
@@ -2578,7 +2580,7 @@ MAP_LABELS = {
     "REAR_UL": "Rear touchpad, upper left", "REAR_UR": "Rear touchpad, upper right",
     "REAR_LL": "Rear touchpad, lower left", "REAR_LR": "Rear touchpad, lower right",
     "LONGPRESS": "Long press on the screen", "LSTICK": "Left stick",
-    "RSTICK": "Right stick", "TOUCH": "Front touchscreen",
+    "RSTICK": "Right stick", "TOUCH": "Front touchscreen", "PS": "PS button",
 }
 MAP_NUMBERS = {"LONGPRESS_MS": (500, 0, 5000), "MOVE_THRESHOLD": (40, 1, 1000),
                "STICK_SPEED": (20, 1, 100)}
@@ -3000,7 +3002,7 @@ def cmd_cast_map(args):
 # the gamepad (js) tells which one was pressed.
 LEARN_PAD = {"CROSS": 0, "CIRCLE": 1, "TRIANGLE": 2, "SQUARE": 3, "L": 4, "R": 5,
              "SELECT": 6, "START": 7, "REAR_UL": 8, "REAR_UR": 9, "REAR_LL": 10,
-             "REAR_LR": 11, "LONGPRESS": 12}
+             "REAR_LR": 11, "LONGPRESS": 12, "PS": 13}
 BTN_SOUTH, ABS_HAT0X, ABS_HAT0Y = 0x130, 0x10, 0x11
 JS_EVENT = struct.Struct("<IhBB")
 

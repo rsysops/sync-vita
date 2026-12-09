@@ -50,11 +50,13 @@ int vsc_close(void);
 /* The Vita's controls as the PC's gamepad and touchscreen (struct
  * vsc_input, report IDs forced): each report goes out when it differs from
  * what the PC last got. Call it every few ms while a stream plays; 300 ms
- * without a call and the PC gets everything released. */
+ * without a call and the PC gets everything released. Returns flags
+ * (VSC_IN_PS_KNOWN, VSC_IN_PS: cast_proto.h; build 168+), or < 0. */
 int vsc_input(const struct vsc_input *in);
 
 /* uvc_thread, every loop: retries reports EP2 was too busy for, and
- * releases everything when the app stopped calling vsc_input. */
+ * releases everything when the app stopped calling vsc_input, and reads
+ * the PS button for vsc_input (build 168+). */
 void cast_input_tick(void);
 
 /* main.c: queues one HID input report on EP2 (0, or < 0 if EP2 is busy or

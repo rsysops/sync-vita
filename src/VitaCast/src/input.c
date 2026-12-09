@@ -1,6 +1,7 @@
 /* The Vita's controls to the PC: see input.h. */
 #include <psp2/ctrl.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/shellutil.h>
 #include <psp2/touch.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -55,6 +56,7 @@ static void default_map(struct cast_input_map *m)
 		[CAST_SRC_LSTICK]	= {CAST_T_ON, 0, 0, 0},
 		[CAST_SRC_RSTICK]	= {CAST_T_ON, 0, 0, 0},
 		[CAST_SRC_TOUCH]	= {CAST_T_ON, 0, 0, 0},
+		[CAST_SRC_PS]		= {CAST_T_PAD, 12, 0, 0},	/* MODE */
 	};
 
 	memset(m, 0, sizeof(*m));
@@ -91,6 +93,48 @@ void input_set_map(const struct cast_input_map *in, unsigned int len)
 	map_cur = next;
 	log_line("input map: %u entries, long press %u ms, move %u", n,
 		 m->longpress_ms, m->move_threshold);
+}
+
+/* ---- The PS button ---- */
+
+/* The app can't read PS (in user mode its bit means "intercepted"): the
+ * plugin reports it in vsc_input's return value (build 168+). While a
+ * stream plays, the shell is kept from taking it (no LiveArea, no quick
+ * menu), so it only reaches the PC. START + SELECT still quits the app,
+ * and the lock goes when the stream stops. With an older plugin PS stays
+ * the Vita's. */
+#define PS_LOCK		(SCE_SHELL_UTIL_LOCK_TYPE_PS_BTN_2 | SCE_SHELL_UTIL_LOCK_TYPE_QUICK_MENU)
+
+static int ps_known;		/* the plugin reports PS */
+static volatile int ps_down;
+static int ps_lock_state;	/* 0 free, 1 locked, -1 the lock failed */
+
+/* Hands the reports to the plugin and notes what it says of PS. */
+static void send_input(const struct vsc_input *in)
+{
+	int ret = vsc_input(in);
+
+	if (ret >= 0 && (ret & VSC_IN_PS_KNOWN))
+		ps_known = 1;
+	ps_down = ret >= 0 && (ret & VSC_IN_PS);
+}
+
+/* Locks PS from the shell (want = 1) or frees it. A lock that failed isn't
+ * tried again until the stream stops. */
+static void ps_lock(int want)
+{
+	int ret;
+
+	if (want ? ps_lock_state != 0 : ps_lock_state == 0)
+		return;
+	if (!want && ps_lock_state < 0) {
+		ps_lock_state = 0;
+		return;
+	}
+	ret = want ? sceShellUtilLock(PS_LOCK) : sceShellUtilUnlock(PS_LOCK);
+	log_line("PS button %s (0x%08X)", want ? "locked: it goes to the PC" :
+		 "unlocked: the Vita's again", ret);
+	ps_lock_state = !want ? 0 : ret < 0 ? -1 : 1;
 }
 
 /* ---- The PC's keyboard layout: which key types each character ---- */
@@ -364,17 +408,20 @@ static void front_touch(const struct cast_input_map *m, int down, int x, int y,
 	in->touch.y = touch_y;
 }
 
-/* Ticks left of each button or rear corner's (CROSS .. REAR_LR) shortest
- * press, counted from when it went down. */
-static uint8_t hold[CAST_SRC_LONGPRESS];
+/* Ticks left of each button, rear corner's or PS's (CROSS .. REAR_LR, PS)
+ * shortest press, counted from when it went down. */
+static uint8_t hold[CAST_SRC_COUNT];
 static uint32_t prev_on;
 
 static void press_sources(struct build *b, const struct cast_input_map *m, uint32_t on)
 {
 	unsigned int i;
 
-	for (i = 0; i < CAST_SRC_LONGPRESS; i++) {
+	for (i = 0; i < CAST_SRC_COUNT; i++) {
 		uint32_t bit = 1u << i;
+
+		if (i >= CAST_SRC_LONGPRESS && i != CAST_SRC_PS)
+			continue;	/* the long press, sticks and touch: elsewhere */
 
 		if ((on & bit) && !(prev_on & bit)) {
 			hold[i] = MIN_TICKS;
@@ -515,6 +562,8 @@ static void read_controls(struct vsc_input *in)
 		}
 		on |= corners << CAST_SRC_REAR_UL;	/* UL, UR, LL, LR */
 	}
+	if (ps_down)
+		on |= 1u << CAST_SRC_PS;
 	press_sources(&b, m, on);
 	/* Buttons mapped to the mouse click where the pointer is: the
 	 * relative mouse. The long press clicks where the finger is: the
@@ -595,27 +644,29 @@ static int input_thread(SceSize args, void *argp)
 	(void)argp;
 	while (!quit) {
 		if (live_streaming()) {
+			ps_lock(ps_known);
 			if (kbd_is_open()) {
 				/* The dialog takes the controls: the PC gets
 				 * everything released, once. */
 				if (!held_back) {
 					reset_controls();
 					neutral(&in);
-					vsc_input(&in);
+					send_input(&in);
 					held_back = 1;
 				}
 				wait_release = 1;
 			} else if (type_len) {
 				neutral(&in);
 				type_tick(&in);
-				vsc_input(&in);
+				send_input(&in);
 				held_back = 1;
-			} else if (wait_release && anything_down()) {
+			} else if (wait_release && (anything_down() || ps_down)) {
 				/* The press that closed the dialog: not for
-				 * the PC. */
+				 * the PC. (PS: as the plugin last saw it, kept
+				 * fresh by the sends below.) */
 				if (held_back) {
 					neutral(&in);
-					vsc_input(&in);
+					send_input(&in);
 				}
 			} else {
 				if (held_back) {
@@ -624,20 +675,24 @@ static int input_thread(SceSize args, void *argp)
 				}
 				wait_release = 0;
 				read_controls(&in);
-				vsc_input(&in);		/* the plugin sends what changed */
+				send_input(&in);		/* the plugin sends what changed */
 			}
 			sending = 1;
-		} else if (sending) {
-			reset_controls();
-			type_len = 0;
-			neutral(&in);
-			vsc_input(&in);
-			sending = 0;
+		} else {
+			ps_lock(0);
+			if (sending) {
+				reset_controls();
+				type_len = 0;
+				neutral(&in);
+				send_input(&in);
+				sending = 0;
+			}
 		}
 		sceKernelDelayThread(TICK_US);
 	}
+	ps_lock(0);
 	neutral(&in);
-	vsc_input(&in);
+	send_input(&in);
 	return sceKernelExitDeleteThread(0);
 }
 
@@ -656,6 +711,7 @@ int input_start(void)
 		rear_mid_y = (info.minAaY + info.maxAaY) / 2;
 	}
 	log_line("input: rear touch split at x %d, y %d", rear_mid_x, rear_mid_y);
+	sceShellUtilInitEvents(0);	/* before sceShellUtilLock (as VitaShell) */
 	quit = 0;
 	/* Between the reader (70) and the decoder (80). */
 	thread = sceKernelCreateThread("vsc_input", input_thread, 75, 0x2000, 0, 0, NULL);

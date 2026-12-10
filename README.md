@@ -394,8 +394,11 @@ is one command.
 - **VitaShell's USB transfer** works normally. Rarely, VitaShell hangs for
   about 30 s when you open or close it; PS gets you out. If it happened while
   closing, restart the Vita before changing anything on `ux0:`.
-- **Bluetooth headset:** don't capture the sound while one is connected; it
-  can leave the Vita's sound distorted until a restart.
+- **Bluetooth headset:** the Vita's sound isn't captured while one is
+  connected (the headset needs the route the capture would take): the PC
+  gets silence, `record` and `status` say why, and the capture starts by
+  itself once the headset goes. Plugins before 2.0.0 took the route anyway,
+  which left the Vita's sound distorted until a restart.
 - **The Vita won't go to sleep** while the video runs: `watch stop` first.
 - **VitaSync Cast says "No cast in the VitaSync plugin"** (dark blue): it
   found no cast in the plugin, and no test file to play instead. `status`

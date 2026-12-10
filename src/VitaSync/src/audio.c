@@ -18,6 +18,18 @@
  *   with code -5, from the second stream after boot on (builds 97-100);
  *   psvita-usb-audio-midi reports the same and also keeps one in flight.
  *
+ * The capture never takes a route someone else holds. The Vita feeds a
+ * Bluetooth headset by reading the mix in readback mode itself, and HDMI
+ * uses mode 1: if either mixer isn't in its local mode, the capture is
+ * refused (silence goes to the PC) and tried again every 500 ms, so it
+ * starts once the headset goes. A hook on SceAVConfig's calls to the mode
+ * setter (the system's routing: Bluetooth, HDMI) sees the system take the
+ * route during a capture: the capture then stops at once and leaves the
+ * route alone (a Bluetooth headset puts both mixers in readback: seen
+ * 2026-12-10). Before build 200 a capture took the route anyway, and its
+ * stop broke the headset's sound until a reboot. Where the mode bytes are
+ * (sceaudio.c) and the hook come from vitastream (src/audio_route.c).
+ *
  * Packets are always 48 frames. The drift between the Vita's audio clock
  * and USB's is absorbed by the ring: it skips ahead when it runs too full
  * and rebuffers when it runs dry (both counted).
@@ -27,6 +39,7 @@
  * imported: SceAudio may load after this plugin.
  */
 #include <psp2kern/kernel/threadmgr.h>
+#include <psp2kern/kernel/threadmgr/fast_mutex.h>
 #include <psp2kern/kernel/sysmem.h>
 #include <psp2kern/kernel/cpu.h>
 #include <psp2kern/kernel/suspend.h>
@@ -37,6 +50,7 @@
 #include "uac.h"
 #include "audio.h"
 #include "speaker.h"
+#include "sceaudio.h"
 #include "wake.h"
 
 /* ---- USB side ---- */
@@ -58,12 +72,17 @@
 #define MONITOR_MODE_READBACK	2
 #define MONITOR_STEREO		2
 #define MONITOR_NOT_READBACK	(-2)	/* Read: the route was reset */
+#define ROUTE_TAKEN_READ	1	/* guarded_read: the system took the route */
 
 #define SCE_AUDIO_FOR_DRIVER	0x15D711C1
 #define NID_SET_PATH_MODE	0xAC9383D0
 #define NID_SET_SAMPLE_RATE	0x134C96C1
 #define NID_SET_CHANNEL_MODE	0xFC375BAC
 #define NID_MONITOR_READ	0x81EB0AE5
+
+#define SCE_AVCONFIG_IMPORTS	0x15D711C1	/* SceAVConfig imports SceAudioForDriver */
+
+#define RECHECK_MS	500	/* a refused route: how often to look again */
 
 #define EV_WAKE		0x01
 #define EV_DONE		0x02
@@ -101,6 +120,17 @@ int module_get_export_func(SceUID pid, const char *modname, uint32_t libnid,
 typedef int (*set_path_mode_fn)(int path, int mode);
 typedef int (*set_int_fn)(int value);
 typedef int (*monitor_read_fn)(int path, void *pcm, int frames);
+
+/* The route the last capture found (heartbeat, audio.h's AUDIO_ROUTE_*). */
+static volatile int route;
+/* The capture holds path 0 in readback: it set it and nobody took it since.
+ * Changed only under route_mutex, which also covers our reads and our mode
+ * changes, so the hook never lets the system's change in between. */
+static int route_held;
+static int route_mutex_ok;
+static SceKernelFastMutex route_mutex;
+static SceUID avconfig_hook_uid = -1;
+static tai_hook_ref_t avconfig_ref;
 
 static set_path_mode_fn mon_set_path_mode;
 static set_int_fn mon_set_sample_rate;
@@ -369,6 +399,124 @@ static int read_block(int which)
 	return mon_read(MONITOR_PATH, mem->capture[which], CAPTURE_FRAMES);
 }
 
+/* Whether the route is free to take (AUDIO_ROUTE_FREE), going by both
+ * mixers' modes now. */
+static int route_check(void)
+{
+	int m0 = sceaudio_mix_mode(0), m1 = sceaudio_mix_mode(1);
+
+	if (m0 < 0 || m1 < 0)
+		return AUDIO_ROUTE_UNCHECKED;
+	if (m0 == SCEAUDIO_MODE_HDMI || m1 == SCEAUDIO_MODE_HDMI)
+		return AUDIO_ROUTE_HDMI;
+	if (m0 != SCEAUDIO_MODE_LOCAL || m1 != SCEAUDIO_MODE_LOCAL)
+		return AUDIO_ROUTE_BUSY;
+	return AUDIO_ROUTE_FREE;
+}
+
+/* TAI_CONTINUE with the setter's type (the compiler's C23 takes taiHEN's
+ * int (*)() cast as taking no arguments); same chain as main.c's
+ * TOUCH_CALL_OLD. */
+static int avconfig_continue(int path, int mode)
+{
+	struct _tai_hook_user *cur = (struct _tai_hook_user *)avconfig_ref;
+	struct _tai_hook_user *nxt = (struct _tai_hook_user *)cur->next;
+
+	return nxt ? ((set_path_mode_fn)nxt->func)(path, mode)
+		   : ((set_path_mode_fn)cur->old)(path, mode);
+}
+
+/* SceAVConfig's calls to SceAudio's mode setter. A non-local mode on
+ * either path while we capture means the system routes the sound elsewhere
+ * (Bluetooth, HDMI): we let it, and stop. Local-mode calls pass untouched:
+ * the read then fails and the capture takes the route back, after checking
+ * it is free. */
+static int avconfig_set_path_mode(int path, int mode)
+{
+	int ret;
+
+	if ((path != 0 && path != 1) || mode == SCEAUDIO_MODE_LOCAL)
+		return avconfig_continue(path, mode);
+	ksceKernelLockFastMutex(&route_mutex);
+	if (route_held) {
+		route = AUDIO_ROUTE_TAKEN;
+		if (path == MONITOR_PATH)
+			route_held = 0;	/* not ours to drain or reset now */
+	}
+	ret = avconfig_continue(path, mode);
+	ksceKernelUnlockFastMutex(&route_mutex);
+	return ret;
+}
+
+static void watch_avconfig(void)
+{
+	SceUID uid;
+
+	if (avconfig_hook_uid >= 0 || !route_mutex_ok)
+		return;
+	uid = taiHookFunctionImportForKernel(KERNEL_PID, &avconfig_ref, "SceAVConfig",
+					     SCE_AVCONFIG_IMPORTS, NID_SET_PATH_MODE,
+					     avconfig_set_path_mode);
+	if (uid >= 0)
+		avconfig_hook_uid = uid;	/* else: tried again next capture */
+}
+
+/* Checks the route and takes it, as one step against SceAVConfig. Returns
+ * < 0 if it wasn't taken (route says why). */
+static int take_route(void)
+{
+	int ret, found;
+
+	if (route_mutex_ok)
+		ksceKernelLockFastMutex(&route_mutex);
+	found = route_check();
+	if (found == AUDIO_ROUTE_FREE || found == AUDIO_ROUTE_UNCHECKED) {
+		ret = set_readback();
+		/* Even if it failed past the mode: give_back_route() then puts
+		 * the local mode back, if readback is what it finds. */
+		route_held = 1;
+	} else {
+		ret = -1;
+	}
+	route = found;
+	if (route_mutex_ok)
+		ksceKernelUnlockFastMutex(&route_mutex);
+	return ret;
+}
+
+/* read_block, unless the system took the route (ROUTE_TAKEN_READ). */
+static int guarded_read(int which)
+{
+	int ret;
+
+	if (!route_mutex_ok)
+		return read_block(which);
+	ksceKernelLockFastMutex(&route_mutex);
+	ret = route == AUDIO_ROUTE_TAKEN ? ROUTE_TAKEN_READ : read_block(which);
+	ksceKernelUnlockFastMutex(&route_mutex);
+	return ret;
+}
+
+/* Drains our queued read and puts the local route back, unless the system
+ * changed the route since: then it's left as the system set it. */
+static void give_back_route(int started)
+{
+	int mode;
+
+	if (route_mutex_ok)
+		ksceKernelLockFastMutex(&route_mutex);
+	if (route_held) {
+		if (started)
+			mon_read(MONITOR_PATH, NULL, CAPTURE_FRAMES);	/* drain the queued block */
+		mode = sceaudio_mix_mode(MONITOR_PATH);
+		if (mode < 0 || mode == SCEAUDIO_MODE_READBACK)
+			mon_set_path_mode(MONITOR_PATH, MONITOR_MODE_NORMAL);
+		route_held = 0;
+	}
+	if (route_mutex_ok)
+		ksceKernelUnlockFastMutex(&route_mutex);
+}
+
 /* Capture until the PC closes the device. */
 static void capture_stream(void)
 {
@@ -378,14 +526,18 @@ static void capture_stream(void)
 		__atomic_fetch_or(&state, ST_NO_MONITOR, __ATOMIC_RELAXED);
 		return;		/* the USB thread streams silence */
 	}
-	if (set_readback() < 0)
-		goto failed;
+	watch_avconfig();
+	if (take_route() < 0) {
+		if (route == AUDIO_ROUTE_FREE || route == AUDIO_ROUTE_UNCHECKED)
+			goto failed;	/* set_readback failed */
+		return;		/* someone else's route: silence, look again later */
+	}
 
 restart:
 	speaker_start();	/* on failure the speaker stays muted, capture goes on */
 	cur = 0;
 	discard = SETTLE_BLOCKS;
-	ret = read_block(cur);
+	ret = guarded_read(cur);
 	if (ret != 0)
 		goto read_failed;
 	started = 1;
@@ -394,7 +546,7 @@ restart:
 	while (wanted && !exiting) {
 		next = cur ^ 1;
 		/* Queues buf[next]; returns once buf[cur] is full. */
-		ret = read_block(next);
+		ret = guarded_read(next);
 		if (ret != 0)
 			goto read_failed;
 		ksceKernelDcacheInvalidateRange(mem->capture[cur], sizeof(mem->capture[cur]));
@@ -415,23 +567,35 @@ restart:
 read_failed:
 	/* Our transfers stop before the system's playback can resume. */
 	speaker_stop();
+	if (ret == ROUTE_TAKEN_READ)
+		goto stop;	/* the system's route now: silence, look again later */
 	if (ret == MONITOR_NOT_READBACK && recoveries < MAX_RECOVERIES &&
 	    wanted && !exiting) {
-		/* The system put the normal route back: take it again. */
+		/* The system put the normal route back: take it again, if
+		 * nobody else (HDMI, Bluetooth) took it meanwhile. */
 		recoveries++;
 		__atomic_fetch_or(&state, ST_RECOVERED, __ATOMIC_RELAXED);
 		started = 0;
-		if (set_readback() >= 0)
+		give_back_route(0);	/* already local: only forgets it */
+		if (take_route() >= 0)
 			goto restart;
+		if (route != AUDIO_ROUTE_FREE && route != AUDIO_ROUTE_UNCHECKED)
+			goto stop;	/* someone else's route */
 	}
 failed:
 	__atomic_fetch_or(&state, ST_FAILED, __ATOMIC_RELAXED);
 stop:
 	speaker_stop();		/* before the normal route comes back */
 	__atomic_fetch_and(&state, ~ST_CAPTURING, __ATOMIC_RELAXED);
-	if (started)
-		mon_read(MONITOR_PATH, NULL, CAPTURE_FRAMES);	/* drain the queued block */
-	mon_set_path_mode(MONITOR_PATH, MONITOR_MODE_NORMAL);
+	give_back_route(started);
+}
+
+/* The route was someone else's: whether to try again now. */
+static int route_refused(void)
+{
+	int r = route;
+
+	return r == AUDIO_ROUTE_BUSY || r == AUDIO_ROUTE_HDMI || r == AUDIO_ROUTE_TAKEN;
 }
 
 static int capture_thread(SceSize args, void *argp)
@@ -454,9 +618,24 @@ static int capture_thread(SceSize args, void *argp)
 		__atomic_fetch_and(&state, ~(ST_RECOVERED | ST_NO_MONITOR | ST_FAILED),
 				   __ATOMIC_RELAXED);	/* ST_STALE stays until reboot */
 		capture_stream();
-		/* After a failure or with no monitor, wait for the PC to close. */
-		while (wanted && !exiting)
-			ksceKernelDelayThread(20000);
+		/* After a failure or with no monitor, wait for the PC to close.
+		 * If the route was someone else's, capture once it's free. */
+		{
+			int waited_ms = 0;
+
+			while (wanted && !exiting) {
+				ksceKernelDelayThread(20000);
+				waited_ms += 20;
+				if (waited_ms < RECHECK_MS || !route_refused())
+					continue;
+				waited_ms = 0;
+				if (route_check() == AUDIO_ROUTE_FREE) {
+					__atomic_fetch_and(&state, ~(ST_RECOVERED | ST_FAILED),
+							   __ATOMIC_RELAXED);
+					capture_stream();
+				}
+			}
+		}
 	}
 	return 0;
 }
@@ -481,6 +660,9 @@ int audio_init(SceUdcdEndpoint *ep)
 	ret = ksceKernelGetMemBlockBase(mem_uid, (void **)&mem);
 	if (ret < 0)
 		goto err;
+
+	if (ksceKernelInitializeFastMutex(&route_mutex, "vitasync_route", 0, NULL) >= 0)
+		route_mutex_ok = 1;	/* else: no hook, routes taken as before */
 
 	ev_id = ksceKernelCreateEventFlag("vitasync_audio_ev", 0, 0, NULL);
 	cap_ev_id = ksceKernelCreateEventFlag("vitasync_capture_ev", 0, 0, NULL);
@@ -536,6 +718,14 @@ void audio_fini(void)
 		ksceKernelDeleteThread(thread_id);
 		thread_id = -1;
 	}
+	if (avconfig_hook_uid >= 0) {
+		taiHookReleaseForKernel(avconfig_hook_uid, avconfig_ref);
+		avconfig_hook_uid = -1;
+	}
+	if (route_mutex_ok) {
+		ksceKernelFinalizeFastMutex(&route_mutex);
+		route_mutex_ok = 0;
+	}
 	if (ev_id >= 0) {
 		ksceKernelDeleteEventFlag(ev_id);
 		ev_id = -1;
@@ -585,4 +775,18 @@ void audio_heartbeat(unsigned char *state_out, unsigned char *packets_div4,
 	*errors = take(&stat_errors, 1, 255);
 	*xruns = take(&stat_xruns, 1, 15);
 	*last_error_low = (unsigned char)(last_error & 0xFF);
+}
+
+static unsigned int mode_bits(int path)
+{
+	int mode = sceaudio_mix_mode(path);
+
+	return mode >= 0 && mode <= 2 ? (unsigned int)mode : 3u;
+}
+
+void audio_route_heartbeat(unsigned char *route_out, unsigned char *bits)
+{
+	*route_out = (unsigned char)(route & 0x0F);
+	*bits = (unsigned char)((avconfig_hook_uid >= 0 ? 0x04 : 0) |
+				(mode_bits(0) << 4) | (mode_bits(1) << 6));
 }

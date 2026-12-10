@@ -44,6 +44,7 @@ The last run each test passed in, filled in after each run (see
 | V4 | 2026-12-09 | 2ca6af3 | 171 |
 | A1 | 2026-12-09 | 2ca6af3 | 171 |
 | A2 | 2026-12-08 | c33fcdf | 162 |
+| A3 | — | — | — |
 | I1 | 2026-12-08 | c33fcdf | 162 |
 | I2 | 2026-12-08 | d5cfe4e | 162 |
 | I3 | 2026-12-08 | d5cfe4e | 162 |
@@ -258,6 +259,20 @@ Commits: 3019731.
 - **Pass:** the user still hears it on the Vita; VOL± still changes it;
   `status` says "Vita speaker: playing the captured sound".
 - **Record:** what the user heard.
+
+### A3. A Bluetooth headset during sound capture (semi)
+
+- **Do:** (a) connect a Bluetooth headset, play something on the Vita,
+  `status`; (b) `watch start --audio`, `record 5`, `status`; (c) `watch
+  stop`; (d) disconnect the headset; (e) without the headset, `watch start
+  --audio`, then connect it, `status`; (f) disconnect it with `watch`
+  still running, `status`, `record 5`, `analyze`; `watch stop`.
+- **Pass:** the headset sounds normal all along and the speaker after it;
+  in (b) `record` notes the sound will be silent and `status` says
+  "refused"; in (e) `status` says "taken by the system"; in (f) `status`
+  says "capturing the Vita's sound" again and `analyze` finds sound.
+- **Record:** the "audio route" lines: which mixer the headset puts in
+  readback (SrcMix1, SrcMix0 or both), and what the user heard.
 
 ## I: input from the PC
 
@@ -718,7 +733,7 @@ Commits: 2ccd87a.
 |---|---|
 | `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V4, I1 to I3, Y4, the quick pass |
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7 |
-| `src/VitaSync/src/audio.c`, `speaker.c` | A1, A2, V4 |
+| `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A3, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F5 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19 |
 | `src/VitaCast/**` (the app) | C2 to C13, C15 to C19 |

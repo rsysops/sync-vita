@@ -890,8 +890,9 @@ static void pc_hid_send_input_heartbeat(void)
 	hb[3] = (unsigned char)(pc_hid_recv_ok & 0xFF);
 	hb[4] = (unsigned char)((pc_hid_recv_ok >> 8) & 0xFF);
 	/* hb[59] low nibble and hb[61] bits 3-7: the quit-the-game state up
-	 * to build 126, now 0. hb[5], hb[6], hb[58]: the same up to build
-	 * 126, the file thread's state since build 135 (set below). */
+	 * to build 126, then 0; the sound route since build 200 (set below).
+	 * hb[5], hb[6], hb[58]: the same up to build 126, the file thread's
+	 * state since build 135 (set below). */
 	hb[7] = (unsigned char)(pc_buttons & 0xFF);
 	hb[8] = (unsigned char)((pc_buttons >> 8) & 0xFF);
 	hb[9]  = (unsigned char)(pad.buttons & 0xFF);
@@ -970,14 +971,16 @@ static void pc_hid_send_input_heartbeat(void)
 	hb[57] = (unsigned char)((rx_sequence >> 24) & 0xFF);
 	{
 		/* USB audio: state, packets/4, errors, underruns, last failure
-		 * code (audio.h). */
-		unsigned char xruns;
+		 * code; the sound route and the mixers' modes (audio.h). */
+		unsigned char xruns, route, route_bits;
 
 		audio_heartbeat(&hb[19], &hb[60], &hb[62], &xruns, &hb[18]);
-		hb[59] |= (unsigned char)(xruns << 4);
+		audio_route_heartbeat(&route, &route_bits);
+		hb[59] = (unsigned char)((xruns << 4) | (route & 0x0F));
+		/* Bits 0-1: the Vita's speaker during sound capture
+		 * (speaker.h); bit 2 and bits 4-7: the route (audio.h). */
+		hb[61] = (unsigned char)((speaker_state() & 3) | (route_bits & 0xF4));
 	}
-	/* Bits 0-1: the Vita's speaker during sound capture (speaker.h). */
-	hb[61] = (unsigned char)(speaker_state() & 3);
 	/* File transfer: where its thread is, and counters (files.h). */
 	files_heartbeat(&hb[5], &hb[6], &hb[58]);
 	hb[63] = VITASYNC_HB_BUILD;	/* version.h */

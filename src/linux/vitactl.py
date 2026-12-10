@@ -723,6 +723,21 @@ def run_quiet(cmd, what):
     return r
 
 
+def warn_audio_route():
+    """A note when the plugin isn't capturing the Vita's sound (build 200+)."""
+    hid = find_hidraw()
+    try:
+        hb = read_heartbeat(hid, timeout=1.0) if hid else None
+    except VitaError:
+        hb = None
+    if not hb or hb[63] < 200:
+        return
+    code, words = audio_route(hb)
+    if code in AUDIO_ROUTE_REFUSED:
+        print(f"note: the sound will be silent: the Vita's sound route was {words.split(',')[0]}; "
+              "the capture starts by itself once the route is free (vitactl.py status)")
+
+
 def cmd_record(args):
     before = 0.0
     if "--before" in args:
@@ -749,6 +764,8 @@ def record(secs, name, before):
     need_watch()
     now = time.time()
     t0, t1 = now - before, now + secs
+    if watch_audio():
+        warn_audio_route()
     tmp = os.path.join(state_dir(), f"rec-{os.getpid()}")
     os.makedirs(tmp, exist_ok=True)
     try:
@@ -1327,6 +1344,28 @@ def read_heartbeat(dev, timeout=1.5):
     return None
 
 
+# The Vita's sound route (heartbeat byte 59 low nibble, byte 61 bits 2 and
+# 4-7; plugin build 200+, src/VitaSync/include/audio.h). The capture refuses
+# a route someone else holds: a Bluetooth headset reads the mix in readback
+# mode itself, HDMI uses mode 1.
+AUDIO_ROUTES = {0: "no capture since boot",
+                1: "checked and taken",
+                2: "taken unchecked (SceAudio not recognised)",
+                3: "refused: the mix is already read elsewhere "
+                   "(a Bluetooth headset or another capture), silence",
+                4: "refused: the sound goes to HDMI, silence",
+                5: "taken by the system during the capture "
+                   "(a Bluetooth headset or HDMI), silence"}
+AUDIO_ROUTE_REFUSED = (3, 4, 5)
+MIX_MODES = ("local", "HDMI", "readback", "?")
+
+
+def audio_route(hb):
+    """The sound route code and its description, from a heartbeat."""
+    code = hb[59] & 0x0F
+    return code, AUDIO_ROUTES.get(code, f"state {code}")
+
+
 def button_names(mask):
     return " ".join(n for n, b in BUTTONS.items() if mask & b) or "none"
 
@@ -1485,6 +1524,13 @@ def cmd_status():
             errors = f"{hb[62] >> 4} failed completions, {hb[62] & 0x0F} failed sends"
         print(f"audio: {', '.join(words) or 'idle'}; last 0.5 s: {hb[60] * 4} packets, "
               f"{errors}, {hb[59] >> 4} underruns/overflows")
+        if build >= 200:
+            # The hook is installed at the first capture: "not watched"
+            # before one is normal.
+            print(f"audio route (last capture): {audio_route(hb)[1]}; mixers now: "
+                  f"SrcMix1 {MIX_MODES[(hb[61] >> 4) & 3]}, "
+                  f"SrcMix0 {MIX_MODES[(hb[61] >> 6) & 3]}; "
+                  f"system routing {'watched' if hb[61] & 0x04 else 'not watched'}")
         if build >= 107 and st & 0x08:
             speaker = {0: "muted", 1: "playing the captured sound",
                        2: "muted (firmware not recognised)",

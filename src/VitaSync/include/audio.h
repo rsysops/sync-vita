@@ -35,4 +35,19 @@ void audio_heartbeat(unsigned char *state, unsigned char *packets_div4,
 		     unsigned char *errors, unsigned char *xruns,
 		     unsigned char *last_error_low);
 
+/* What the last capture found of the Vita's sound route (build 200+). */
+#define AUDIO_ROUTE_NONE	0	/* no capture since boot */
+#define AUDIO_ROUTE_FREE	1	/* both mixers local: taken */
+#define AUDIO_ROUTE_UNCHECKED	2	/* SceAudio unknown: taken unchecked */
+#define AUDIO_ROUTE_BUSY	3	/* a mixer in readback (Bluetooth, another
+					 * capture): refused, silence */
+#define AUDIO_ROUTE_HDMI	4	/* a mixer on HDMI: refused, silence */
+#define AUDIO_ROUTE_TAKEN	5	/* the system took it during the capture:
+					 * stopped, silence */
+
+/* Heartbeat: route = AUDIO_ROUTE_* (low nibble); bits: 0x04 SceAVConfig
+ * watched, bits 4-5 path 0's mode now (SrcMix1), bits 6-7 path 1's
+ * (SrcMix0): 0 local, 1 HDMI, 2 readback, 3 unknown. */
+void audio_route_heartbeat(unsigned char *route, unsigned char *bits);
+
 #endif

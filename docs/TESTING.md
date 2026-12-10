@@ -596,7 +596,15 @@ Commits: 02a55bf.
   (the plugin releases everything when the app stops sending); the cast
   goes on after coming back (the map is sent again: the cast's log says
   "app back").
-- **Record:** the reports' times.
+- **Then, the counters:** PS is locked while pictures come, so the app
+  goes to the background just before a cast starts: `cast stop`, wait
+  3 s, then `$VITACTL press PS & sleep 0.1; $VITACTL cast start --test`.
+  4 s later `status` shows "app NOT reading, queued 8" (the queue filled
+  before the plugin counted the app gone); touch Continue (480,315) and
+  read it again 4 s later. If the app stayed in front (PS lost the race
+  to the cast's first message), try again. Do it five times.
+- **Pass:** "queue full" stays at 0, away and back; only "no app" grows.
+- **Record:** the reports' times; the counters of each round.
 
 ### C13. On the desktop, by hand (semi)
 
@@ -732,8 +740,8 @@ Commits: 2ccd87a.
   plugin back by itself about 5 s later, with no reboot. Twice (2026-11-25)
   VitaShell hung for about 30 s after input during a capture; PS freed it.
 - **Cast counters:** drops "(no app)"
-  while the app is closed or in the background, and about half a second of
-  "queue full" when it goes there (TODO.md).
+  while the app is closed or in the background, including the half second
+  before the plugin counts it gone.
 - **`status`'s stick values** stay at 128 while `vitactl.py stick` runs,
   even with an app reading the sticks; the app does get them (C4 sees them
   on the PC). TODO.md.

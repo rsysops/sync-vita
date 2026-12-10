@@ -146,11 +146,6 @@ and wheel. Still to do:
   `-g` = the frame rate): up to 1 s frozen. A keyframe request back to the
   PC (e.g. in the app's counters, read every 0.5 s) would need an encoder
   that can be asked for one; or try intra refresh.
-- **The queue fills when the app goes to the background** (PS before a
-  picture comes, or with a plugin older than build 168): the plugin counts
-  it gone only after 500 ms without `vsc_next`, so about half a second of
-  messages is dropped as "queue full", then "no app". Harmless, but it
-  makes the counters look worse than they are.
 - **Smoother scrolling:** the wheel moves by whole notches. A high-resolution
   wheel (HID Resolution Multiplier, a feature report the plugin would have
   to answer) would scroll smoothly; a horizontal wheel (AC Pan) would use

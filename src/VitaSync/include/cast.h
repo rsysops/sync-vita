@@ -41,7 +41,8 @@ int vsc_open(uint32_t magic, const char *version);
 /* The oldest message: fills *info and copies its payload (up to max
  * bytes) to buf. Waits up to timeout_us (1 s at most) for one. Returns
  * the payload size, 0 if none came, < 0 on error. An app that doesn't
- * call this for 500 ms counts as gone: messages are dropped meanwhile. */
+ * call this for 500 ms counts as gone: messages are dropped meanwhile,
+ * and counted as "no app" (dropped_no_app), not "queue full". */
 int vsc_next(struct vsc_info *info, void *buf, unsigned int max,
 	     unsigned int timeout_us);
 

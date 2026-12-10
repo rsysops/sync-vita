@@ -6,7 +6,10 @@
  * into the next free slot of a FIFO of CAST_MSG_MAX slots; the app takes
  * the oldest with vsc_next(). When the FIFO is full, or no app is reading,
  * the receive goes to a scratch slot and the message is dropped: the PC's
- * writes never stall.
+ * writes never stall. A drop counts as "queue full" only if the app reads
+ * again within APP_GONE_US; one that goes away (suspended in the
+ * background, or quit) leaves a full FIFO behind, and the drops of the
+ * half second before it counts as gone are "no app" too.
  *
  * Only the scratch slot is allocated at boot. The FIFO (MAX_SLOTS slots,
  * 1 MiB) is allocated the first time an app opens the stream: build 141,
@@ -71,6 +74,17 @@ static char app_version[32];
 
 static volatile unsigned int st_transfers, st_errors, st_bad;
 static volatile unsigned int st_dropped_full, st_dropped_no_app;
+/* Dropped while the FIFO was full and the app still counted as present:
+ * not reported until it's known whether the app reads again within
+ * APP_GONE_US ("queue full": it fell behind) or not ("no app": a reading
+ * app empties the FIFO at once, so it was suspended or quit). */
+static volatile unsigned int st_dropped_pending;
+/* Back after APP_GONE_US away, the app first reads what the FIFO held
+ * when it left (up to stale_end): a full FIFO meanwhile is its absence's
+ * doing, so the drops count as "no app" (seen 2026-12-10: one "queue full"
+ * in about one return out of four). */
+static volatile int stale;
+static volatile unsigned int stale_end;
 static volatile unsigned long long st_bytes;
 static volatile int st_last_error;
 
@@ -103,6 +117,16 @@ static SceUID alloc_phycont(const char *name, unsigned int size, unsigned char *
 static int app_present(void)
 {
 	return app_open && ksceKernelGetSystemTimeWide() - app_last_call < APP_GONE_US;
+}
+
+/* Counts the pending drops as "no app" (gone) or "queue full". Called from
+ * the thread, the app's syscalls and the stats request: atomic. */
+static void settle_pending(int gone)
+{
+	unsigned int n = __sync_lock_test_and_set(&st_dropped_pending, 0);
+
+	if (n)
+		__sync_fetch_and_add(gone ? &st_dropped_no_app : &st_dropped_full, n);
 }
 
 static void on_done(SceUdcdDeviceRequest *r)
@@ -156,6 +180,7 @@ static int cast_thread(SceSize args, void *argp)
 {
 	unsigned int my_gen;
 	int target = -1;	/* slot of the queued receive, nslots = scratch */
+	int app_was = 0;	/* the app counted as present when it was queued */
 
 	(void)args;
 	(void)argp;
@@ -177,9 +202,11 @@ static int cast_thread(SceSize args, void *argp)
 			my_gen = online_gen;
 		}
 		if (!owned) {
+			int present = app_present();
 			int ret;
 
-			if (slots && app_present() && q_tail - q_head < nslots)
+			app_was = present && !stale;
+			if (slots && present && q_tail - q_head < nslots)
 				target = q_tail % nslots;
 			else
 				target = nslots;
@@ -214,10 +241,16 @@ static int cast_thread(SceSize args, void *argp)
 			}
 		}
 		if (target == (int)nslots) {
-			if (app_present())
-				st_dropped_full++;
-			else
-				st_dropped_no_app++;
+			/* Dropped for want of an app when the receive was
+			 * queued: "no app", even if it came back since (its
+			 * return mustn't make it "queue full"). */
+			if (app_was && app_present() && !stale) {
+				__sync_fetch_and_add(&st_dropped_pending, 1);
+			} else {
+				if (!app_present())
+					settle_pending(1);
+				__sync_fetch_and_add(&st_dropped_no_app, 1);
+			}
 			continue;
 		}
 		slot_len[target] = done_len;
@@ -490,6 +523,8 @@ void cast_get_stats(struct cast_stats *out)
 {
 	unsigned int queued = q_tail - q_head;
 
+	if (!app_present())
+		settle_pending(1);	/* even if no message comes after */
 	memset(out, 0, sizeof(*out));
 	out->protocol = CAST_PROTOCOL;
 	out->state = (online ? CAST_ST_ONLINE : 0) | (app_present() ? CAST_ST_APP : 0);
@@ -554,7 +589,9 @@ int vsc_open(uint32_t magic, const char *uversion)
 		}
 	}
 	if (slots) {
+		settle_pending(1);	/* the last instance never read again */
 		q_head = q_tail;
+		stale = 0;
 		app_last_call = ksceKernelGetSystemTimeWide();
 		app_open = 1;
 		memset(&app_stats, 0, sizeof(app_stats));
@@ -570,6 +607,7 @@ int vsc_next(struct vsc_info *uinfo, void *ubuf, unsigned int max,
 	const struct cast_msg_hdr *h;
 	unsigned int head;
 	uint32_t state;
+	SceInt64 now;
 	int ret;
 
 	ENTER_SYSCALL(state);
@@ -577,7 +615,15 @@ int vsc_next(struct vsc_info *uinfo, void *ubuf, unsigned int max,
 		ret = VSC_E_NOT_OPEN;
 		goto out;
 	}
-	app_last_call = ksceKernelGetSystemTimeWide();
+	now = ksceKernelGetSystemTimeWide();
+	if (now - app_last_call >= APP_GONE_US) {
+		settle_pending(1);
+		stale_end = q_tail;
+		stale = q_tail != q_head;
+	} else {
+		settle_pending(0);
+	}
+	app_last_call = now;
 	if (timeout_us > NEXT_MAX_WAIT_US)
 		timeout_us = NEXT_MAX_WAIT_US;
 	head = q_head;
@@ -608,6 +654,8 @@ int vsc_next(struct vsc_info *uinfo, void *ubuf, unsigned int max,
 		ret = (int)h->len;
 	}
 	q_head = head + 1;	/* taken, even when it couldn't be copied */
+	if (stale && (int)(q_head - stale_end) >= 0)
+		stale = 0;	/* caught up */
 out:
 	EXIT_SYSCALL(state);
 	return ret;

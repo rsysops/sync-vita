@@ -281,8 +281,10 @@ struct cast_stats {
 	int32_t  last_error;
 	uint16_t queued;		/* messages waiting for the app */
 	uint16_t bad;			/* not a message (magic or length) */
-	uint16_t dropped_full;		/* the app's queue was full */
-	uint16_t dropped_no_app;	/* no app was reading */
+	uint16_t dropped_full;		/* the queue was full, the app reading */
+	/* No app was reading: closed, or away 500 ms (a suspended app's
+	 * drops of that half second included, once it counts as gone). */
+	uint16_t dropped_no_app;
 	struct vsc_app_stats app;	/* as last reported by the app */
 } __attribute__((packed));
 

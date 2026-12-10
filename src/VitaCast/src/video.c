@@ -213,6 +213,16 @@ const void *video_freeze(int on)
 	return p;
 }
 
+/* The decoder hands each picture back some access units after its own:
+ * 2 in a live cast, 5 when playing the test file (measured 2026-12-10),
+ * whatever the stream says (no reordering, one frame buffered). Tried
+ * against it that day: an empty access unit (es NULL, size 0) after a
+ * decode makes the decoder hand over a held picture (about 7 ms each;
+ * the file then held 1-2, the live cast still 2, with more jitter);
+ * sceAvcdecSetDecodeMode(type, 0x80) before sceVideodecInitLibrary took
+ * one off the file and nothing more; sceAvcdecDecodeStop after each unit
+ * loses the P frames until the next keyframe;
+ * sceAvcdecSetLowDelayModeNongameapp(type, 1) crashed the app. */
 int video_decode(const void *au_data, unsigned int size, uint64_t pts, int display)
 {
 	SceAvcdecAu au;
@@ -278,6 +288,7 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts, int displ
 			stats.delay_min = delay;
 		if (delay > stats.delay_max)
 			stats.delay_max = delay;
+		stats.delay_last = delay;
 		if (display) {
 			show(fb_next);
 			fb_next = (fb_next + 1) % NUM_FB;

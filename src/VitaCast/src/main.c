@@ -168,6 +168,15 @@ static void play_file(const unsigned char *data, int size)
 	}
 }
 
+static void log_decoder(void)
+{
+	struct video_stats vs;
+
+	video_get_stats(&vs);
+	log_line("live decoder: picture delay %d AUs now, %d to %d since the start",
+		 vs.delay_last, vs.delay_min, vs.delay_max);
+}
+
 static void play_live(void)
 {
 	struct vsc_app_stats rep;
@@ -213,6 +222,7 @@ static void play_live(void)
 			}
 		} else if (live) {
 			log_line("stream stopped: screen may dim");
+			log_decoder();
 			live = 0;
 		}
 		last_shown = rep.shown;
@@ -239,6 +249,7 @@ static void play_live(void)
 		 rep.decoded, rep.shown, rep.hidden, rep.dropped, rep.errors,
 		 rep.audio_msgs, rep.audio_underruns, rep.audio_trimmed,
 		 rep.audio_padded, rep.audio_overflows);
+	log_decoder();
 }
 
 /* With the idle screen's spinner turning. */

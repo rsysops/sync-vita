@@ -122,21 +122,16 @@ picture, sound, gamepad and touchscreen; build 156 adds a keyboard, the
 controls map and the long-press right-click, build 162 the sticks as mouse
 and wheel. Still to do:
 
-- **Decoder delay.** The Vita's decoder gives each picture back 5 access
-  units after it was given (83 ms at 60 frames/s), although the stream says
-  "no reordering, 1 frame buffered" (`pic_order_cnt_type` 2,
-  `max_dec_frame_buffering` 1). Undocumented calls to try:
-  `sceAvcdecSetLowDelayModeNongameapp`, `sceAvcdecSetDecodeMode`,
-  `sceAvcdecDecodeFlush`. `video.c` logs the delay (`first_out`,
-  `delay_min`/`delay_max`) when playing the test file.
 - **The A/V offset with a Bluetooth headset.** `--av-offset` defaults to
   180 ms since 2026-12-08: measured with a flash-and-beep clip (test C10:
   100 gave the sound about 90 ms early, 180 gave -25 to +23 ms) and in step
   by ear on the speaker. A headset adds its own delay; a per-output
-  setting, or a hint in `status`, could help. Changes if the decoder delay
-  above goes. Against the PC's own screen, the Vita's sound now comes
-  80 ms later than with 100 (noticed by ear on 2026-12-08, C13): in step
-  with the Vita's picture, but the whole cast feels further behind.
+  setting, or a hint in `status`, could help. Against the PC's own screen,
+  the Vita's sound now comes 80 ms later than with 100 (noticed by ear on
+  2026-12-08, C13): in step with the Vita's picture, but the whole cast
+  feels further behind. The Vita's decoder accounts for only 2 frames
+  (33 ms) of the picture's lag in a cast (the app's log, "live decoder",
+  2026-12-10): the rest is capture, encoding, USB and display.
 - **The PC's mouse pointer is hidden after the plugin connects.** After a
   reboot + henlo (test B3, 2026-12-08, build 162), the pointer was
   invisible though nothing was sent (no X event from the Vita's devices,

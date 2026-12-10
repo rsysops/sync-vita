@@ -22,6 +22,7 @@ struct video_stats {
 	unsigned int first_out;	/* decodes until the first picture came out */
 	int delay_min, delay_max; /* AUs between a picture's own and the one
 				   * just decoded when it came out (by pts) */
+	int delay_last;		/* the same for the last picture out */
 };
 
 /* Loads the decoder module, creates the decoder (ref_frames reference

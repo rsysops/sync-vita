@@ -50,12 +50,12 @@ The last run each test passed in, filled in after each run (see
 | I2 | 2026-12-08 | d5cfe4e | 162 |
 | I3 | 2026-12-08 | d5cfe4e | 162 |
 | I4 | 2026-12-08 | c33fcdf | 162 |
-| F1 | 2026-12-08 | d5cfe4e | 162 |
-| F2 | 2026-12-08 | d5cfe4e | 162 |
-| F3 | 2026-12-08 | d5cfe4e | 162 |
-| F4 | 2026-12-08 | d5cfe4e | 162 |
-| F5 | 2026-12-08 | d5cfe4e | 162 |
-| F6 | — | — | — |
+| F1 | 2026-12-10 | 4753328 | 200 |
+| F2 | 2026-12-10 | 4753328 | 200 |
+| F3 | 2026-12-10 | 4753328 | 200 |
+| F4 | 2026-12-10 | 4753328 | 200 |
+| F5 | 2026-12-10 | 4753328 | 200 |
+| F6 | 2026-12-10 | 4753328 | 200 |
 | Y1 | 2026-12-08 | c33fcdf | 162 |
 | Y2 | 2026-12-08 | c33fcdf | 162 |
 | Y3 | 2026-12-08 | c33fcdf | 162 |
@@ -380,7 +380,7 @@ Commits: 9486e5d, abbdc3f.
 
 ### F6. An interrupted copy resumes (auto)
 
-Commits: (this change).
+Commits: 4753328.
 
 - **Do:** a 32 MiB random file: `push`, Ctrl+C halfway, `stat` the
   `.vstmp` left on the Vita, `push` again; `pull`, Ctrl+C halfway, `pull`

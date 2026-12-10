@@ -60,17 +60,17 @@ The last run each test passed in, filled in after each run (see
 | Y2 | 2026-12-08 | c33fcdf | 162 |
 | Y3 | 2026-12-08 | c33fcdf | 162 |
 | Y4 | 2026-12-08 | 7ecda79 | 162 |
-| C1 | 2026-12-08 | d5cfe4e | 162 |
-| C2 | 2026-12-10 | 9fbbcd5 | 200 |
-| C3 | 2026-12-10 | 9fbbcd5 | 200 |
-| C4 | 2026-12-10 | 9fbbcd5 | 200 |
-| C5 | 2026-12-10 | 9fbbcd5 | 200 |
-| C6 | 2026-12-10 | 9fbbcd5 | 200 |
-| C7 | 2026-12-10 | 9fbbcd5 | 200 |
-| C8 | 2026-12-10 | 9fbbcd5 | 200 |
-| C9 | 2026-12-10 | 9fbbcd5 | 200 |
-| C10 | 2026-12-10 | 9fbbcd5 | 200 |
-| C11 | 2026-12-10 | 9fbbcd5 | 200 |
+| C1 | 2026-12-10 | 29988a8 | 200 |
+| C2 | 2026-12-10 | 29988a8 | 200 |
+| C3 | 2026-12-10 | 29988a8 | 200 |
+| C4 | 2026-12-10 | 29988a8 | 200 |
+| C5 | 2026-12-10 | 29988a8 | 200 |
+| C6 | 2026-12-10 | 29988a8 | 200 |
+| C7 | 2026-12-10 | 29988a8 | 200 |
+| C8 | 2026-12-10 | 29988a8 | 200 |
+| C9 | 2026-12-10 | 29988a8 | 200 |
+| C10 | 2026-12-10 | 29988a8 | 200 |
+| C11 | 2026-12-10 | 29988a8 | 200 |
 | C12 | 2026-12-08 | c33fcdf | 162 |
 | C13 | 2026-12-08 | c33fcdf | 162 |
 | C14 | 2026-12-08 | c33fcdf | 162 |
@@ -78,7 +78,7 @@ The last run each test passed in, filled in after each run (see
 | C16 | 2026-12-08 | 0dcf032 | 162 |
 | C17 | 2026-12-09 | 10c41a9 | 168 |
 | C18 | 2026-12-09 | 2e906ad | 171 |
-| C19 | 2026-12-10 | 9fbbcd5 | 200 |
+| C19 | 2026-12-10 | 29988a8 | 200 |
 
 ## How to use it
 
@@ -587,7 +587,7 @@ Commits: 31971b9, ac3b73c, 02a55bf.
 
 ### C12. The app in the background releases everything (semi)
 
-Commits: 02a55bf.
+Commits: 02a55bf, 29988a8.
 
 - **Do:** with a cast and `testing/hid_events.py 15 --pad` running, the
   user holds × and presses PS (the app goes to the background), lets go of

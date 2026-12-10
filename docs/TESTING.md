@@ -55,6 +55,7 @@ The last run each test passed in, filled in after each run (see
 | F3 | 2026-12-08 | d5cfe4e | 162 |
 | F4 | 2026-12-08 | d5cfe4e | 162 |
 | F5 | 2026-12-08 | d5cfe4e | 162 |
+| F6 | — | — | — |
 | Y1 | 2026-12-08 | c33fcdf | 162 |
 | Y2 | 2026-12-08 | c33fcdf | 162 |
 | Y3 | 2026-12-08 | c33fcdf | 162 |
@@ -376,6 +377,17 @@ Commits: 9486e5d, abbdc3f.
 - **Pass:** identical, both at least 5 MB/s (about 10 up, 15 down is
   usual).
 - **Record:** both rates.
+
+### F6. An interrupted copy resumes (auto)
+
+Commits: (this change).
+
+- **Do:** a 32 MiB random file: `push`, Ctrl+C halfway, `stat` the
+  `.vstmp` left on the Vita, `push` again; `pull`, Ctrl+C halfway, `pull`
+  again; compare.
+- **Pass:** both second copies say "resumed at" (not 0), the file comes
+  back identical, no local `.vstmp` is left.
+- **Record:** the two partial sizes and where each copy resumed.
 
 ## Y: VitaShell alongside
 
@@ -747,13 +759,13 @@ Commits: 2ccd87a.
 | `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V4, I1 to I3, Y4, the quick pass |
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
-| `src/VitaSync/src/files.c`, `include/files.h` | F1 to F5 |
+| `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19 |
 | `src/VitaCast/**` (the app) | C2 to C13, C15 to C19 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
-| `src/linux/vitactl.py`: files | F1 to F5 |
+| `src/linux/vitactl.py`: files | F1 to F6 |
 | `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |

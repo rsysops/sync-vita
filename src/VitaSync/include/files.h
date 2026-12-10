@@ -25,6 +25,14 @@
  *           in chunks of up to FILES_CHUNK, then a second response gives
  *           the result. The data goes to "<path>.vstmp", renamed over the
  *           path at the end, so a half-sent file never replaces a good one.
+ *           With FILES_KEEP, a PUT the PC stops (5 s without data, or a new
+ *           request instead of data) keeps "<path>.vstmp" (write and rename
+ *           errors still remove it). With FILES_RESUME, the data is appended
+ *           to an existing "<path>.vstmp" smaller than the file size (else
+ *           it starts over); the go response's offset says where the PC
+ *           starts sending from (0 when started over; older plugins
+ *           leave it 0 and always start over). The PC checks the partial
+ *           file first (GET on "<path>.vstmp").
  *   MKDIR, REMOVE (one file), RMDIR (an empty folder), RENAME (flags may
  *           hold FILES_OVERWRITE): response with the status.
  *   PING    response: status 0, size = FILES_PROTOCOL.
@@ -59,6 +67,8 @@ enum files_op {
 };
 
 #define FILES_OVERWRITE		0x1
+#define FILES_KEEP		0x2	/* PUT: keep the partial file if the PC stops */
+#define FILES_RESUME		0x4	/* PUT: append to the partial file */
 
 /* Statuses that aren't the system's own error codes. */
 #define FILES_E_BADREQ		0x80010016	/* EINVAL: malformed request */
@@ -91,7 +101,8 @@ struct files_resp {
 	unsigned int mode;		/* SCE_S_IFDIR / SCE_S_IFREG bits */
 	unsigned long long size;
 	struct files_time mtime;
-	unsigned char reserved[32];
+	unsigned long long offset;	/* PUT go: where the PC starts sending */
+	unsigned char reserved[24];
 } __attribute__((packed));
 
 struct files_dirent {

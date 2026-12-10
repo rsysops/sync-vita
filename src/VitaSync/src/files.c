@@ -281,8 +281,8 @@ static void time_from(struct files_time *t, const SceDateTime *d)
 	t->pad = 0;
 }
 
-static int respond(int status, unsigned int mode, unsigned long long size,
-		   const SceDateTime *mtime)
+static int respond_at(int status, unsigned int mode, unsigned long long size,
+		      const SceDateTime *mtime, unsigned long long offset)
 {
 	const struct files_req *q = (const struct files_req *)req_copy;
 	struct files_resp *r = (struct files_resp *)(mem + RESP_OFF);
@@ -293,9 +293,16 @@ static int respond(int status, unsigned int mode, unsigned long long size,
 	r->status = status;
 	r->mode = mode;
 	r->size = size;
+	r->offset = offset;
 	if (mtime)
 		time_from(&r->mtime, mtime);
 	return send_wait(mem + RESP_OFF, FILES_RESP_SIZE);
+}
+
+static int respond(int status, unsigned int mode, unsigned long long size,
+		   const SceDateTime *mtime)
+{
+	return respond_at(status, mode, size, mtime, 0);
 }
 
 /*
@@ -450,11 +457,39 @@ static int put_in_place(const char *tmp, const char *target)
 	return ksceIoRename(tmp, target);
 }
 
+/*
+ * FILES_RESUME: open "<path>.vstmp" to append to it; *off gets its size. A
+ * missing one, or one not smaller than the file (nothing left to send, or
+ * not this file), starts over. Without it: a new, empty one.
+ */
+static SceUID open_tmp(unsigned long long size, unsigned int flags,
+		       unsigned long long *off)
+{
+	SceUID fd;
+	SceOff end;
+
+	*off = 0;
+	if (flags & FILES_RESUME) {
+		fd = ksceIoOpen(tmp_path, SCE_O_WRONLY | SCE_O_CREAT, CREATE_MODE);
+		if (fd < 0)
+			return fd;
+		end = ksceIoLseek(fd, 0, SCE_SEEK_END);
+		if (end >= 0 && (unsigned long long)end < size) {
+			*off = (unsigned long long)end;
+			return fd;
+		}
+		ksceIoClose(fd);
+	}
+	return ksceIoOpen(tmp_path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, CREATE_MODE);
+}
+
 static int do_put(const char *path, unsigned long long size, unsigned int flags)
 {
 	SceIoStat st;
-	unsigned long long left = size;
+	unsigned long long left, off;
 	int status = 0, ret;
+	/* The PC stopped sending: what was written may be resumed. */
+	int pc_stopped = 0, write_err = 0;
 	SceUID fd;
 
 	memset(&st, 0, sizeof(st));
@@ -471,14 +506,16 @@ static int do_put(const char *path, unsigned long long size, unsigned int flags)
 		memcpy(tmp_path, path, n);
 		memcpy(tmp_path + n, ".vstmp", sizeof(".vstmp"));
 	}
-	fd = ksceIoOpen(tmp_path, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, CREATE_MODE);
+	fd = open_tmp(size, flags, &off);
 	if (fd < 0)
 		return respond(fd, 0, 0, NULL);
+	left = size - off;
 
-	ret = respond(0, 0, size, NULL);	/* go */
+	ret = respond_at(0, 0, size, NULL, off);	/* go */
 	if (ret < 0) {
 		ksceIoClose(fd);
-		ksceIoRemove(tmp_path);
+		if (!(flags & FILES_KEEP) || off == 0)
+			ksceIoRemove(tmp_path);
 		return ret;
 	}
 
@@ -488,6 +525,7 @@ static int do_put(const char *path, unsigned long long size, unsigned int flags)
 
 		if (!still_ours() || queue_out(mem + DATA_OFF, n) < 0) {
 			status = FILES_E_TIMEOUT;
+			pc_stopped = 1;
 			break;
 		}
 		at(FS_PUT_WAIT);
@@ -495,10 +533,13 @@ static int do_put(const char *path, unsigned long long size, unsigned int flags)
 		if (!(seen & EV_OUT)) {
 			cancel_out();
 			status = FILES_E_TIMEOUT;
+			pc_stopped = 1;
 			break;
 		}
 		if (out_rc < 0 || out_len != n) {
+			/* A new request instead of data: the PC gave up. */
 			status = FILES_E_SHORT;
+			pc_stopped = 1;
 			break;
 		}
 		ksceKernelDcacheInvalidateRange(mem + DATA_OFF, n);
@@ -507,8 +548,10 @@ static int do_put(const char *path, unsigned long long size, unsigned int flags)
 		if (status == 0) {
 			at(FS_IO);
 			ret = ksceIoWrite(fd, mem + DATA_OFF, n);
-			if (ret != (int)n)
+			if (ret != (int)n) {
 				status = ret < 0 ? ret : FILES_E_SHORT;
+				write_err = 1;
+			}
 		}
 		left -= n;
 	}
@@ -516,7 +559,11 @@ static int do_put(const char *path, unsigned long long size, unsigned int flags)
 
 	if (status == 0)
 		status = put_in_place(tmp_path, path);
-	if (status < 0)
+	/* Kept only if it holds something and all of it is good: a write
+	 * error before the PC stopped (status set, then overwritten) removes
+	 * it. size - left: what the file holds (off, plus what came now). */
+	if (status < 0 && !(pc_stopped && !write_err && (flags & FILES_KEEP) &&
+			    size - left > 0))
 		ksceIoRemove(tmp_path);
 	if (status == FILES_E_TIMEOUT && !still_ours())
 		return status;

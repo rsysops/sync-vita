@@ -461,6 +461,45 @@ def t_f5(ctx):
     return (PASS if ok else FAIL), f"push {up} MB/s, pull {down} MB/s, {'identical' if same else 'DIFFERENT'}"
 
 
+def interrupted(*args, after):
+    """vitactl.py ARGS in the background, Ctrl+C after `after` seconds."""
+    p = vc_bg(*args)
+    time.sleep(after)
+    p.send_signal(signal.SIGINT)
+    p.wait(timeout=30)
+
+
+@test("F6", "Interrupted copies resume")
+def t_f6(ctx):
+    d = remote_dir(ctx)
+    local = os.path.join(ctx["dest"], "f6-32MiB.bin")
+    with open(local, "wb") as f:
+        f.write(os.urandom(32 << 20))
+    remote, back = d + "/f6-32MiB.bin", local + ".back"
+    # About 3 s up and 2 s down: stopped halfway.
+    interrupted("push", local, d + "/", after=1.5)
+    rc, st = vc("stat", remote + ".vstmp")
+    kept_up = re.search(r"(\d+) bytes", st).group(1) if rc == 0 else "none"
+    push = vc_ok("push", local, d + "/", timeout=120)
+    ctx["cleanup"].append(["rm", remote])
+    if vc("stat", remote + ".vstmp")[0] == 0:
+        ctx["cleanup"].append(["rm", remote + ".vstmp"])
+    interrupted("pull", remote, back, after=1.0)
+    kept_down = os.path.getsize(back + ".vstmp") if os.path.exists(back + ".vstmp") else "none"
+    pull = vc_ok("pull", remote, back, timeout=120)
+    same = os.path.exists(back) and open(local, "rb").read() == open(back, "rb").read()
+    left = os.path.exists(back + ".vstmp")
+    for f in (local, back):
+        if os.path.exists(f):
+            os.remove(f)
+    resumed = lambda s: (re.search(r"resumed at ([\d.]+ MiB)", s) or [None, "no"])[1]
+    up, down = resumed(push), resumed(pull)
+    ok = up != "no" and down != "no" and same and not left
+    return (PASS if ok else FAIL), (f"push: partial {kept_up} bytes, resumed at {up}; pull: partial "
+                                    f"{kept_down} bytes, resumed at {down}; "
+                                    f"{'identical' if same else 'DIFFERENT'}")
+
+
 # ---- C: cast ----
 
 def start_cast(ctx, *args):

@@ -98,6 +98,9 @@ Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
   Paths look like ux0:data/file. Only ux0: ur0: uma0: imc0: xmc0: grw0: are
   served. Deleting or replacing anything asks first ([y/N]); without a
   terminal it's refused unless --yes is given. -r never replaces a file.
+  An interrupted push or pull keeps what it copied as NAME.vstmp beside the
+  target; the next push or pull of that file resumes from there (once its
+  last 64 KiB match). --no-resume starts over.
 
 Buttons: SELECT START UP RIGHT DOWN LEFT L R TRIANGLE CIRCLE CROSS SQUARE,
 PS VOLUP VOLDOWN (plugin build 90+/91+), L3 R3 (PS TV and controllers only).
@@ -1574,6 +1577,9 @@ FILES_REQ_SIZE, FILES_RESP_SIZE = 1024, 64
 FILES_CHUNK = 256 * 1024
 FILES_PATH_MAX = FILES_REQ_SIZE - 32 - 8
 FILES_OVERWRITE = 1
+FILES_KEEP = 2          # PUT: the plugin keeps <path>.vstmp if we stop
+FILES_RESUME = 4        # PUT: the plugin appends to <path>.vstmp
+RESUME_CHECK = 64 * 1024    # bytes of a partial copy compared before resuming
 OP_PING, OP_STAT, OP_LIST, OP_GET, OP_PUT, OP_MKDIR, OP_REMOVE, OP_RMDIR, OP_RENAME = range(9)
 FILES_TIMEOUT_MS = 10000
 FILES_ALLOWED = ("ux0:", "ur0:", "uma0:", "imc0:", "xmc0:", "grw0:")
@@ -1758,8 +1764,9 @@ class VitaFiles(VitaUsb):
                 magic, seq, status, mode, size = struct.unpack_from("<IIiIQ", data)
                 if magic == FILES_RESP_MAGIC and seq == self.seq:
                     y, mo, d, h, mi, sec = struct.unpack_from("<HBBBBB", data, 24)
+                    offset, = struct.unpack_from("<Q", data, 32)
                     return {"status": status, "mode": mode, "size": size,
-                            "mtime": vita_time(y, mo, d, h, mi, sec)}
+                            "mtime": vita_time(y, mo, d, h, mi, sec), "offset": offset}
         raise FilesError(0x8001003C, "no answer from the plugin")
 
     def check(self, r, what):
@@ -1794,22 +1801,52 @@ class VitaFiles(VitaUsb):
             off += 24 + name_len
         return entries, bool(r["mode"] & 0x80000000)
 
-    def get(self, path, out, progress):
-        r = self.check(self.request(OP_GET, path), path)
+    def get(self, path, out, progress, offset=0, check=b""):
+        """Write the file from offset on to out. With check, the first
+        len(check) bytes must be those: else nothing is written and False is
+        returned (the rest of the transfer is left; the next request stops
+        it)."""
+        r = self.check(self.request(OP_GET, path, offset), path)
         left = r["size"]
-        progress.start(left)
+        progress.start(offset + left, offset + len(check))
         while left:
             n = min(left, FILES_CHUNK)
-            out.write(self.recv_exact(n))
+            data = self.recv_exact(n)
+            if check:
+                k = min(len(check), n)
+                if data[:k] != check[:k]:
+                    return False
+                data, check = data[k:], check[k:]
+                n -= k
+                left -= k
+            out.write(data)
             left -= n
             progress.add(n)
-        return r["size"]
+        return not check
 
-    def put(self, path, src, size, overwrite, progress):
-        r = self.request(OP_PUT, path, size, FILES_OVERWRITE if overwrite else 0)
+    def read_at(self, path, offset, n):
+        """n bytes from offset (at most what the file has)."""
+        r = self.check(self.request(OP_GET, path, offset), path)
+        data = b""
+        left = r["size"]
+        while left and len(data) < n:
+            data += self.recv_exact(min(left, FILES_CHUNK))
+            left -= min(left, FILES_CHUNK)
+        # Whatever is still coming is skipped by the next request's response().
+        return data[:n]
+
+    def put(self, path, src, size, flags, progress, resume_at=0):
+        """Send src to path. With FILES_RESUME in flags, resume_at is where
+        the partial copy was checked to end. Returns where sending started."""
+        r = self.request(OP_PUT, path, size, flags)
         self.check(r, path)
-        progress.start(size)
-        left = size
+        offset = r["offset"]
+        if offset and offset != resume_at:
+            raise VitaError(f"{path}: the partial copy on the Vita changed meanwhile "
+                            f"({mib(offset)}, not {mib(resume_at)}); push again")
+        src.seek(offset)
+        progress.start(size, offset)
+        left = size - offset
         while left:
             n = min(left, FILES_CHUNK)
             data = src.read(n)
@@ -1819,6 +1856,7 @@ class VitaFiles(VitaUsb):
             left -= n
             progress.add(n)
         self.check(self.response(timeout_s=60), path)
+        return offset
 
     def simple(self, op, path, what, flags=0, path2=None):
         return self.check(self.request(op, path, flags=flags, path2=path2), what)
@@ -1829,9 +1867,12 @@ class Progress:
 
     def __init__(self, label):
         self.label, self.total, self.done, self.t0, self.shown = label, 0, 0, 0.0, 0.0
+        self.first = 0
 
-    def start(self, total):
-        self.total, self.done, self.t0 = total, 0, time.monotonic()
+    def start(self, total, done=0):
+        """done: bytes already there (a resumed copy); the rate counts only
+        what moves now."""
+        self.total, self.done, self.first, self.t0 = total, done, done, time.monotonic()
 
     def add(self, n):
         self.done += n
@@ -1843,13 +1884,14 @@ class Progress:
 
     def rate(self):
         dt = time.monotonic() - self.t0
-        return self.done / dt / 1e6 if dt > 0 else 0.0
+        return (self.done - self.first) / dt / 1e6 if dt > 0 else 0.0
 
     def finish(self):
         if sys.stderr.isatty():
             print("\r\033[K", end="", file=sys.stderr)
         dt = time.monotonic() - self.t0
-        print(f"{self.label}: {self.done} bytes in {dt:.1f} s ({self.rate():.1f} MB/s)")
+        resumed = f", resumed at {mib(self.first)}" if self.first else ""
+        print(f"{self.label}: {self.done} bytes in {dt:.1f} s ({self.rate():.1f} MB/s{resumed})")
 
 
 def mib(n):
@@ -1907,7 +1949,29 @@ def cmd_stat(v, path):
     print(f"{path}: {describe(st)}")
 
 
-def pull_file(v, remote, local, yes):
+def resume_pull(v, remote, tmp, progress):
+    """Continue an interrupted pull into tmp if its last RESUME_CHECK bytes
+    match the Vita's file there. False if there is nothing to resume, or it
+    doesn't match (nothing written then)."""
+    try:
+        have = os.path.getsize(tmp)
+    except OSError:
+        return False
+    st = v.stat(remote)
+    if st is None or st["is_dir"] or not 0 < have < st["size"]:
+        return False
+    k = min(RESUME_CHECK, have)
+    with open(tmp, "r+b") as out:
+        out.seek(have - k)
+        check = out.read(k)
+        out.seek(have)
+        if v.get(remote, out, progress, have - k, check):
+            return True
+    print(f"{tmp}: the partial copy doesn't match {remote}; starting over", file=sys.stderr)
+    return False
+
+
+def pull_file(v, remote, local, yes, resume=True):
     if os.path.isdir(local):
         local = os.path.join(local, remote_name(remote))
     if os.path.exists(local) and not confirm(f"replace local {local}", yes):
@@ -1915,28 +1979,37 @@ def pull_file(v, remote, local, yes):
     tmp = local + ".vstmp"
     progress = Progress(f"pull {remote}")
     try:
-        with open(tmp, "wb") as out:
-            v.get(remote, out, progress)
+        if not (resume and resume_pull(v, remote, tmp, progress)):
+            with open(tmp, "wb") as out:
+                v.get(remote, out, progress)
         os.replace(tmp, local)
     except BaseException:
         try:
-            os.remove(tmp)
+            have = os.path.getsize(tmp)
         except OSError:
-            pass
+            have = 0
+        if resume and have:
+            print(f"\nkept the partial copy {tmp} ({mib(have)}): pull again to resume",
+                  file=sys.stderr)
+        else:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
         raise
     progress.finish()
 
 
-def cmd_pull(v, args, yes, recursive):
+def cmd_pull(v, args, yes, recursive, resume):
     if not 1 <= len(args) <= 2:
-        raise VitaError("usage: pull [-r] REMOTE [LOCAL]")
+        raise VitaError("usage: pull [-r] [--no-resume] REMOTE [LOCAL]")
     remote = args[0]
     local = args[1] if len(args) == 2 else "."
     st = v.stat(remote)
     if st is None:
         raise VitaError(f"{remote}: {sce_error(0x80010002)}")
     if not st["is_dir"]:
-        pull_file(v, remote, local, yes)
+        pull_file(v, remote, local, yes, resume)
         return
     if not recursive:
         raise VitaError(f"{remote} is a folder: pull -r")
@@ -1963,22 +2036,52 @@ def cmd_pull(v, args, yes, recursive):
         if kind == "dir":
             os.makedirs(l, exist_ok=True)
         else:
-            pull_file(v, r, l, False)
+            pull_file(v, r, l, False, resume)
 
 
-def push_file(v, local, remote, yes):
+def partial_push(v, local, tmp, size):
+    """Where an interrupted push of local left tmp on the Vita, if its last
+    RESUME_CHECK bytes match local's there; 0 if there is nothing to
+    resume."""
+    st = v.stat(tmp)
+    if st is None or st["is_dir"] or not 0 < st["size"] < size:
+        return 0
+    have = st["size"]
+    k = min(RESUME_CHECK, have)
+    there = v.read_at(tmp, have - k, k)
+    with open(local, "rb") as f:
+        f.seek(have - k)
+        if f.read(k) == there:
+            return have
+    print(f"{tmp}: the partial copy doesn't match {local}; starting over", file=sys.stderr)
+    return 0
+
+
+def push_file(v, local, remote, yes, resume=True):
     size = os.path.getsize(local)
     st = v.stat(remote)
-    overwrite = False
+    flags = 0
     if st is not None:
         if st["is_dir"]:
             raise VitaError(f"{remote}: {sce_error(0x80010015)}")
         if not confirm(f"replace {remote} ({describe(st)}) with {local} ({size} bytes)", yes):
             raise VitaError("not done")
-        overwrite = True
+        flags = FILES_OVERWRITE
+    resume_at = 0
+    if resume:
+        flags |= FILES_KEEP
+        resume_at = partial_push(v, local, remote + ".vstmp", size)
+        if resume_at:
+            flags |= FILES_RESUME
     progress = Progress(f"push {remote}")
-    with open(local, "rb") as src:
-        v.put(remote, src, size, overwrite, progress)
+    try:
+        with open(local, "rb") as src:
+            v.put(remote, src, size, flags, progress, resume_at)
+    except BaseException:
+        if resume and progress.done:
+            print(f"\nthe partial copy stays on the Vita as {remote}.vstmp: "
+                  "push again to resume", file=sys.stderr)
+        raise
     progress.finish()
     after = v.stat(remote)
     if after is None or after["size"] != size:
@@ -1986,9 +2089,9 @@ def push_file(v, local, remote, yes):
                         f"for {size})")
 
 
-def cmd_push(v, args, yes, recursive):
+def cmd_push(v, args, yes, recursive, resume):
     if len(args) != 2:
-        raise VitaError("usage: push [-r] LOCAL REMOTE")
+        raise VitaError("usage: push [-r] [--no-resume] LOCAL REMOTE")
     local, remote = args
     if not os.path.exists(local):
         raise VitaError(f"{local}: no such local file or folder")
@@ -1997,7 +2100,7 @@ def cmd_push(v, args, yes, recursive):
     if not os.path.isdir(local):
         if into:
             remote = remote_join(remote, os.path.basename(local))
-        push_file(v, local, remote, yes)
+        push_file(v, local, remote, yes, resume)
         return
     if not recursive:
         raise VitaError(f"{local} is a folder: push -r")
@@ -2025,7 +2128,7 @@ def cmd_push(v, args, yes, recursive):
             elif not st["is_dir"]:
                 raise VitaError(f"{r}: exists and is not a folder")
         else:
-            push_file(v, l, r, False)
+            push_file(v, l, r, False, resume)
 
 
 def cmd_rm(v, path, yes):
@@ -2077,16 +2180,19 @@ FILE_COMMANDS = ("ls", "stat", "pull", "push", "rm", "rmdir", "mkdir", "mv")
 def run_file_command(cmd, args):
     yes = "--yes" in args
     recursive = "-r" in args
-    args = [a for a in args if a not in ("--yes", "-r")]
+    resume = "--no-resume" not in args
+    args = [a for a in args if a not in ("--yes", "-r", "--no-resume")]
     if recursive and cmd not in ("pull", "push"):
         raise VitaError(f"{cmd} has no -r (nothing is deleted recursively)")
+    if not resume and cmd not in ("pull", "push"):
+        raise VitaError(f"{cmd} has no --no-resume")
     with VitaFiles() as v:
         if cmd == "ls":
             cmd_ls(v, args[0] if args else "ux0:")
         elif cmd == "pull":
-            cmd_pull(v, args, yes, recursive)
+            cmd_pull(v, args, yes, recursive, resume)
         elif cmd == "push":
-            cmd_push(v, args, yes, recursive)
+            cmd_push(v, args, yes, recursive, resume)
         elif len(args) != (2 if cmd == "mv" else 1):
             raise VitaError(f"usage: {cmd} " + ("OLD NEW" if cmd == "mv" else "PATH"))
         elif cmd == "stat":

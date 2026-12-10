@@ -371,7 +371,11 @@ the game.
   the system partitions are refused.
 - Deleting or replacing a file asks first (`[y/N]`; in scripts, `--yes`).
   `rmdir` only deletes empty folders, and `-r` never replaces anything.
-- An interrupted copy never leaves half a file in place of the old one.
+- An interrupted copy never leaves half a file in place of the old one: it
+  keeps what it copied as `NAME.vstmp` beside the target, and the next
+  `push` or `pull` of that file resumes from there, once the partial copy's
+  last 64 KiB match (else it starts over). `--no-resume` starts over; a
+  partial copy never resumed stays until you `rm` it.
 - Speed: about 10 MB/s to the Vita and 15 MB/s from it. The video keeps
   running meanwhile.
 - Dates are shown in the PC's local time (the Vita stores them in UTC).

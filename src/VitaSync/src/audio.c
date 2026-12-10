@@ -61,7 +61,8 @@
 /* ---- capture side ---- */
 #define CAPTURE_FRAMES	512	/* per monitor read (~10.7 ms) */
 #define SETTLE_BLOCKS	2	/* blocks dropped after the route changes */
-#define MAX_RECOVERIES	4	/* route resets survived per stream */
+#define MAX_RECOVERIES	4	/* route resets survived in a row */
+#define REARM_BLOCKS	96	/* ~1 s of capture after a reset: a new budget */
 #define RING_FRAMES	8192	/* ~170 ms */
 #define RING_MASK	(RING_FRAMES - 1)
 #define RING_TARGET	1536	/* ~32 ms kept queued */
@@ -123,6 +124,7 @@ typedef int (*monitor_read_fn)(int path, void *pcm, int frames);
 
 /* The route the last capture found (heartbeat, audio.h's AUDIO_ROUTE_*). */
 static volatile int route;
+static volatile int resets_ran_out;	/* the last failure: MAX_RECOVERIES */
 /* The capture holds path 0 in readback: it set it and nobody took it since.
  * Changed only under route_mutex, which also covers our reads and our mode
  * changes, so the hook never lets the system's change in between. */
@@ -520,7 +522,7 @@ static void give_back_route(int started)
 /* Capture until the PC closes the device. */
 static void capture_stream(void)
 {
-	int cur, next, ret, discard, recoveries = 0, started = 0;
+	int cur, next, ret, discard, recoveries = 0, started = 0, healthy = 0;
 
 	if (!resolve_monitor()) {
 		__atomic_fetch_or(&state, ST_NO_MONITOR, __ATOMIC_RELAXED);
@@ -554,6 +556,12 @@ restart:
 			discard--;	/* Sony's queued blocks may still reach I2S */
 		} else {
 			ring_push((const frame_t *)mem->capture[cur], CAPTURE_FRAMES);
+			/* Plugging earphones in or out resets the route a few
+			 * times; separate events mustn't add up to a failure. */
+			if (recoveries && ++healthy >= REARM_BLOCKS) {
+				recoveries = 0;
+				healthy = 0;
+			}
 			/* Then the speaker: done before the next read, while the
 			 * monitor fills buf[next]. */
 			if (speaker_state() == SPEAKER_PLAYING &&
@@ -574,6 +582,7 @@ read_failed:
 		/* The system put the normal route back: take it again, if
 		 * nobody else (HDMI, Bluetooth) took it meanwhile. */
 		recoveries++;
+		healthy = 0;
 		__atomic_fetch_or(&state, ST_RECOVERED, __ATOMIC_RELAXED);
 		started = 0;
 		give_back_route(0);	/* already local: only forgets it */
@@ -582,6 +591,8 @@ read_failed:
 		if (route != AUDIO_ROUTE_FREE && route != AUDIO_ROUTE_UNCHECKED)
 			goto stop;	/* someone else's route */
 	}
+	if (ret == MONITOR_NOT_READBACK && recoveries >= MAX_RECOVERIES)
+		resets_ran_out = 1;
 failed:
 	__atomic_fetch_or(&state, ST_FAILED, __ATOMIC_RELAXED);
 stop:
@@ -617,6 +628,7 @@ static int capture_thread(SceSize args, void *argp)
 
 		__atomic_fetch_and(&state, ~(ST_RECOVERED | ST_NO_MONITOR | ST_FAILED),
 				   __ATOMIC_RELAXED);	/* ST_STALE stays until reboot */
+		resets_ran_out = 0;
 		capture_stream();
 		/* After a failure or with no monitor, wait for the PC to close.
 		 * If the route was someone else's, capture once it's free. */
@@ -788,5 +800,6 @@ void audio_route_heartbeat(unsigned char *route_out, unsigned char *bits)
 {
 	*route_out = (unsigned char)(route & 0x0F);
 	*bits = (unsigned char)((avconfig_hook_uid >= 0 ? 0x04 : 0) |
+				(resets_ran_out ? 0x08 : 0) |
 				(mode_bits(0) << 4) | (mode_bits(1) << 6));
 }

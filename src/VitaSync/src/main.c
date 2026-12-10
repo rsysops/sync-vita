@@ -978,8 +978,8 @@ static void pc_hid_send_input_heartbeat(void)
 		audio_route_heartbeat(&route, &route_bits);
 		hb[59] = (unsigned char)((xruns << 4) | (route & 0x0F));
 		/* Bits 0-1: the Vita's speaker during sound capture
-		 * (speaker.h); bit 2 and bits 4-7: the route (audio.h). */
-		hb[61] = (unsigned char)((speaker_state() & 3) | (route_bits & 0xF4));
+		 * (speaker.h); bits 2-7: the route (audio.h). */
+		hb[61] = (unsigned char)((speaker_state() & 3) | (route_bits & 0xFC));
 	}
 	/* File transfer: where its thread is, and counters (files.h). */
 	files_heartbeat(&hb[5], &hb[6], &hb[58]);

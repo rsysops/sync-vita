@@ -45,6 +45,7 @@ The last run each test passed in, filled in after each run (see
 | A1 | 2026-12-10 | e10407a | 200 |
 | A2 | 2026-12-10 | e10407a | 200 |
 | A3 | 2026-12-10 | e10407a | 200 |
+| A4 | — | — | — |
 | I1 | 2026-12-08 | c33fcdf | 162 |
 | I2 | 2026-12-08 | d5cfe4e | 162 |
 | I3 | 2026-12-08 | d5cfe4e | 162 |
@@ -273,6 +274,18 @@ Commits: 3019731.
   says "capturing the Vita's sound" again and `analyze` finds sound.
 - **Record:** the "audio route" lines: which mixer the headset puts in
   readback (SrcMix1, SrcMix0 or both), and what the user heard.
+
+### A4. Wired earphones during sound capture (semi)
+
+- **Do:** `watch start --audio`, something playing on the Vita; plug
+  earphones into the jack, `status`, `record 5`, `analyze`; unplug them,
+  `status`, `record 5`, `analyze`; `watch stop`.
+- **Pass:** the sound moves to the earphones, then back to the speaker,
+  normal both times, VOL± works; `status` says "capturing the Vita's
+  sound" after each (with "route taken back once"), and both recordings
+  have sound. Up to e10407a the capture failed on the unplug: a 5th
+  route reset in the same capture.
+- **Record:** the two sound lines.
 
 ## I: input from the PC
 
@@ -733,7 +746,7 @@ Commits: 2ccd87a.
 |---|---|
 | `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V4, I1 to I3, Y4, the quick pass |
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7 |
-| `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A3, V4 |
+| `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F5 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19 |
 | `src/VitaCast/**` (the app) | C2 to C13, C15 to C19 |

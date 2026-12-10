@@ -1524,6 +1524,9 @@ def cmd_status():
             errors = f"{hb[62] >> 4} failed completions, {hb[62] & 0x0F} failed sends"
         print(f"audio: {', '.join(words) or 'idle'}; last 0.5 s: {hb[60] * 4} packets, "
               f"{errors}, {hb[59] >> 4} underruns/overflows")
+        if build >= 200 and st & 0x40 and hb[61] & 0x08:
+            print("  (the capture failed: the route was reset 5 times within about 1 s "
+                  "of capture)")
         if build >= 200:
             # The hook is installed at the first capture: "not watched"
             # before one is normal.

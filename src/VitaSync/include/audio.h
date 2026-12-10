@@ -46,7 +46,8 @@ void audio_heartbeat(unsigned char *state, unsigned char *packets_div4,
 					 * stopped, silence */
 
 /* Heartbeat: route = AUDIO_ROUTE_* (low nibble); bits: 0x04 SceAVConfig
- * watched, bits 4-5 path 0's mode now (SrcMix1), bits 6-7 path 1's
+ * watched, 0x08 the capture failed on a 5th route reset within ~1 s of
+ * capture, bits 4-5 path 0's mode now (SrcMix1), bits 6-7 path 1's
  * (SrcMix0): 0 local, 1 HDMI, 2 readback, 3 unknown. */
 void audio_route_heartbeat(unsigned char *route, unsigned char *bits);
 

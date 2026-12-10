@@ -22,6 +22,9 @@ endif
 ifeq ($(PLANES), 1)
 	override VERSION := $(VERSION)+planes
 endif
+ifeq ($(TIMING), 1)
+	override VERSION := $(VERSION)+timing
+endif
 CFLAGS	+= -DVITASYNC_VERSION=\"$(VERSION)\"
 
 ifeq ($(DEBUG), 1)
@@ -39,6 +42,12 @@ endif
 # when it's set, to ur0:data/VitaSync_planes.txt (see PLANES_PROBE in main.c).
 ifeq ($(PLANES), 1)
 	CFLAGS	+= -DPLANES_PROBE
+endif
+
+# Test only: where each frame's time goes (display, IFTU, overlay, USB),
+# one line a second to ur0:data/VitaSync_timing.txt (see TIMING_PROBE).
+ifeq ($(TIMING), 1)
+	CFLAGS	+= -DTIMING_PROBE
 endif
 
 ifeq ($(DISPLAY_OFF_OLED), 1)

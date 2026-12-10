@@ -26,16 +26,20 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   plugin's handler never runs. Not investigated; likely the keep-awake ticks
   in uvc_thread (`ksceKernelPowerTick` every 10 s while streaming) or the
   USB traffic itself. Harmless: `watch stop` first to put the Vita to sleep.
-- **Slow capture while the system overlay shows.** From build 126 the
-  shell's overlay (keyboard, volume bar, notifications) is blended into the
-  capture on the CPU (`overlay_blend` in `main.c`). With the keyboard up the
-  stream falls to ~17 frames/s (52 without it); reading the shell's rows
-  (`ksceKernelCopyFromUserProc`) and the per-pixel blend both cost. Leads:
-  keep a copy of the overlay already converted to luma/chroma/alpha and
-  refresh a quarter of its rows per frame, so opaque areas become word
-  copies. Also check whether the game's own frame rate drops while an
-  overlay shows during a capture (System Shock's counter read 42 with the
-  volume bar up, 60 before), against the same with `watch stop`.
+- **Capture still slower while the system overlay shows.** Since the
+  overlay cache (2026-12-10; `overlay_blend` in `main.c`): 39 frames/s
+  with the keyboard up (17 before), 41 with the volume bar (28), 51 in a
+  game without overlay (49). What a frame costs with the keyboard
+  (`./build-vita.sh TIMING=1`): USB send 17 ms, IFTU 2.3, blending from
+  the cache 5.8 (mostly writing the uncached frame); reading and converting
+  the shell's rows (10.7, at 49 MB/s) runs during the send. The volume
+  bar is translucent everywhere: 4.5 ms of blend math. Leads: a cached
+  frame buffer, written back before the send; reading the shell's rows
+  faster (mapping them once: `ksceKernelProcUserMap` refused, VA2PA fault;
+  or through the IFTU, which reads CDRAM itself). Also check whether
+  the game's own frame rate drops while an overlay shows during a capture
+  (System Shock's counter read 42 with the volume bar up, 60 before),
+  against the same with `watch stop`.
 
 ## Input
 

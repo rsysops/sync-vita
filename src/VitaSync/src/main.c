@@ -992,8 +992,9 @@ static void pc_hid_send_input_heartbeat(void)
 
 static int uvc_frame_init(unsigned int size);
 static int uvc_frame_term();
+static void overlay_refresh(void);
 
-#if defined(USB_PROBE) || defined(PLANES_PROBE)
+#if defined(USB_PROBE) || defined(PLANES_PROBE) || defined(TIMING_PROBE)
 #include <psp2kern/io/fcntl.h>
 #include <psp2kern/io/stat.h>
 #include <stdio.h>
@@ -1144,6 +1145,11 @@ static int uvc_frame_req_submit_phycont(const void *data, unsigned int size)
 		uvc_frame_pending = 0;
 		return ret;
 	}
+
+	/* The overlay's work for the next frame, while this one goes out. A
+	 * stop meanwhile (uvc_frame_release) sees the frame pending and sets
+	 * the flag: the wait below then returns at once. */
+	overlay_refresh();
 
 	BC(bc_uvc_where, 5);
 	uvc_frame_waiting = 1;
@@ -1732,21 +1738,87 @@ static int frame_convert_to_nv12(int fid, const SceDisplayFrameBufInfo *fb_info,
  * NV12 frame on the CPU, as premultiplied alpha (the shell renders onto a
  * cleared transparent target). To stay cheap while nothing shows, one row
  * per band of 8 is sampled, a quarter of the bands each frame (so a new
- * overlay shows within 4 frames); only bands with content and their
- * neighbours are blended, and blending them re-checks them. The frame
- * is uncached memory: where the overlay is opaque, it is only written.
+ * overlay shows within 4 frames), the sampled row moving through the band
+ * from one round to the next (always the middle row up to 2.0.0: bands
+ * with content off that row were missed, strips of the keyboard missing).
+ * Only bands with content and their neighbours are blended.
+ *
+ * What costs (timing probe, make TIMING=1, 2026-12-10): reading the
+ * shell's framebuffer (CDRAM) runs at about 49 MB/s, 78 us a row, however
+ * it is cut into calls; the USB send takes 17 ms a frame, the IFTU 2.3.
+ * Build 126 read and converted every row of the bands on before each send
+ * and stored into the uncached frame one word at a time: 17 frames/s with
+ * the system keyboard up, 28 with the volume bar, 49 in a game without
+ * overlay (52 on LiveArea).
+ *
+ * After 2.0.0 the overlay is kept converted, at the frame's size, in the
+ * overlay cache (below; cached CDRAM, the kernel's memory having no room):
+ * premultiplied luma, 255 - alpha, premultiplied chroma, and per row the
+ * first and last group of 4 pixels with content. Before the send,
+ * overlay_blend_cached converts whole the bands that just came on, then
+ * blends every row of the bands on from the cache: a run of opaque groups
+ * is one memcpy into the frame, a run of translucent ones one read, a
+ * blend in a cached copy, one write. During the send (overlay_refresh, in
+ * uvc_frame_req_submit_phycont), the sampling of the bands off and a
+ * quarter of the rows of the bands on, read again and converted for the
+ * next frame (a change shows within 5 frames). Measured: 39 frames/s with
+ * the keyboard, 41 with the volume bar, 51 in a game without overlay. If
+ * the cache can't be allocated, overlay_blend_direct does build 126's work
+ * (with the moving sample and burst writes).
  */
+#ifdef TIMING_PROBE
+/* Timing probe (make TIMING=1, test only): where a frame's time goes,
+ * one line a second in ur0:data/VitaSync_timing.txt. Microseconds. */
+#define TIMING_FILE	"ur0:data/VitaSync_timing.txt"
+enum { TM_FB, TM_CSC, TM_OVL, TM_READ, TM_CONV, TM_COMP, TM_BG, TM_XFER, TM_ALL, TM_N };
+static unsigned int tm_sum[TM_N], tm_max[TM_N], tm_frames, tm_reads;
+static unsigned int tm_opaque, tm_mixed;	/* luma groups blended */
+static unsigned int tm_now(void)
+{
+	return (unsigned int)ksceKernelGetSystemTimeWide();
+}
+static void tm_add(int i, unsigned int us)
+{
+	tm_sum[i] += us;
+	if (us > tm_max[i])
+		tm_max[i] = us;
+}
+#endif
+
 #define OVERLAY_MAX_W		960
 #define OVERLAY_MAX_H		544
 #define OVERLAY_BAND		8
 #define OVERLAY_BANDS		(OVERLAY_MAX_H / OVERLAY_BAND)
+/* Frames with no overlay before the cache is freed (about 10 s). */
+#define OVERLAY_IDLE_FRAMES	600
+#define OVC_EMPTY		0xFFFF
 
 static unsigned int overlay_row[OVERLAY_MAX_W] __attribute__((aligned(64)));
 static unsigned char overlay_band_on[OVERLAY_BANDS];
+static unsigned char overlay_band_new[OVERLAY_BANDS];
 static unsigned char overlay_found[OVERLAY_BANDS];
 static unsigned char overlay_seen[OVERLAY_BANDS];
 static unsigned int overlay_phase;
+static unsigned int overlay_pass;
 static unsigned short overlay_sx[OVERLAY_MAX_W];
+
+/* Overlay cache, uvc_thread only (overlay_blend, overlay_refresh,
+ * uvc_frame_term). At
+ * ovc_w x ovc_h: ovc_y and ovc_inv one byte per pixel, ovc_uv one Cb/Cr
+ * pair per 2 pixels of the even rows, the pairs of pixels 0 and 2 of each
+ * group (as the frame's chroma takes them); their alpha is ovc_inv's bytes
+ * 0 and 2 of the group. Rows' groups with content: ovc_first..ovc_last
+ * (OVC_EMPTY: none). */
+static SceUID ovc_uid = -1;
+static unsigned char *ovc_y, *ovc_inv, *ovc_uv;
+static unsigned int ovc_w, ovc_h, ovc_idle;
+static int ovc_failed;
+static unsigned short ovc_first[OVERLAY_MAX_H], ovc_last[OVERLAY_MAX_H];
+/* A frame row's span, built in cached memory before one write. */
+static unsigned int overlay_buf[OVERLAY_MAX_W / 4] __attribute__((aligned(64)));
+static unsigned int overlay_buf_uv[OVERLAY_MAX_W / 4] __attribute__((aligned(64)));
+/* The last failed cache allocation (timing probe). */
+static int ovc_err;
 
 static inline unsigned int div255(unsigned int x)
 {
@@ -1772,9 +1844,18 @@ static int overlay_read_row(const SceDisplayFrameBufInfo *ov, unsigned int sy)
 {
 	const unsigned char *src = (const unsigned char *)ov->framebuf.base +
 		sy * ov->framebuf.pitch * 4;
+	int ret;
+#ifdef TIMING_PROBE
+	unsigned int t = tm_now();
+#endif
 
-	return ksceKernelCopyFromUserProc(ov->pid, overlay_row, src,
-					  ov->framebuf.width * 4);
+	ret = ksceKernelCopyFromUserProc(ov->pid, overlay_row, src,
+					 ov->framebuf.width * 4);
+#ifdef TIMING_PROBE
+	tm_sum[TM_READ] += tm_now() - t;
+	tm_reads++;
+#endif
+	return ret;
 }
 
 static int overlay_row_has_content(unsigned int w)
@@ -1822,20 +1903,387 @@ static inline unsigned int overlay_chroma(unsigned int px, unsigned int uv_old)
 	return (unsigned int)cb | ((unsigned int)cr << 8);
 }
 
-static void overlay_blend(const SceDisplayFrameBufInfo *ov, unsigned char *nv12,
-			  unsigned int dw, unsigned int dh)
+/* The overlay's own part of a chroma pair, for the cache: what
+ * overlay_chroma adds to the frame's share (255 - alpha of it). */
+static inline unsigned int overlay_chroma_premul(unsigned int px)
+{
+	int a = px >> 24;
+	int r = px & 0xFF, g = (px >> 8) & 0xFF, b = (px >> 16) & 0xFF;
+	int cb = ((-43 * r - 85 * g + 128 * b) >> 8) + (int)div255(128 * a);
+	int cr = ((128 * r - 107 * g - 21 * b) >> 8) + (int)div255(128 * a);
+
+	cb = cb < 0 ? 0 : (cb > 255 ? 255 : cb);
+	cr = cr < 0 ? 0 : (cr > 255 ? 255 : cr);
+	return (unsigned int)cb | ((unsigned int)cr << 8);
+}
+
+/* Two 16-bit lanes at once (bytes 0 and 2 of a word, or 1 and 3 shifted
+ * down): val + div255(old * inv) per lane, clamped to 255. old and inv
+ * lanes hold one byte each, so a product fits its lane. */
+static inline unsigned int overlay_blend_lanes(unsigned int val, unsigned int old,
+					       unsigned int inv)
+{
+	unsigned int p, t, v, m;
+
+	p = (old & 0xFFFF) * (inv & 0xFFFF) | ((old >> 16) * (inv >> 16)) << 16;
+	t = p + 0x00010001 + ((p >> 8) & 0x00FF00FF);	/* div255, per lane */
+	v = val + ((t >> 8) & 0x00FF00FF);
+	m = v & 0x01000100;				/* lanes over 255 */
+	return (v | (m - (m >> 8))) & 0x00FF00FF;
+}
+
+/* Four luma bytes: cached overlay part + the frame's, weighted by 255 -
+ * alpha. */
+static inline unsigned int overlay_blend_y4(unsigned int val, unsigned int inv,
+					    unsigned int old)
+{
+	return overlay_blend_lanes(val & 0x00FF00FF, old & 0x00FF00FF,
+				   inv & 0x00FF00FF) |
+	       overlay_blend_lanes((val >> 8) & 0x00FF00FF, (old >> 8) & 0x00FF00FF,
+				   (inv >> 8) & 0x00FF00FF) << 8;
+}
+
+/* Two chroma pairs (pixels 0 and 2 of the group): their alpha is the
+ * group's inv bytes 0 and 2, for Cb (even bytes) and Cr (odd) alike. */
+static inline unsigned int overlay_blend_uv2(unsigned int val, unsigned int inv,
+					     unsigned int old)
+{
+	inv &= 0x00FF00FF;
+	return overlay_blend_lanes(val & 0x00FF00FF, old & 0x00FF00FF, inv) |
+	       overlay_blend_lanes((val >> 8) & 0x00FF00FF, (old >> 8) & 0x00FF00FF,
+				   inv) << 8;
+}
+
+static void overlay_cache_release(void)
+{
+	if (ovc_uid >= 0)
+		ksceKernelFreeMemBlock(ovc_uid);
+	ovc_uid = -1;
+	ovc_y = ovc_inv = ovc_uv = NULL;
+	ovc_w = ovc_h = 0;
+	ovc_idle = 0;
+}
+
+/* Bands on assume their rows are in the cache: off with it. */
+static void overlay_cache_free(void)
+{
+	overlay_cache_release();
+	memset(overlay_band_on, 0, sizeof(overlay_band_on));
+}
+
+/* The cache for a dw x dh frame: 0 already there, 1 just allocated
+ * (empty: every band on must be converted whole), < 0 none. */
+static int overlay_cache_get(unsigned int dw, unsigned int dh)
+{
+	unsigned int size = dw * dh * 2 + dw * dh / 2, y;
+	unsigned char *base;
+
+	if (ovc_uid >= 0 && ovc_w == dw && ovc_h == dh)
+		return 0;
+	overlay_cache_release();
+	/* The kernel's own memory has room for the small sizes only (1.3 MB
+	 * at 960x544: NO_FREE_PHYSICAL_PAGE, 640 KB fits); then the kernel's
+	 * share of CDRAM, cached (a memcpy from it runs at about 260 MB/s,
+	 * 640 from kernel memory, 49 from the shell's framebuffer). */
+	ovc_uid = ksceKernelAllocMemBlock("vitasync_overlay",
+					  SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_RW,
+					  ALIGN(size, 4 * 1024), NULL);
+	if (ovc_uid < 0) {
+		ovc_err = ovc_uid;
+		ovc_uid = ksceKernelAllocMemBlock("vitasync_overlay",
+						  SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_CDRAM_L1WBWA_RW,
+						  ALIGN(size, 256 * 1024), NULL);
+	}
+	if (ovc_uid < 0) {
+		ovc_err = ovc_uid;
+		ovc_uid = -1;
+		return ovc_err;
+	}
+	if (ksceKernelGetMemBlockBase(ovc_uid, (void **)&base) < 0) {
+		ksceKernelFreeMemBlock(ovc_uid);
+		ovc_uid = -1;
+		return -1;
+	}
+	ovc_y = base;
+	ovc_inv = base + dw * dh;
+	ovc_uv = base + dw * dh * 2;
+	ovc_w = dw;
+	ovc_h = dh;
+	for (y = 0; y < dh; y++)
+		ovc_first[y] = OVC_EMPTY;
+	return 1;
+}
+
+/* Convert overlay_row (the source row of frame row y) into the cache. */
+static void overlay_convert_row(unsigned int y, unsigned int dw)
+{
+	unsigned int *val = (unsigned int *)(ovc_y + y * dw);
+	unsigned int *inv = (unsigned int *)(ovc_inv + y * dw);
+	unsigned int *uv = (y & 1) ? NULL : (unsigned int *)(ovc_uv + (y / 2) * dw);
+	unsigned int x, g, first = OVC_EMPTY, last = 0;
+
+	for (x = 0, g = 0; x < dw; x += 4, g++) {
+		unsigned int p0 = overlay_row[overlay_sx[x]];
+		unsigned int p1 = overlay_row[overlay_sx[x + 1]];
+		unsigned int p2 = overlay_row[overlay_sx[x + 2]];
+		unsigned int p3 = overlay_row[overlay_sx[x + 3]];
+
+		if (!((p0 | p1 | p2 | p3) >> 24)) {
+			inv[g] = 0xFFFFFFFF;
+			continue;
+		}
+		if (first == OVC_EMPTY)
+			first = g;
+		last = g;
+		val[g] = overlay_luma_opaque(p0) | (overlay_luma_opaque(p1) << 8) |
+			 (overlay_luma_opaque(p2) << 16) |
+			 (overlay_luma_opaque(p3) << 24);
+		inv[g] = (255 - (p0 >> 24)) | ((255 - (p1 >> 24)) << 8) |
+			 ((255 - (p2 >> 24)) << 16) | ((255 - (p3 >> 24)) << 24);
+		if (uv)
+			uv[g] = overlay_chroma_premul(p0) |
+				(overlay_chroma_premul(p2) << 16);
+	}
+	ovc_first[y] = (unsigned short)first;
+	ovc_last[y] = (unsigned short)last;
+}
+
+/* Blend groups first..last of a cached row into a frame row (luma, or
+ * chroma: then only the alpha of pixels 0 and 2 counts). The frame is
+ * uncached: a run of opaque groups is one memcpy from the cache (word
+ * stores one by one took 10 ms a frame with the keyboard up), and a run of
+ * translucent ones is read in one go, blended in a cached copy and
+ * written back in one go. */
+static void overlay_composite(unsigned int *frow, const unsigned int *val,
+			      const unsigned int *inv, unsigned int first,
+			      unsigned int last, int chroma)
+{
+	unsigned int mask = chroma ? 0x00FF00FF : 0xFFFFFFFF;
+	unsigned int g = first, start, m;
+
+	while (g <= last) {
+		m = inv[g] & mask;
+		if (m == mask) {		/* clear */
+			g++;
+			continue;
+		}
+		start = g;
+		if (!m) {			/* opaque */
+			while (g <= last && !(inv[g] & mask))
+				g++;
+			memcpy(&frow[start], &val[start], (g - start) * 4);
+			continue;
+		}
+		while (g <= last && (m = inv[g] & mask) != 0 && m != mask)
+			g++;
+		memcpy(&overlay_buf[start], &frow[start], (g - start) * 4);
+		for (m = start; m < g; m++)
+			overlay_buf[m] = chroma ?
+				overlay_blend_uv2(val[m], inv[m], overlay_buf[m]) :
+				overlay_blend_y4(val[m], inv[m], overlay_buf[m]);
+		memcpy(&frow[start], &overlay_buf[start], (g - start) * 4);
+	}
+}
+
+/* What overlay_refresh works on: the overlay and frame size of the frame
+ * being sent (uvc_thread only). */
+static SceDisplayFrameBufInfo ovr_ov;
+static unsigned int ovr_dw, ovr_dh;
+static int ovr_due;
+
+/* Before the frame is sent: which bands are on, bands that just came on
+ * converted whole (so an overlay shows whole at once), and every row of
+ * the bands on blended from the cache. Reading the shell's rows otherwise
+ * waits for overlay_refresh. */
+static void overlay_blend_cached(const SceDisplayFrameBufInfo *ov,
+				 unsigned char *nv12, unsigned int dw,
+				 unsigned int dh)
+{
+	unsigned int sw = ov->framebuf.width, sh = ov->framebuf.height;
+	unsigned int nbands = (sh + OVERLAY_BAND - 1) / OVERLAY_BAND;
+	unsigned int k, x, y, active = 0;
+	int cached_sy = -1, fresh;
+#ifdef TIMING_PROBE
+	unsigned int tm_t0, tm_r0;
+#endif
+
+	/* Bands on: still there while one of their rows had content when
+	 * last converted. Bands off: overlay_refresh sampled them. */
+	if (ovc_uid >= 0 && ovc_w == dw && ovc_h == dh) {
+		for (k = 0; k < nbands; k++)
+			if (overlay_band_on[k])
+				overlay_found[k] = 0;
+		for (y = 0; y < dh; y++) {
+			k = (y * sh / dh) / OVERLAY_BAND;
+			if (overlay_band_on[k] && ovc_first[y] != OVC_EMPTY)
+				overlay_found[k] = 1;
+		}
+	}
+	for (k = 0; k < nbands; k++) {
+		unsigned char on = overlay_found[k] ||
+			(k > 0 && overlay_found[k - 1]) ||
+			(k + 1 < nbands && overlay_found[k + 1]);
+
+		overlay_band_new[k] = on && !overlay_band_on[k];
+		overlay_band_on[k] = on;
+		active += on;
+	}
+	overlay_bands = active;
+	ovr_ov = *ov;
+	ovr_dw = dw;
+	ovr_dh = dh;
+	ovr_due = 1;
+	if (!active) {
+		if (ovc_uid >= 0 && ++ovc_idle >= OVERLAY_IDLE_FRAMES)
+			overlay_cache_free();
+		return;
+	}
+	ovc_idle = 0;
+
+	fresh = overlay_cache_get(dw, dh);
+	if (fresh < 0) {
+		/* No memory for it: overlay_blend_direct from now on. */
+		ovc_failed = 1;
+		ovr_due = 0;
+		memset(overlay_band_on, 0, sizeof(overlay_band_on));
+		overlay_bands = 0;
+		return;
+	}
+	if (fresh)
+		/* An empty cache: every band on is converted whole. */
+		memcpy(overlay_band_new, overlay_band_on, sizeof(overlay_band_new));
+
+	for (x = 0; x < dw; x++)
+		overlay_sx[x] = (unsigned short)(x * sw / dw);
+
+#ifdef TIMING_PROBE
+	tm_t0 = tm_now();
+	tm_r0 = tm_sum[TM_READ];
+#endif
+	for (y = 0; y < dh; y++) {
+		unsigned int sy = y * sh / dh;
+
+		k = sy / OVERLAY_BAND;
+		if (!overlay_band_on[k] || !overlay_band_new[k])
+			continue;
+		if ((int)sy != cached_sy) {
+			if (overlay_read_row(ov, sy) < 0) {
+				ovc_first[y] = OVC_EMPTY;
+				continue;
+			}
+			cached_sy = sy;
+		}
+		overlay_convert_row(y, dw);
+	}
+#ifdef TIMING_PROBE
+	tm_sum[TM_CONV] += tm_now() - tm_t0 - (tm_sum[TM_READ] - tm_r0);
+	tm_t0 = tm_now();
+#endif
+
+	for (y = 0; y < dh; y++) {
+		unsigned int first = ovc_first[y], last = ovc_last[y];
+		const unsigned int *inv = (const unsigned int *)(ovc_inv + y * dw);
+
+		if (!overlay_band_on[(y * sh / dh) / OVERLAY_BAND] ||
+		    first == OVC_EMPTY)
+			continue;
+		overlay_composite((unsigned int *)(nv12 + y * dw),
+				  (const unsigned int *)(ovc_y + y * dw), inv,
+				  first, last, 0);
+		if (!(y & 1))
+			overlay_composite((unsigned int *)(nv12 + dw * dh + (y / 2) * dw),
+					  (const unsigned int *)(ovc_uv + (y / 2) * dw),
+					  inv, first, last, 1);
+#ifdef TIMING_PROBE
+		for (x = first; x <= last; x++) {
+			if (!inv[x])
+				tm_opaque++;
+			else if (inv[x] != 0xFFFFFFFF)
+				tm_mixed++;
+		}
+#endif
+	}
+#ifdef TIMING_PROBE
+	tm_sum[TM_COMP] += tm_now() - tm_t0;
+#endif
+}
+
+/* While the frame is being sent (uvc_frame_req_submit_phycont, between
+ * queuing it and waiting for it; it doesn't touch the frame): for the next
+ * frame, one row of a quarter of the bands off, a different row of the
+ * band each round, and a quarter of the rows of the bands on, read again
+ * and converted. A change shows within 4 frames. The USB transfer takes
+ * about 17 ms; this, about 10 with the keyboard up. */
+static void overlay_refresh(void)
+{
+	const SceDisplayFrameBufInfo *ov = &ovr_ov;
+	unsigned int sw = ov->framebuf.width, sh = ov->framebuf.height;
+	unsigned int dw = ovr_dw, dh = ovr_dh;
+	unsigned int nbands = (sh + OVERLAY_BAND - 1) / OVERLAY_BAND;
+	unsigned int k, y;
+	int cached_sy = -1;
+#ifdef TIMING_PROBE
+	unsigned int tm_t0 = tm_now();
+#endif
+
+	if (!ovr_due)
+		return;
+	ovr_due = 0;
+	overlay_phase = (overlay_phase + 1) & 3;
+	if (!overlay_phase)
+		overlay_pass++;
+
+	for (k = overlay_phase; k < nbands; k += 4) {
+		unsigned int sy = k * OVERLAY_BAND + overlay_pass % OVERLAY_BAND;
+
+		if (overlay_band_on[k])
+			continue;
+		if (sy >= sh)
+			sy = sh - 1;
+		overlay_found[k] = overlay_read_row(ov, sy) >= 0 &&
+				   overlay_row_has_content(sw);
+	}
+
+	if (ovc_uid >= 0 && ovc_w == dw && ovc_h == dh && overlay_bands) {
+		for (y = overlay_phase; y < dh; y += 4) {
+			unsigned int sy = y * sh / dh;
+
+			k = sy / OVERLAY_BAND;
+			if (!overlay_band_on[k] || overlay_band_new[k])
+				continue;
+			if ((int)sy != cached_sy) {
+				if (overlay_read_row(ov, sy) < 0) {
+					ovc_first[y] = OVC_EMPTY;
+					continue;
+				}
+				cached_sy = sy;
+			}
+			overlay_convert_row(y, dw);
+		}
+	}
+#ifdef TIMING_PROBE
+	tm_sum[TM_BG] += tm_now() - tm_t0;
+#endif
+}
+
+/* Build 126's blend: reads and converts every row of the bands on, each
+ * frame. Only when the cache can't be allocated. */
+static void overlay_blend_direct(const SceDisplayFrameBufInfo *ov, unsigned char *nv12,
+				 unsigned int dw, unsigned int dh)
 {
 	unsigned int sw = ov->framebuf.width, sh = ov->framebuf.height;
 	unsigned int nbands = (sh + OVERLAY_BAND - 1) / OVERLAY_BAND;
 	unsigned int k, x, y, active = 0;
 	int cached_sy = -1;
 
-	/* Which bands have something: one row in the middle of each, for a
-	 * quarter of the bands not being blended (those are checked below
-	 * while blending). */
+	/* Which bands have something: one row of each, for a quarter of the
+	 * bands not being blended (those are checked below while blending),
+	 * a different row of the band each round. */
 	overlay_phase = (overlay_phase + 1) & 3;
+	if (!overlay_phase)
+		overlay_pass++;
 	for (k = overlay_phase; k < nbands; k += 4) {
-		unsigned int sy = k * OVERLAY_BAND + OVERLAY_BAND / 2;
+		unsigned int sy = k * OVERLAY_BAND + overlay_pass % OVERLAY_BAND;
 
 		if (overlay_band_on[k])
 			continue;
@@ -1860,7 +2308,7 @@ static void overlay_blend(const SceDisplayFrameBufInfo *ov, unsigned char *nv12,
 
 	for (y = 0; y < dh; y++) {
 		unsigned int sy = y * sh / dh;
-		unsigned int *yrow, *uvrow;
+		unsigned int *frow, *fuv, *yrow, *uvrow, first, last, clear, gap, n;
 
 		if (!overlay_band_on[sy / OVERLAY_BAND])
 			continue;
@@ -1871,13 +2319,49 @@ static void overlay_blend(const SceDisplayFrameBufInfo *ov, unsigned char *nv12,
 			if (overlay_row_has_content(sw))
 				overlay_seen[sy / OVERLAY_BAND] = 1;
 		}
-		yrow = (unsigned int *)(nv12 + y * dw);
-		uvrow = (y & 1) ? NULL :
+		frow = (unsigned int *)(nv12 + y * dw);
+		fuv = (y & 1) ? NULL :
 			(unsigned int *)(nv12 + dw * dh + (y / 2) * dw);
+
+		/* The groups with content, and whether the frame shows through
+		 * any of them. */
+		first = dw;
+		last = 0;
+		clear = 0;
+		gap = 0;
+		for (x = 0; x < dw; x += 4) {
+			unsigned int p0 = overlay_row[overlay_sx[x]];
+			unsigned int p1 = overlay_row[overlay_sx[x + 1]];
+			unsigned int p2 = overlay_row[overlay_sx[x + 2]];
+			unsigned int p3 = overlay_row[overlay_sx[x + 3]];
+
+			if (!((p0 | p1 | p2 | p3) >> 24)) {
+				gap = first != dw;	/* clear inside the span? */
+				continue;
+			}
+			if (first == dw)
+				first = x;
+			last = x;
+			if (gap || (p0 & p1 & p2 & p3) >> 24 != 0xFF)
+				clear = 1;
+		}
+		if (first == dw)
+			continue;
+		/* The frame is uncached: the span is built in a cached copy
+		 * (read in one burst where the frame shows through) and written
+		 * back in one burst. */
+		n = last - first + 4;
+		yrow = overlay_buf;
+		uvrow = fuv ? overlay_buf_uv : NULL;
+		if (clear) {
+			memcpy(&overlay_buf[first / 4], &frow[first / 4], n);
+			if (fuv)
+				memcpy(&overlay_buf_uv[first / 4], &fuv[first / 4], n);
+		}
 
 		/* Four pixels at a time: one luma word, and on even rows the
 		 * word holding their two chroma pairs. */
-		for (x = 0; x < dw; x += 4) {
+		for (x = first; x <= last; x += 4) {
 			unsigned int p0 = overlay_row[overlay_sx[x]];
 			unsigned int p1 = overlay_row[overlay_sx[x + 1]];
 			unsigned int p2 = overlay_row[overlay_sx[x + 2]];
@@ -1905,6 +2389,9 @@ static void overlay_blend(const SceDisplayFrameBufInfo *ov, unsigned char *nv12,
 					(overlay_chroma(p2, w >> 16) << 16);
 			}
 		}
+		memcpy(&frow[first / 4], &overlay_buf[first / 4], n);
+		if (fuv)
+			memcpy(&fuv[first / 4], &overlay_buf_uv[first / 4], n);
 	}
 
 	/* Bands blended this frame: still there if a row read had content. */
@@ -1913,21 +2400,43 @@ static void overlay_blend(const SceDisplayFrameBufInfo *ov, unsigned char *nv12,
 			overlay_found[k] = overlay_seen[k];
 }
 
+static void overlay_blend(const SceDisplayFrameBufInfo *ov, unsigned char *nv12,
+			  unsigned int dw, unsigned int dh)
+{
+	if (!ovc_failed && dw <= OVERLAY_MAX_W && dh <= OVERLAY_MAX_H &&
+	    !(dw & 3) && !(dh & 1))
+		overlay_blend_cached(ov, nv12, dw, dh);
+	else
+		overlay_blend_direct(ov, nv12, dw, dh);
+}
+
 static int convert_and_send_frame_nv12(int fid, const SceDisplayFrameBufInfo *fb_info,
 					const SceDisplayFrameBufInfo *overlay,
 					int dst_width, int dst_height)
 {
 	int ret;
+#ifdef TIMING_PROBE
+	unsigned int t0 = tm_now(), t1, t2;
+#endif
 
 	ret = frame_convert_to_nv12(fid, fb_info, dst_width, dst_height);
 	if (ret < 0)
 		return ret;
+#ifdef TIMING_PROBE
+	t1 = tm_now();
+	tm_add(TM_CSC, t1 - t0);
+#endif
 
+	ovr_due = 0;	/* only for the overlay of this frame */
 	if (overlay)
 		overlay_blend(overlay, uvc_frame_buffer_addr->data,
 			      dst_width, dst_height);
 	else
 		overlay_bands = 0;
+#ifdef TIMING_PROBE
+	t2 = tm_now();
+	tm_add(TM_OVL, t2 - t1);
+#endif
 
 	/* See IFTU_WAIT_US. */
 	if (IFTU_WAIT_US)
@@ -1936,6 +2445,9 @@ static int convert_and_send_frame_nv12(int fid, const SceDisplayFrameBufInfo *fb
 	ret = uvc_frame_transfer(uvc_frame_buffer_addr,
 				 UVC_PAYLOAD_SIZE(VIDEO_FRAME_SIZE_NV12(dst_width, dst_height)),
 				 fid, 1);
+#ifdef TIMING_PROBE
+	tm_add(TM_XFER, tm_now() - t2);
+#endif
 	if (ret < 0)
 		return ret;
 
@@ -2015,6 +2527,10 @@ static int send_frame(void)
 	int ret;
 	SceDisplayFrameBufInfo fb_info, overlay;
 	int has_overlay;
+#ifdef TIMING_PROBE
+	unsigned int tm_start = tm_now();
+	static unsigned int tm_last;
+#endif
 	int head = ksceDisplayGetPrimaryHead();
 
 	memset(&fb_info, 0, sizeof(fb_info));
@@ -2028,6 +2544,9 @@ static int send_frame(void)
 #ifdef PLANES_PROBE
 	planes_probe(head, &fb_info, &ret);
 	has_overlay = 0;
+#endif
+#ifdef TIMING_PROBE
+	tm_add(TM_FB, tm_now() - tm_start);
 #endif
 	if (ret < 0)
 		return ret;
@@ -2073,6 +2592,45 @@ static int send_frame(void)
 	}
 
 	fid ^= 1;
+#ifdef TIMING_PROBE
+	{
+		unsigned int now = tm_now(), n, i;
+		char line[256];
+
+		tm_add(TM_ALL, now - tm_start);
+		tm_frames++;
+		if (!tm_last) {
+			n = snprintf(line, sizeof(line), "%8u timing probe: per frame, "
+				     "average/max us: fb csc overlay (read) xfer all\n",
+				     now / 1000);
+			probe_write(TIMING_FILE, line, n, 1);
+			tm_last = now;
+		} else if (now - tm_last >= 1000000) {
+			n = snprintf(line, sizeof(line),
+				"%8u %u frames, %u bands, %u reads, cache %d%s (0x%08X): "
+				"fb %u/%u csc %u/%u ovl %u/%u (read %u conv %u comp %u; groups opaque %u mixed %u) xfer %u/%u (refresh %u) all %u/%u\n",
+				now / 1000, tm_frames, overlay_bands, tm_reads / tm_frames,
+				ovc_uid >= 0 ? (int)ovc_w : -1, ovc_failed ? " failed" : "",
+				ovc_err,
+				tm_sum[TM_FB] / tm_frames, tm_max[TM_FB],
+				tm_sum[TM_CSC] / tm_frames, tm_max[TM_CSC],
+				tm_sum[TM_OVL] / tm_frames, tm_max[TM_OVL],
+				tm_sum[TM_READ] / tm_frames, tm_sum[TM_CONV] / tm_frames,
+				tm_sum[TM_COMP] / tm_frames, tm_opaque / tm_frames,
+				tm_mixed / tm_frames,
+				tm_sum[TM_XFER] / tm_frames, tm_max[TM_XFER],
+				tm_sum[TM_BG] / tm_frames,
+				tm_sum[TM_ALL] / tm_frames, tm_max[TM_ALL]);
+			if (n > (int)sizeof(line) - 1)
+				n = sizeof(line) - 1;
+			probe_write(TIMING_FILE, line, n, 0);
+			for (i = 0; i < TM_N; i++)
+				tm_sum[i] = tm_max[i] = 0;
+			tm_frames = tm_reads = tm_opaque = tm_mixed = 0;
+			tm_last = tm_now();
+		}
+	}
+#endif
 
 	return 0;
 }
@@ -2766,6 +3324,11 @@ static int uvc_frame_init(unsigned int size)
 
 static int uvc_frame_term()
 {
+	/* A new frame size (or the stream's end): the overlay cache goes
+	 * with the frame, and a failed allocation may be tried again. */
+	overlay_cache_free();
+	ovc_failed = 0;
+
 	if (uvc_frame_buffer_uid >= 0) {
 		ksceKernelFreeMemBlock(uvc_frame_buffer_uid);
 		uvc_frame_buffer_uid = -1;

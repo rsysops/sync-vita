@@ -69,7 +69,8 @@ PATCH, so 2.0.0 is build 200 (`./version.sh --build`), and MINOR and PATCH
 stay between 0 and 9. Builds up to 173 were numbered by hand; their list is
 in `src/VitaSync/include/version.h`. `vitactl.py` checks the build for
 features, and `status` shows it. The test-only flavours (`PROBE=1`,
-`PLANES=1`) keep the build and add `+probe` or `+planes` to the version.
+`PLANES=1`, `TIMING=1`) keep the build and add `+probe`, `+planes` or
+`+timing` to the version.
 To start the next version's work, raise `VERSION` first: the builds in
 between are `-dev` builds of it.
 

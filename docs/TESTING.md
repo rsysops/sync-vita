@@ -724,8 +724,10 @@ Commits: 2ccd87a.
 
 ## Normal, not failures
 
-- **Video:** about 53 frames/s at 960x544 (60 at 480x272); one HID receive
-  error per detach.
+- **Video:** about 53 frames/s at 960x544 (60 at 480x272), about 51 in a
+  game; with the system's overlay in the picture, about 39 with the
+  keyboard up and 41 with the volume bar (TODO.md). One HID receive error
+  per detach.
 - **VitaShell's USB transfer** stops the plugin; closing it brings the
   plugin back by itself about 5 s later, with no reboot. Twice (2026-11-25)
   VitaShell hung for about 30 s after input during a capture; PS freed it.
@@ -742,10 +744,6 @@ Commits: 2ccd87a.
 - **X with floated devices** (what the runner does) loses touch ends and
   some button releases, though the reports are right (seen 2026-12-07):
   which is why the C tests read hidraw, not X.
-- **Strips missing in the Vita's keyboard** in shots and recordings (C16):
-  its keys are in the shell's overlay, which the capture blends in by
-  bands (TODO.md, "Slow capture while the system overlay shows"); the
-  dialog's title and text box, drawn by the app, are whole.
 - **The quit combo** (START + SELECT, 1 s) also reaches the PC as whatever
   they're mapped to (Esc and Alt+Tab with the `desktop` profile). Without
   a cast running (or with a plugin older than build 168), PS alone only

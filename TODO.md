@@ -129,9 +129,9 @@ and wheel. Still to do:
   setting, or a hint in `status`, could help. Against the PC's own screen,
   the Vita's sound now comes 80 ms later than with 100 (noticed by ear on
   2026-12-08, C13): in step with the Vita's picture, but the whole cast
-  feels further behind. The Vita's decoder accounts for only 2 frames
-  (33 ms) of the picture's lag in a cast (the app's log, "live decoder",
-  2026-12-10): the rest is capture, encoding, USB and display.
+  feels further behind. The Vita's decoder accounts for only 2 to 3
+  frames (33-50 ms) of the picture's lag in a cast (the app's log, "live
+  decoder", 2026-12-10): the rest is capture, encoding, USB and display.
 - **The PC's mouse pointer is hidden after the plugin connects.** After a
   reboot + henlo (test B3, 2026-12-08, build 162), the pointer was
   invisible though nothing was sent (no X event from the Vita's devices,

@@ -41,8 +41,8 @@ gamepad, touchscreen, mouse and keyboard (plugin build 153+; 156+ for the
 mouse and keyboard, 159+ for the sticks as a mouse; VitaSync Cast app
 running):
   vitactl.py cast start [SOURCE] [--fps N] [--bitrate 8M] [--encoder x264|vaapi]
-                       [--qp N] [--no-sound] [--default-sink] [--av-offset MS]
-                       [--map PROFILE|FILE] [--kbd-layout fr|us]
+                       [--qp N] [--no-sound] [--default-sink | --also-local]
+                       [--av-offset MS] [--map PROFILE|FILE] [--kbd-layout fr|us]
                                        SOURCE: nothing (the whole X11 screen), an
                                        area WxH+X+Y, a video file, or --test;
                                        x264 aims at --bitrate, vaapi (Intel GPU)
@@ -50,7 +50,10 @@ running):
                                        Screen sound: what plays on the "PSVita"
                                        output, there while casting;
                                        --default-sink makes it the default until
-                                       cast stop. --av-offset: sound held back
+                                       cast stop. --also-local: the PC's own
+                                       output instead, which keeps playing on
+                                       the PC (the Vita ~0.2 s later).
+                                       --av-offset: sound held back
                                        on the Vita (default 180 ms; less
                                        with a Bluetooth headset, which
                                        adds its own delay). --kbd-layout:
@@ -2385,12 +2388,13 @@ def has_audio_stream(path):
     return bool(out.strip())
 
 
-def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None):
+def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, also_local=False):
     """ffmpeg reading source (test, a file, or an X11 area 'WxH+X+Y' / None for
     the whole screen) and writing Annex B H.264 with AUDs to stdout. x264 aims
     at bitrate; VAAPI uses constant QP (this PC's Intel driver offers no other
     rate control for H.264). With audio_fd, the sound (beeps for the test, the
-    file's own, the PSVita sink's monitor for the screen) goes to that file
+    file's own, for the screen the PSVita sink's monitor, or with also_local
+    the default output's, which keeps playing on the PC) goes to that file
     descriptor as 48 kHz stereo s16le; a file without sound gets none."""
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin"]
     if encoder == "vaapi":
@@ -2426,7 +2430,7 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None):
                 audio_in = ("0:a:0", "arealtime")
         else:
             cmd += ["-thread_queue_size", "64", "-f", "pulse", "-fragment_size", "1920",
-                    "-i", f"{CAST_SINK}.monitor"]
+                    "-i", "@DEFAULT_MONITOR@" if also_local else f"{CAST_SINK}.monitor"]
             audio_in = ("1:a:0", "anull")
     vf = (("realtime," if paced else "") +
           f"fps={fps},scale={CAST_W}:{CAST_H}:force_original_aspect_ratio=decrease,"
@@ -2534,7 +2538,8 @@ def cast_run(opts):
     afd_r = afd_w = None
     if opts["sound"]:
         afd_r, afd_w = os.pipe()
-    cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, afd_w)
+    also_local = bool(opts.get("also_local"))
+    cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, afd_w, also_local)
     sound = afd_w is not None and f"pipe:{afd_w}" in cmd
     if not sound and afd_w is not None:
         os.close(afd_r)
@@ -2551,6 +2556,8 @@ def cast_run(opts):
             if opts["default_sink"]:
                 old_default = pactl("get-default-sink")
                 pactl("set-default-sink", CAST_SINK)
+        elif sound and also_local:
+            print("sound: the PC's default output (also playing on the PC)", flush=True)
         touch = source != "test" and not (source and os.path.exists(source))
         if touch:
             cast_touch_map(cast_touch_matrix(source))
@@ -2641,7 +2648,8 @@ def cast_run(opts):
                                    "keyframes": keys, "sent_bytes": sent_bytes,
                                    "sound": sound, "audio_msgs": audio_msgs,
                                    "av_offset": opts["av_offset"],
-                                   "sink": bool(sink_module), "elapsed": now - t0,
+                                   "sink": bool(sink_module),
+                                   "also_local": sound and also_local, "elapsed": now - t0,
                                    "map": cur_map, "versions": versions})
                         tmp = state_file("cast.json.tmp")
                         with open(tmp, "w") as f:
@@ -2708,7 +2716,8 @@ def cast_pid():
 
 def cmd_cast_start(args):
     opts = {"source": None, "fps": 60, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
-            "sound": True, "default_sink": False, "av_offset": CAST_AV_OFFSET_MS}
+            "sound": True, "default_sink": False, "also_local": False,
+            "av_offset": CAST_AV_OFFSET_MS}
     map_spec = kbd_layout = None
     it = iter(args)
     for a in it:
@@ -2728,6 +2737,8 @@ def cmd_cast_start(args):
             opts["sound"] = False
         elif a == "--default-sink":
             opts["default_sink"] = True
+        elif a == "--also-local":
+            opts["also_local"] = True
         elif a == "--av-offset":
             opts["av_offset"] = int(next(it, str(CAST_AV_OFFSET_MS)))
             if not 20 <= opts["av_offset"] <= 500:
@@ -2746,6 +2757,15 @@ def cmd_cast_start(args):
             opts["source"] = a
     source, fps, bitrate, encoder, qp = (opts[k] for k in
                                          ("source", "fps", "bitrate", "encoder", "qp"))
+    if opts["also_local"]:
+        if opts["default_sink"]:
+            raise VitaError("--also-local and --default-sink: one or the other (the PC's own "
+                            "output, or the PSVita output as the default)")
+        if not opts["sound"]:
+            raise VitaError("--also-local and --no-sound: one or the other")
+        if source == "test" or (source and os.path.exists(source)):
+            raise VitaError("--also-local: only when casting the screen (a file and the test "
+                            "pattern bring their own sound)")
     if cast_pid():
         print("cast already running (vitactl.py cast stop first)")
         return
@@ -2776,8 +2796,9 @@ def cmd_cast_start(args):
         raise VitaError("cast didn't start:\n  " + "\n  ".join(tail))
     quality = f"QP {qp}" if encoder == "vaapi" else f"{bitrate / 1e6:g} Mbit/s"
     sound = "no sound" if not opts["sound"] else (
-        "sound from the PSVita output" + (" (now the default)" if opts["default_sink"] else "")
-        if not source else "with its sound")
+        "with its sound" if source == "test" or (source and os.path.exists(source)) else
+        "sound from the PC's output (also playing on the PC)" if opts["also_local"] else
+        "sound from the PSVita output" + (" (now the default)" if opts["default_sink"] else ""))
     print(f"casting {source or 'the screen'} at {fps} fps, {quality} ({encoder}), {sound}, "
           f"controls: map {opts['map']['name']}; `vitactl.py status` shows how it goes")
 
@@ -2825,7 +2846,9 @@ def print_cast_state():
           f", decode avg {a['decode_avg_us'] / 1000:.1f} ms max {a['decode_max_us'] / 1000:.1f} ms"
           f", {a['au_queued']} waiting")
     if st.get("sound"):
-        print(f"        sound: sent {st['audio_msgs']} x 20 ms; Vita took {a['audio_msgs']}, "
+        origin = ("from the PC's output, also playing there; " if st.get("also_local") else
+                  "from the PSVita output; " if st.get("sink") else "")
+        print(f"        sound: {origin}sent {st['audio_msgs']} x 20 ms; Vita took {a['audio_msgs']}, "
               f"buffer {a['audio_level_ms']} ms (target {a['audio_target_ms']}), "
               f"{a['audio_underruns']} underruns, {a['audio_trimmed']} trimmed / "
               f"{a['audio_padded']} padded frames, {a['audio_overflows']} overflows")
@@ -3514,7 +3537,8 @@ def run_command(argv):
         else:
             raise VitaError("usage: cast start [--test | FILE | WxH+X+Y] [--fps N] "
                             "[--bitrate 8M] [--encoder x264|vaapi] [--qp N] [--no-sound] "
-                            "[--default-sink] [--av-offset MS] [--map PROFILE|FILE] "
+                            "[--default-sink | --also-local] [--av-offset MS] "
+                            "[--map PROFILE|FILE] "
                             "[--kbd-layout fr|us] | "
                             "cast stop | cast map PROFILE|FILE | cast map --show [PROFILE|FILE] | "
                             "cast --bench [SECONDS]")

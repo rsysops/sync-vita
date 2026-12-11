@@ -163,8 +163,6 @@ and wheel. Still to do:
   the file or `map edit`.
 - **Two fingers** on the touchscreen (hid-multitouch: Contact ID, Contact
   Count), for scrolling and pinching.
-- **Sound on both** the PC and the Vita: cast the default output's monitor
-  instead of a null sink (`--also-local`).
 - **`status`'s sticks** stay at 128,128 during `vitactl.py stick`, even with
   an app reading them, though the app gets them (C4). The heartbeat's
   stick bytes (13-16) come from another read than the app's?

@@ -817,6 +817,38 @@ def t_c11(ctx):
                                     f"{'kept' if after_sink == before_sink else 'CHANGED'}")
 
 
+@test("C20", "Sound on both", app=True, full=True)
+def t_c20(ctx):
+    pactl = lambda *a: subprocess.run(["pactl", *a], capture_output=True, text=True).stdout
+    before_sink = pactl("get-default-sink").strip()
+    st = start_cast(ctx, "--also-local", "--map", ctx["default_map"])
+    if not st:
+        return FAIL, "the app didn't read the desktop cast"
+    null_sink = vitactl.CAST_SINK in pactl("list", "short", "sinks")
+    ensure_watch(ctx, audio=True)
+    # A 1 kHz tone on the PC's default output (heard on the PC too), half
+    # as loud as the test pattern's.
+    tone = subprocess.Popen(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                             "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000",
+                             "-af", "volume=0.5", "-t", "10", "-f", "pulse", "default"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(1.5)     # the sound held back on the Vita, and its buffer
+        _, text = record(ctx, "c20-both", 5)
+    finally:
+        tone.terminate()
+        tone.wait(timeout=5)
+    start_cast(ctx, "--test", "--map", ctx["default_map"])
+    after_sink = pactl("get-default-sink").strip()
+    m = re.search(r"sound: [\d.]+ s, peak ([-\d.]+) dB, average ([-\d.]+) dB, (\d+)% silent", text)
+    sound = m.group(0) if m else "no sound section"
+    ok = (m and float(m.group(2)) > -40 and int(m.group(3)) < 10 and not null_sink
+          and after_sink == before_sink)
+    return (PASS if ok else FAIL), (f"{sound}; PSVita output {'LOADED' if null_sink else 'not loaded'}"
+                                    f"; default output "
+                                    f"{'kept' if after_sink == before_sink else 'CHANGED'}")
+
+
 # ---- the run ----
 
 def ask(question):

@@ -80,6 +80,8 @@ The last run each test passed in, filled in after each run (see
 | C17 | 2026-12-09 | 10c41a9 | 168 |
 | C18 | 2026-12-09 | 2e906ad | 171 |
 | C19 | 2026-12-10 | 29988a8 | 200 |
+| C20 | — | — | — |
+| C21 | — | — | — |
 
 ## How to use it
 
@@ -751,6 +753,34 @@ Commits: 2ccd87a.
   app older than 2.0.0 shows as "older than 2.0.0" with a warning.
 - **Record:** the output.
 
+### C20. Sound on both (auto, whole run only)
+
+Commits: the `--also-local` one.
+
+- **Do:** `cast start --also-local` (the screen, its sound from the PC's
+  default output); a 1 kHz tone played on the PC's default output (it
+  beeps on the PC), `record 5` with `watch --audio`, `analyze`; then back
+  to the test pattern.
+- **Pass:** the recording has the tone all along: average above −40 dB,
+  under 10 % silent; no "PSVita" output loaded during the cast; the PC's
+  default output is the one it was.
+- **Record:** the sound line.
+
+### C21. Sound on both, by ear (semi)
+
+Commits: the `--also-local` one.
+
+- **Do:** `cast start --also-local`, the user plays a video on the PC
+  (any player, no output to pick); then lowers the PC's volume, mutes it,
+  unmutes it; then switches the PC's default output (headphones, a
+  Bluetooth headset, HDMI) during the cast, and back.
+- **Pass:** the sound plays on the PC and on the Vita, the Vita's about
+  0.2 s behind, in step with the Vita's picture; the cast goes on through
+  the switches (`status`: the app reading, sound messages going up).
+- **Record:** whether the PC's volume and mute change the Vita's sound,
+  and whether the Vita keeps the sound after a switch of output (or falls
+  silent until the cast restarts).
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272), about 51 in a
@@ -793,7 +823,7 @@ Commits: 2ccd87a.
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
-| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16 |
+| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20, C21 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |
 

@@ -844,6 +844,12 @@ Commits: the `GYRO` one.
   each time the finger lifts.
 - **Record:** how the pointer moved, the log lines.
 
+On 2026-12-11 (ec46533's code, plugin build 200), all but GYRO_PAUSE: the
+pointer followed the Vita with the finger on and stayed put with it off,
+at 10 across and 5 up and down, the sticks moved it and scrolled, and the
+log had "motion sampling 0x00000000, dead band 0x00000000, bias correction
+0x00000000". GYRO_PAUSE was not run, so the row stays empty.
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272), about 51 in a

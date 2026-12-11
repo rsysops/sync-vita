@@ -69,9 +69,9 @@ The last run each test passed in, filled in after each run (see
 | C6 | 2026-12-11 | 9e01fd0 | 200 |
 | C7 | 2026-12-11 | 9e01fd0 | 200 |
 | C8 | 2026-12-10 | 29988a8 | 200 |
-| C9 | 2026-12-10 | 29988a8 | 200 |
+| C9 | 2026-12-11 | dac8c66 | 200 |
 | C10 | 2026-12-10 | 29988a8 | 200 |
-| C11 | 2026-12-10 | 29988a8 | 200 |
+| C11 | 2026-12-11 | dac8c66 | 200 |
 | C12 | 2026-12-08 | c33fcdf | 162 |
 | C13 | 2026-12-08 | c33fcdf | 162 |
 | C14 | 2026-12-08 | c33fcdf | 162 |
@@ -80,7 +80,7 @@ The last run each test passed in, filled in after each run (see
 | C17 | 2026-12-09 | 10c41a9 | 168 |
 | C18 | 2026-12-09 | 2e906ad | 171 |
 | C19 | 2026-12-10 | 29988a8 | 200 |
-| C20 | — | — | — |
+| C20 | 2026-12-11 | dac8c66 | 200 |
 | C21 | — | — | — |
 
 ## How to use it
@@ -755,7 +755,7 @@ Commits: 2ccd87a.
 
 ### C20. Sound on both (auto, whole run only)
 
-Commits: the `--also-local` one.
+Commits: dac8c66.
 
 - **Do:** `cast start --also-local` (the screen, its sound from the PC's
   default output); a 1 kHz tone played on the PC's default output (it
@@ -768,7 +768,7 @@ Commits: the `--also-local` one.
 
 ### C21. Sound on both, by ear (semi)
 
-Commits: the `--also-local` one.
+Commits: dac8c66.
 
 - **Do:** `cast start --also-local`, the user plays a video on the PC
   (any player, no output to pick); then lowers the PC's volume, mutes it,

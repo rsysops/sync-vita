@@ -34,7 +34,7 @@ The last run each test passed in, filled in after each run (see
 | test | last pass | commit | plugin build |
 |---|---|---|---|
 | Quick pass | 2026-12-08 | d5cfe4e | 162 |
-| B1 | 2026-12-10 | c2ffc2b | 200 |
+| B1 | 2026-12-11 | 68e77da | 200 |
 | B2 | 2026-12-10 | c2ffc2b | 200 |
 | B3 | 2026-12-08 | c33fcdf | 162 |
 | B4 | 2026-12-10 | c2ffc2b | 200 |
@@ -47,9 +47,10 @@ The last run each test passed in, filled in after each run (see
 | A3 | 2026-12-10 | e10407a | 200 |
 | A4 | 2026-12-10 | cb65ecb | 200 |
 | I1 | 2026-12-10 | c2ffc2b | 200 |
-| I2 | 2026-12-10 | c2ffc2b | 200 |
-| I3 | 2026-12-10 | c2ffc2b | 200 |
+| I2 | 2026-12-11 | 68e77da | 200 |
+| I3 | 2026-12-11 | 68e77da | 200 |
 | I4 | 2026-12-08 | c33fcdf | 162 |
+| I5 | 2026-12-11 | 68e77da | 200 |
 | F1 | 2026-12-10 | c2ffc2b | 200 |
 | F2 | 2026-12-10 | 4753328 | 200 |
 | F3 | 2026-12-10 | 4753328 | 200 |
@@ -329,7 +330,7 @@ Commits: 2636b7b.
 
 ### I5. Input over EP0 (SET_REPORT) (auto)
 
-Commits: —
+Commits: 68e77da.
 
 The PC's report sent as a SET_REPORT on EP0, the way Windows may send it,
 instead of the interrupt endpoint `vitactl.py` uses. Linux sends it there

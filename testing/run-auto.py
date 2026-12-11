@@ -361,6 +361,43 @@ def t_i3(ctx):
     return (PASS if ok else FAIL), "; ".join(f"{p} touch {d}, {n} reads patched" for p, d, n in res)
 
 
+@test("I5", "Input over EP0 (SET_REPORT)")
+def t_i5(ctx):
+    def received(text):
+        m = re.search(r"(\d+) reports received", text)
+        return int(m.group(1)) if m else -1
+
+    def ep0_bg(*args):
+        return subprocess.Popen([sys.executable, os.path.join(HERE, "ep0_input.py"), *args],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                stdin=subprocess.DEVNULL)
+
+    before = received(status())
+    p = ep0_bg("button", "L", "1500")
+    time.sleep(0.8)
+    during = status()
+    p.wait()
+    seen = re.search(r"console sees: ([^;]*)", during)
+    p = ep0_bg("touch", "480", "272", "1500")
+    time.sleep(0.8)
+    st = status()
+    p.wait()
+    time.sleep(0.3)
+    after = status()
+    down = re.search(r"front touch (\w+)", st)
+    reads = re.search(r"front (\d+)", st.split("touch reads patched")[-1])
+    held = re.search(r"held by vitactl: ([^;]*); front touch (\w+), rear touch (\w+)", after)
+    n_reads = int(reads.group(1)) if reads else 0
+    ok = (seen and "L" in seen.group(1).split()
+          and down and down.group(1) == "down" and n_reads > 0
+          and received(after) > before
+          and held and held.group(1) == "none" and held.groups()[1:] == ("up", "up"))
+    return (PASS if ok else FAIL), (
+        f"L: {seen.group(0) if seen else '?'}; front touch {down.group(1) if down else '?'}, "
+        f"{n_reads} reads patched; reports {before} -> {received(after)}; after: "
+        f"{held.group(0) if held else '?'}")
+
+
 # ---- F: files over USB ----
 
 def remote_dir(ctx):

@@ -658,6 +658,16 @@ static void pc_hid_apply_report(const unsigned char *report)
 	pc_control_apply();
 }
 
+/* A PC report has arrived, on either transport: counts it for the
+ * watchdog in uvc_thread (1 s without one releases control), asks for the
+ * touch hooks, then applies it. */
+static void pc_hid_report_received(const unsigned char *report)
+{
+	rx_sequence++;
+	touch_hooks_wanted = 1;
+	pc_hid_apply_report(report);
+}
+
 static void pc_hid_recv_on_complete(SceUdcdDeviceRequest *req)
 {
 	BC(bc_ep3_done_n, bc_ep3_done_n + 1);
@@ -679,9 +689,7 @@ static void pc_hid_recv_on_complete(SceUdcdDeviceRequest *req)
 			 * apply zeros instead of the real report. */
 			ksceKernelDcacheInvalidateRange(pc_hid_report,
 							sizeof(pc_hid_report));
-			rx_sequence++;
-			touch_hooks_wanted = 1;
-			pc_hid_apply_report(pc_hid_report);
+			pc_hid_report_received(pc_hid_report);
 		}
 	}
 
@@ -1068,14 +1076,19 @@ static void usb_ep0_req_recv_on_complete(SceUdcdDeviceRequest *req);
 static int usb_ep0_enqueue_recv_for_req(const SceUdcdEP0DeviceRequest *ep0_req)
 {
 	static SceUdcdDeviceRequest req;
+	unsigned int size;
 
 	pending_recv.ep0_req = *ep0_req;
+	/* Never more than the buffer holds, whatever wLength says. */
+	size = pending_recv.ep0_req.wLength;
+	if (size > sizeof(pending_recv.buffer))
+		size = sizeof(pending_recv.buffer);
 
 	req = (SceUdcdDeviceRequest){
 		.endpoint = &endpoints[0],
 		.data = (void *)pending_recv.buffer,
 		.attributes = 0,
-		.size = pending_recv.ep0_req.wLength,
+		.size = size,
 		.isControlRequest = 0,
 		.onComplete = &usb_ep0_req_recv_on_complete,
 		.transmitted = 0,
@@ -1085,8 +1098,7 @@ static int usb_ep0_enqueue_recv_for_req(const SceUdcdEP0DeviceRequest *ep0_req)
 		.physicalAddress = NULL
 	};
 
-	ksceKernelDcacheCleanInvalidateRange(pending_recv.buffer,
-		pending_recv.ep0_req.wLength);
+	ksceKernelDcacheCleanInvalidateRange(pending_recv.buffer, size);
 
 	return ksceUdcdReqRecv(&req);
 }
@@ -1220,10 +1232,10 @@ void usb_ep0_req_recv_on_complete(SceUdcdDeviceRequest *req)
 		uvc_handle_video_streaming_req_recv(&pending_recv.ep0_req);
 		break;
 	case PC_HID_INTERFACE:
-		/* No cache invalidate here, as for UVC's SET_CUR: SceUdcd
-		 * copies EP0 data into the buffer through the cache, and an
-		 * invalidate drops it (Linux's SET_REPORT read 00 00 that way,
-		 * transmitted 2, 2026-12-11). */
+		/* No cache invalidate in either branch, as for UVC's SET_CUR:
+		 * SceUdcd copies EP0 data into the buffer through the cache,
+		 * and an invalidate drops it (the wheel's SET_REPORT read
+		 * 00 00 that way, transmitted 2, 2026-12-11). */
 		if (pending_recv.ep0_req.bRequest == HID_SET_REPORT &&
 		    pending_recv.ep0_req.wValue == HID_FEATURE_WHEEL_RES &&
 		    req->transmitted >= 2) {
@@ -1231,9 +1243,9 @@ void usb_ep0_req_recv_on_complete(SceUdcdDeviceRequest *req)
 				hid_wheel_res_on = pending_recv.buffer[1] & 1;
 		} else if (pending_recv.ep0_req.bRequest == HID_SET_REPORT &&
 		    req->transmitted >= 7) {
-			ksceKernelDcacheInvalidateRange(pending_recv.buffer,
-							req->transmitted);
-			pc_hid_apply_report(pending_recv.buffer);
+			if (pc_hid_recv_ok < 0xFFFF)
+				pc_hid_recv_ok++;
+			pc_hid_report_received(pending_recv.buffer);
 		}
 		break;
 	}
@@ -1448,9 +1460,11 @@ static int uvc_udcd_process_request(int recipient, int arg, SceUdcdEP0DeviceRequ
 			/*
 			 * Windows may deliver HID Output Reports via a
 			 * SET_REPORT class request on EP0 instead of (or in
-			 * addition to) the interrupt OUT endpoint. Handle it
-			 * here so PC control data isn't silently dropped if
-			 * that's the transport being used.
+			 * addition to) the interrupt OUT endpoint. Any
+			 * SET_REPORT whose data starts with ID 2 is applied,
+			 * whatever its type (Output or Feature): Linux can
+			 * only send it on EP0 as a Feature report, which is
+			 * how testing/ep0_input.py checks this path.
 			 */
 			if (req->bRequest == HID_SET_REPORT) {
 				usb_ep0_enqueue_recv_for_req(req);

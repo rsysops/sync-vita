@@ -53,12 +53,6 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   logging which hook fires during a tap on each dialog. Buttons work: × takes
   two presses there, but so it does by hand (the first press only shows
   the focus).
-- **PC control reports sent over EP0 are probably read as zeros.**
-  `usb_ep0_req_recv_on_complete` invalidates the cache before reading an
-  Output report that came as a SET_REPORT (Windows' way; Linux uses the
-  interrupt OUT endpoint). For the wheel's feature report the same
-  invalidate gave `00 00` (2026-12-11): SceUdcd copies EP0 data through the
-  cache. Not checked on Windows; drop the invalidate there too.
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 

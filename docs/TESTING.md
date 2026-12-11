@@ -327,6 +327,22 @@ Commits: 2636b7b.
 - **Pass:** LiveArea, without the app's page (PS, then the page peeled off).
 - **Record:** the shot.
 
+### I5. Input over EP0 (SET_REPORT) (auto)
+
+Commits: —
+
+The PC's report sent as a SET_REPORT on EP0, the way Windows may send it,
+instead of the interrupt endpoint `vitactl.py` uses. Linux sends it there
+as a Feature report (`testing/ep0_input.py`, `HIDIOCSFEATURE`).
+
+- **Do:** `testing/ep0_input.py button L 1500`, then
+  `testing/ep0_input.py touch 480 272 1500`, `status` during each and after
+  (`--status` prints it halfway through).
+- **Pass:** "console sees: L", then "front touch down" with touch reads
+  patched, "reports received" going up; after: nothing held, both touches
+  up.
+- **Record:** the lines.
+
 ## F: files over USB
 
 The plugin's own file transfer, over the cable (build 121+). The runner
@@ -766,7 +782,7 @@ Commits: 2ccd87a.
 
 | changed | tests |
 |---|---|
-| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V4, I1 to I3, Y4, the quick pass |
+| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V4, I1 to I3, I5, Y4, the quick pass |
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |

@@ -81,7 +81,7 @@ The last run each test passed in, filled in after each run (see
 | C18 | 2026-12-09 | 2e906ad | 171 |
 | C19 | 2026-12-10 | 29988a8 | 200 |
 | C20 | 2026-12-11 | dac8c66 | 200 |
-| C21 | — | — | — |
+| C21 | 2026-12-11 | dac8c66 | 200 |
 
 ## How to use it
 
@@ -780,6 +780,15 @@ Commits: dac8c66.
 - **Record:** whether the PC's volume and mute change the Vita's sound,
   and whether the Vita keeps the sound after a switch of output (or falls
   silent until the cast restarts).
+
+On 2026-12-11 (dac8c66): sound on both, the Vita slightly behind; the
+PC's volume and mute leave the Vita's sound as it was (PipeWire's monitor
+comes before the output's volume); the cast followed every switch, to the
+headphones (a port of the same output) and to a Bluetooth headset, then
+from its hands-free mode to its A2DP mode (each a new output). Hands-free
+mode (16 kHz mono) sounds bad in the headset: Cinnamon's Sound settings
+(its input meter) and the "Handsfree" device put it there; choose the
+"Headset" device or the A2DP profile.
 
 ## Normal, not failures
 

@@ -205,7 +205,10 @@ screen), then:
   output until `cast stop`. `--also-local` sends the PC's own output
   instead, which keeps playing on the PC: everything you hear on the PC
   also comes out of the Vita, about 0.2 s later (in the same room, put
-  headphones on one of them). A file brings its own sound. `--no-sound` leaves
+  headphones on one of them). The PC's volume and mute don't reach the
+  Vita, so muting the PC leaves the sound on the Vita alone; a change of
+  the PC's output (headphones, a Bluetooth headset) is followed. A file
+  brings its own sound. `--no-sound` leaves
   sound out; `--av-offset MS` (default 180) is how long the Vita holds the
   sound back to match the picture. A Bluetooth headset adds its own delay
   (often 100 to 200 ms): with one, a lower value may sound better.

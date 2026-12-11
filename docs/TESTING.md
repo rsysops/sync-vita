@@ -61,12 +61,12 @@ The last run each test passed in, filled in after each run (see
 | Y3 | 2026-12-08 | c33fcdf | 162 |
 | Y4 | 2026-12-08 | 7ecda79 | 162 |
 | C1 | 2026-12-10 | 29988a8 | 200 |
-| C2 | 2026-12-10 | 29988a8 | 200 |
-| C3 | 2026-12-10 | 29988a8 | 200 |
-| C4 | 2026-12-10 | 29988a8 | 200 |
-| C5 | 2026-12-10 | 29988a8 | 200 |
-| C6 | 2026-12-10 | 29988a8 | 200 |
-| C7 | 2026-12-10 | 29988a8 | 200 |
+| C2 | 2026-12-11 | 9e01fd0 | 200 |
+| C3 | 2026-12-11 | 9e01fd0 | 200 |
+| C4 | 2026-12-11 | 9e01fd0 | 200 |
+| C5 | 2026-12-11 | 9e01fd0 | 200 |
+| C6 | 2026-12-11 | 9e01fd0 | 200 |
+| C7 | 2026-12-11 | 9e01fd0 | 200 |
 | C8 | 2026-12-10 | 29988a8 | 200 |
 | C9 | 2026-12-10 | 29988a8 | 200 |
 | C10 | 2026-12-10 | 29988a8 | 200 |
@@ -526,7 +526,7 @@ Commits: 7cea219, d5cfe4e.
 
 ### C7. A map: keys, mouse, nothing, sticks as mouse (auto)
 
-Commits: 7cea219, d5cfe4e.
+Commits: 7cea219, d5cfe4e, 9e01fd0.
 
 - **Do:** `cast map` a file with START = KEY_ESC, SELECT =
   KEY_LEFTCTRL+KEY_A, R = MOUSE_RIGHT, REAR_UL = none, RSTICK = MOUSE,

@@ -83,7 +83,7 @@ The last run each test passed in, filled in after each run (see
 | C20 | 2026-12-11 | dac8c66 | 200 |
 | C21 | 2026-12-11 | dac8c66 | 200 |
 | C22 | 2026-12-11 | d7e2134 | 200 |
-| C23 | — | — | — |
+| C23 | 2026-12-11 | ec46533 | 200 |
 
 ## How to use it
 
@@ -844,11 +844,11 @@ Commits: the `GYRO` one.
   each time the finger lifts.
 - **Record:** how the pointer moved, the log lines.
 
-On 2026-12-11 (ec46533's code, plugin build 200), all but GYRO_PAUSE: the
-pointer followed the Vita with the finger on and stayed put with it off,
-at 10 across and 5 up and down, the sticks moved it and scrolled, and the
-log had "motion sampling 0x00000000, dead band 0x00000000, bias correction
-0x00000000". GYRO_PAUSE was not run, so the row stays empty.
+On 2026-12-11 (ec46533, plugin build 200): the pointer followed the Vita
+with the finger on and stayed put with it off, at 10 across and 5 up and
+down, and the sticks moved it and scrolled. With GYRO_PAUSE it followed
+the Vita until the finger touched. Held still, 10 s windows logged
+"turned x 0.00, y 0.00, z 0.00": no creep.
 
 ## Normal, not failures
 

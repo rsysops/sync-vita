@@ -82,7 +82,7 @@ The last run each test passed in, filled in after each run (see
 | C19 | 2026-12-10 | 29988a8 | 200 |
 | C20 | 2026-12-11 | dac8c66 | 200 |
 | C21 | 2026-12-11 | dac8c66 | 200 |
-| C22 | — | — | — |
+| C22 | 2026-12-11 | d7e2134 | 200 |
 
 ## How to use it
 
@@ -704,6 +704,10 @@ Commits: 0dcf032, the `KEYBOARD_LINES` one (○ types the text).
   button 0 for the ✕) and "keyboard: typed N characters, 1 skipped ...
   U+00F1".
 - **Record:** the text that came out, the log lines (frames per second).
+
+On 2026-12-11 (d7e2134), only what changed: ↵ typed `one`, ○ typed
+`two`, the ✕ typed nothing. The accented text and START + SELECT were not
+run again, so the last full pass stays 0dcf032.
 
 ### C17. The PS button goes to the PC (semi)
 

@@ -335,7 +335,12 @@ static unsigned char hid_report_descriptor[] __attribute__((aligned(64))) = {
 	0xC0,
 
 	/* Build 159+: a relative mouse, for the sticks and mapped buttons:
-	 * "SONY PSVita Mouse" on Linux (from build 162). */
+	 * "SONY PSVita Mouse" on Linux (from build 162). Since 2.0.0-dev
+	 * (protocol 7) the wheel is 16-bit, with a horizontal wheel (AC Pan)
+	 * and a Resolution Multiplier: Linux sets it to 1 at probe (a feature
+	 * SET_REPORT), and from then on a wheel unit is 1/120 notch
+	 * (REL_WHEEL_HI_RES, smooth scrolling). Until it does, units are whole
+	 * notches (cast.c sends those). */
 	0x05, 0x01,             /* Usage Page (Generic Desktop) */
 	0x09, 0x02,             /* Usage (Mouse) */
 	0xA1, 0x01,             /* Collection (Application) */
@@ -351,13 +356,29 @@ static unsigned char hid_report_descriptor[] __attribute__((aligned(64))) = {
 	0x95, 0x05,
 	0x81, 0x03,             /*     5 bits padding */
 	0x05, 0x01,
-	0x09, 0x30,             /*     X, Y, Wheel: -127-127, relative */
+	0x09, 0x30,             /*     X, Y: -127-127, relative */
 	0x09, 0x31,
-	0x09, 0x38,
 	0x15, 0x81, 0x25, 0x7F,
-	0x75, 0x08, 0x95, 0x03,
+	0x75, 0x08, 0x95, 0x02,
+	0x81, 0x06,
+	0x09, 0x38,             /*     Wheel: -32767-32767, relative */
+	0x16, 0x01, 0x80, 0x26, 0xFF, 0x7F,
+	0x75, 0x10, 0x95, 0x01,
+	0x81, 0x06,
+	0x05, 0x0C,             /*     Usage Page (Consumer) */
+	0x0A, 0x38, 0x02,       /*     AC Pan: the same, right positive */
 	0x81, 0x06,
 	0xC0,
+	/* The multiplier: Linux applies it to every wheel of the application
+	 * collection it sits in (hid_apply_multiplier), so both of the above. */
+	0x85, CAST_HID_WHEEL_RES_ID,
+	0x05, 0x01,             /*   Usage Page (Generic Desktop) */
+	0x09, 0x48,             /*   Usage (Resolution Multiplier) */
+	0x15, 0x00, 0x25, 0x01, /*   0: x1, 1: x120 */
+	0x35, 0x01, 0x45, 0x78,
+	0x75, 0x08, 0x95, 0x01,
+	0xB1, 0x02,             /*   Feature (Data, Var, Abs) */
+	0x35, 0x00, 0x45, 0x00,
 	0xC0,
 
 	0x05, 0x01,             /* Usage Page (Generic Desktop) */

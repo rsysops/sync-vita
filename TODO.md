@@ -53,6 +53,12 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   logging which hook fires during a tap on each dialog. Buttons work: × takes
   two presses there, but so it does by hand (the first press only shows
   the focus).
+- **PC control reports sent over EP0 are probably read as zeros.**
+  `usb_ep0_req_recv_on_complete` invalidates the cache before reading an
+  Output report that came as a SET_REPORT (Windows' way; Linux uses the
+  interrupt OUT endpoint). For the wheel's feature report the same
+  invalidate gave `00 00` (2026-12-11): SceUdcd copies EP0 data through the
+  cache. Not checked on Windows; drop the invalidate there too.
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 
@@ -83,6 +89,18 @@ of `startUsb()`/`stopUsb()` (MtpIf, VStor, AppMgr syscalls), every
 retake check sees, with durations, to `ur0:data/VitaSync_probe.txt`, synced
 at once. Read it with `vitactl.py pull` (or VitaShell's FTP). The `*Internal`
 udcd exports are never called: hook the public ones.
+
+## The plugin sometimes doesn't take USB after henlo
+
+Twice on 2026-12-11 (2.0.0-dev, smooth wheel builds; 2 boots out of 6):
+the stock "PS Vita" device left USB about 40 s after henlo, as usual when
+the plugin takes it, but `054c:1337` never appeared, and the PC saw no
+device at all, even after replugging the cable. The Vita stayed usable; a
+reboot + henlo fixed it. The same build booted fine at other times. The
+user noticed the screen going off around then (sleep?). Not
+investigated: if it comes back, look at whether the Vita slept between
+the takeover and the activation (`ksceUdcdActivate`), or try a `PROBE=1`
+build.
 
 ## Debug log
 
@@ -146,10 +164,6 @@ and wheel. Still to do:
   `-g` = the frame rate): up to 1 s frozen. A keyframe request back to the
   PC (e.g. in the app's counters, read every 0.5 s) would need an encoder
   that can be asked for one; or try intra refresh.
-- **Smoother scrolling:** the wheel moves by whole notches. A high-resolution
-  wheel (HID Resolution Multiplier, a feature report the plugin would have
-  to answer) would scroll smoothly; a horizontal wheel (AC Pan) would use
-  the stick's other axis.
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.

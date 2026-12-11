@@ -663,7 +663,7 @@ def t_c7(ctx):
         marks = []
         for args in (["press", "START"], ["press", "SELECT"], ["press", "R"],
                      ["touch", "--rear", "200", "100", "200"], ["stick", "R", "255", "128", "500"],
-                     ["stick", "L", "128", "0", "500"]):
+                     ["stick", "L", "128", "0", "500"], ["stick", "L", "255", "128", "500"]):
             marks.append(len(cap.reports))
             vc_ok(*args)
             time.sleep(0.3)
@@ -674,11 +674,20 @@ def t_c7(ctx):
     rclick = any(hid_events.mouse(d)[0] & 2 for d in part(2, hid_events.MOUSE))
     rear_off = not any(hid_events.pad(d)[0] & 0x100 for d in part(3, hid_events.PAD))
     dx = sum(hid_events.mouse(d)[1] for d in part(4, hid_events.MOUSE))
-    wheel = sum(hid_events.mouse(d)[3] for d in part(5, hid_events.MOUSE))
-    ok = esc and ctrl_a and rclick and rear_off and dx > 50 and wheel > 0
+    wheels = [hid_events.mouse(d)[3] for d in part(5, hid_events.MOUSE)]
+    wheel = sum(wheels)
+    # The PC set the resolution multiplier: the wheel comes in 1/120 notch,
+    # so half a second at full tilt (STICK_SPEED 20: 15 notches/s) is
+    # hundreds of units; in whole notches it would be about 7.
+    fine = wheel >= 240 and any(w % 120 for w in wheels)
+    pan = sum(hid_events.mouse(d)[4] for d in part(6, hid_events.MOUSE))
+    ok = (esc and ctrl_a and rclick and rear_off and dx > 50 and wheel > 0 and fine
+          and pan >= 240)
     return (PASS if ok else FAIL), (f"START = Esc: {esc}; SELECT = Ctrl+A: {ctrl_a}; R = right "
                                     f"click: {rclick}; rear corner off: {rear_off}; right stick "
-                                    f"moved the mouse {dx} px; left stick up: wheel {wheel:+d}")
+                                    f"moved the mouse {dx} px; left stick up: wheel {wheel:+d} "
+                                    f"(1/120 notch: {fine}, {len(wheels)} reports); left stick "
+                                    f"right: horizontal wheel {pan:+d}")
 
 
 @test("C8", "Changing the map live; a bad line refused", app=True)

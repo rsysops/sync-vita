@@ -44,10 +44,11 @@
 
 #include <stdint.h>
 
-#define CAST_PROTOCOL		6	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
+#define CAST_PROTOCOL		7	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
 				 * 4: mouse and keyboard reports, INPUT_MAP (build 156),
 				 * 5: relative mouse, sticks as pointer or wheel (build 159, 162),
-				 * 6: CAST_REQ_VERSION, the app's version (build 200) */
+				 * 6: CAST_REQ_VERSION, the app's version (build 200),
+				 * 7: 16-bit wheel, horizontal wheel, resolution multiplier */
 #define VSC_PROTOCOL		5	/* vsc_open()'s return: unchanged since protocol 5 */
 #define CAST_MSG_MAGIC		0x31435356u	/* "VSC1" */
 #define CAST_MSG_MAX		(64 * 1024)	/* header included */
@@ -188,16 +189,35 @@ struct cast_hid_relmouse {
 	int8_t   wheel;		/* clicks, up positive */
 } __attribute__((packed));
 
+/* Protocol 7: the relative mouse's report as the PC gets it (the plugin
+ * builds it; vsc_input keeps struct cast_hid_relmouse). wheel and pan are
+ * in 1/120 notch once the PC set the resolution multiplier (feature report
+ * CAST_HID_WHEEL_RES_ID, value 1), in whole notches before. */
+#define CAST_HID_WHEEL_RES_ID	8
+
+struct cast_hid_relmouse_report {
+	uint8_t  id;		/* CAST_HID_RELMOUSE_ID */
+	uint8_t  buttons;	/* CAST_MOUSE_* */
+	int8_t   x, y;		/* movement */
+	int16_t  wheel;		/* up positive */
+	int16_t  pan;		/* right positive */
+} __attribute__((packed));
+
 /* In vsc_input, rel.x, rel.y and rel.wheel are the movement since the
  * app's previous call: the plugin adds them up and sends them in as many
- * reports as they need, so none is lost when a report has to wait. */
+ * reports as they need, so none is lost when a report has to wait.
+ * wheel_fine and pan_fine (protocol 7) are wheel movement too, in 1/120
+ * notch, added to rel.wheel; an older plugin ignores them (it zeroes the
+ * bytes that were reserved). */
 struct vsc_input {
 	struct cast_hid_gamepad pad;
 	struct cast_hid_touch touch;
 	struct cast_hid_mouse mouse;		/* protocol 4 */
 	struct cast_hid_keyboard keyboard;	/* protocol 4 */
 	struct cast_hid_relmouse rel;		/* protocol 5 */
-	uint8_t reserved[5];
+	int16_t wheel_fine;			/* protocol 7: up positive */
+	int16_t pan_fine;			/* protocol 7: right positive */
+	uint8_t reserved[1];
 } __attribute__((packed));
 
 /* vsc_input's return value (plugin build 168+; it kept protocol 5: an
@@ -205,6 +225,7 @@ struct vsc_input {
  * goes to the PC through the plugin, since an app can't read it. */
 #define VSC_IN_PS		0x1	/* the PS button is down */
 #define VSC_IN_PS_KNOWN		0x2	/* this plugin reports PS: the app may lock it */
+#define VSC_IN_WHEEL_FINE	0x4	/* protocol 7: the PC takes 1/120 notches */
 
 /* What each of the Vita's controls becomes on the PC (CAST_MSG_INPUT_MAP,
  * PC -> app). One entry per source, in enum cast_src order; sources past
@@ -317,6 +338,7 @@ _Static_assert(sizeof(struct cast_hid_gamepad) == 8, "cast_hid_gamepad size");
 _Static_assert(sizeof(struct cast_hid_touch) == 6, "cast_hid_touch size");
 _Static_assert(sizeof(struct vsc_input) == 40, "vsc_input size");
 _Static_assert(sizeof(struct cast_hid_relmouse) == 5, "cast_hid_relmouse size");
+_Static_assert(sizeof(struct cast_hid_relmouse_report) == 8, "cast_hid_relmouse_report size");
 _Static_assert(sizeof(struct cast_hid_mouse) == 7, "cast_hid_mouse size");
 _Static_assert(sizeof(struct cast_hid_keyboard) == 9, "cast_hid_keyboard size");
 _Static_assert(sizeof(struct cast_input_map) == 136, "cast_input_map size");

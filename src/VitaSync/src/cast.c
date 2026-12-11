@@ -349,9 +349,12 @@ static struct vsc_input in_sent;	/* what the PC has; zeroes: unknown */
 static volatile SceUInt64 in_last_call;
 static volatile int in_lock;
 /* The relative mouse's movement the PC hasn't had yet (vsc_input adds,
- * sending takes). Capped, so a stalled link doesn't fling the pointer. */
-static volatile int rel_dx, rel_dy, rel_wheel;
+ * sending takes): pixels, and for the wheels 1/120 notch. Capped, so a
+ * stalled link doesn't fling the pointer. */
+static volatile int rel_dx, rel_dy, rel_wheel, rel_pan;
 #define REL_CAP		2000
+#define WHEEL_UNITS	120	/* per notch */
+#define WHEEL_CAP	(20 * WHEEL_UNITS)
 static unsigned int in_next;	/* the report looked at first: each gets its turn */
 
 /* Everything released. The touch and the mouse keep the position the PC
@@ -390,15 +393,30 @@ static int clamp8(int v)
 	return v < -127 ? -127 : v > 127 ? 127 : v;
 }
 
+static int clamp16(int v)
+{
+	return v < -32767 ? -32767 : v > 32767 ? 32767 : v;
+}
+
+/* A wheel's part of the next report: all of it in 1/120 notch once the PC
+ * set the multiplier, else the whole notches (the rest waits). */
+static int16_t wheel_out(int units, int fine)
+{
+	return (int16_t)clamp16(fine ? units : units / WHEEL_UNITS);
+}
+
 /* The relative mouse's next report: its buttons, and as much of the
  * movement left as one report holds. 0: nothing to send. */
-static int rel_report(const struct vsc_input *want, struct cast_hid_relmouse *r)
+static int rel_report(const struct vsc_input *want, struct cast_hid_relmouse_report *r,
+		      int fine)
 {
-	*r = want->rel;
+	r->id = CAST_HID_RELMOUSE_ID;
+	r->buttons = want->rel.buttons;
 	r->x = (int8_t)clamp8(rel_dx);
 	r->y = (int8_t)clamp8(rel_dy);
-	r->wheel = (int8_t)clamp8(rel_wheel);
-	return r->buttons != in_sent.rel.buttons || r->x || r->y || r->wheel;
+	r->wheel = wheel_out(rel_wheel, fine);
+	r->pan = wheel_out(rel_pan, fine);
+	return r->buttons != in_sent.rel.buttons || r->x || r->y || r->wheel || r->pan;
 }
 
 /* One report per call at most: EP2 stays busy until the host polls it.
@@ -414,15 +432,18 @@ static void input_send_changes(const struct vsc_input *want)
 		for (k = 0; k < IN_REPORTS; k++) {
 			i = (in_next + k) % IN_REPORTS;
 			if (in_reports[i].off == offsetof(struct vsc_input, rel)) {
-				struct cast_hid_relmouse r;
+				struct cast_hid_relmouse_report r;
+				int fine = cast_hid_wheel_fine();
+				int per = fine ? 1 : WHEEL_UNITS;
 
-				if (!rel_report(want, &r))
+				if (!rel_report(want, &r, fine))
 					continue;
 				if (cast_hid_send(&r, sizeof(r)) == 0) {
 					in_sent.rel.buttons = r.buttons;
 					__sync_fetch_and_sub(&rel_dx, r.x);
 					__sync_fetch_and_sub(&rel_dy, r.y);
-					__sync_fetch_and_sub(&rel_wheel, r.wheel);
+					__sync_fetch_and_sub(&rel_wheel, r.wheel * per);
+					__sync_fetch_and_sub(&rel_pan, r.pan * per);
 				}
 			} else {
 				const unsigned char *w = (const unsigned char *)want + in_reports[i].off;
@@ -460,7 +481,7 @@ void cast_input_tick(void)
 		want = in_latest;
 	else {
 		input_neutral(&want);	/* also the first report after a connect */
-		rel_dx = rel_dy = rel_wheel = 0;
+		rel_dx = rel_dy = rel_wheel = rel_pan = 0;
 	}
 	input_send_changes(&want);
 }
@@ -485,14 +506,21 @@ int vsc_input(const struct vsc_input *uin)
 			__sync_fetch_and_add(&rel_dx, in.rel.x);
 		if (rel_dy > -REL_CAP && rel_dy < REL_CAP)
 			__sync_fetch_and_add(&rel_dy, in.rel.y);
-		if (rel_wheel > -REL_CAP && rel_wheel < REL_CAP)
-			__sync_fetch_and_add(&rel_wheel, in.rel.wheel);
+		/* Wheels in 1/120 notch: rel.wheel is whole notches (an
+		 * older app sends only that), wheel_fine and pan_fine 1/120
+		 * (protocol 7). */
+		if (rel_wheel > -WHEEL_CAP && rel_wheel < WHEEL_CAP)
+			__sync_fetch_and_add(&rel_wheel, in.rel.wheel * WHEEL_UNITS +
+					     in.wheel_fine);
+		if (rel_pan > -WHEEL_CAP && rel_pan < WHEEL_CAP)
+			__sync_fetch_and_add(&rel_pan, in.pan_fine);
 		in_latest = in;
 		in_last_call = ksceKernelGetSystemTimeWide();
 		input_send_changes(&in_latest);
 		/* The PS button, which the app can't read: as uvc_thread
 		 * last saw it (cast_input_tick, every 8 ms at most). */
-		ret = VSC_IN_PS_KNOWN | (ps_down ? VSC_IN_PS : 0);
+		ret = VSC_IN_PS_KNOWN | (ps_down ? VSC_IN_PS : 0) |
+		      (cast_hid_wheel_fine() ? VSC_IN_WHEEL_FINE : 0);
 	}
 	EXIT_SYSCALL(state);
 	return ret;
@@ -511,7 +539,7 @@ void cast_set_online(int on)
 	in_sent.mouse.id = CAST_HID_MOUSE_ID;
 	in_sent.keyboard.id = CAST_HID_KEYBOARD_ID;
 	in_sent.rel.id = CAST_HID_RELMOUSE_ID;
-	rel_dx = rel_dy = rel_wheel = 0;
+	rel_dx = rel_dy = rel_wheel = rel_pan = 0;
 	if (!on && online)
 		ksceUdcdReqCancelAll(ep_out);
 	online = on ? 1 : 0;

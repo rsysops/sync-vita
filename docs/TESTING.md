@@ -531,10 +531,14 @@ Commits: 7cea219, d5cfe4e.
 - **Do:** `cast map` a file with START = KEY_ESC, SELECT =
   KEY_LEFTCTRL+KEY_A, R = MOUSE_RIGHT, REAR_UL = none, RSTICK = MOUSE,
   LSTICK = SCROLL; then `press START`, `press SELECT`, `press R`, `touch
-  --rear 200 100`, `stick R 255 128 500`, `stick L 128 0 500`.
+  --rear 200 100`, `stick R 255 128 500`, `stick L 128 0 500`, `stick L
+  255 128 500`.
 - **Pass:** a keyboard report with Esc (0x29); one with Ctrl and A (mods
   1, key 4); the mouse's right button; no gamepad button 8; the mouse
-  moving right more than 50 px; the wheel turning up.
+  moving right more than 50 px; the wheel turning up in 1/120 notch (the
+  PC set the resolution multiplier; protocol 7): at least 240 in all, not
+  only multiples of 120 (whole notches would give about 7); the horizontal
+  wheel turning right, at least 240.
 - **Record:** each.
 
 ### C8. Changing the map live; a bad line refused (auto)

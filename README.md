@@ -232,7 +232,8 @@ screen), then:
   button, a D-pad direction, a key or key combination, a mouse button (it
   clicks where the pointer is), or nothing at all (for the rear touchpad,
   which is easy to touch by accident). Each stick can stay a stick, move
-  the pointer (`MOUSE`) or scroll (`SCROLL`), at `STICK_SPEED`. The map lives in `~/.config/vitasync/cast-map.conf`:
+  the pointer (`MOUSE`) or scroll (`SCROLL`: smoothly, in fractions of a
+  notch, up/down and left/right), at `STICK_SPEED`. The map lives in `~/.config/vitasync/cast-map.conf`:
   `[default]`, then profiles that change some of its lines. Three ways to
   edit it:
 

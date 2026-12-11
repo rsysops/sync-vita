@@ -91,6 +91,12 @@ static volatile unsigned int bc_ep0_head;
 #ifndef HID_SET_REPORT
 #define HID_SET_REPORT 0x09
 #endif
+#ifndef HID_GET_REPORT
+#define HID_GET_REPORT 0x01
+#endif
+/* wValue of a GET/SET_REPORT for the wheel's resolution multiplier: report
+ * type 3 (feature) in the high byte, the report ID in the low one. */
+#define HID_FEATURE_WHEEL_RES	((3 << 8) | CAST_HID_WHEEL_RES_ID)
 
 int ksceOledDisplayOn();
 int ksceOledDisplayOff();
@@ -818,6 +824,19 @@ int cast_hid_send(const void *report, unsigned int len)
 	cast_hid_busy = 0;
 	return r;
 }
+
+/* The relative mouse's resolution multiplier (feature report
+ * CAST_HID_WHEEL_RES_ID): 1 once the PC set it, then wheel units are 1/120
+ * notch. A HID driver reads the report descriptor before it sets the
+ * multiplier: that read clears it (and so does detach). Not attach: its
+ * callback may run after the PC's SET_REPORT. */
+static volatile int hid_wheel_res_on;
+
+int cast_hid_wheel_fine(void)
+{
+	return hid_wheel_res_on;
+}
+
 /* Set while uvc_thread waits for a frame transfer to complete (before
  * build 115, after a video stop it could wait there forever). */
 static volatile int uvc_frame_waiting;
@@ -1201,7 +1220,16 @@ void usb_ep0_req_recv_on_complete(SceUdcdDeviceRequest *req)
 		uvc_handle_video_streaming_req_recv(&pending_recv.ep0_req);
 		break;
 	case PC_HID_INTERFACE:
+		/* No cache invalidate here, as for UVC's SET_CUR: SceUdcd
+		 * copies EP0 data into the buffer through the cache, and an
+		 * invalidate drops it (Linux's SET_REPORT read 00 00 that way,
+		 * transmitted 2, 2026-12-11). */
 		if (pending_recv.ep0_req.bRequest == HID_SET_REPORT &&
+		    pending_recv.ep0_req.wValue == HID_FEATURE_WHEEL_RES &&
+		    req->transmitted >= 2) {
+			if (pending_recv.buffer[0] == CAST_HID_WHEEL_RES_ID)
+				hid_wheel_res_on = pending_recv.buffer[1] & 1;
+		} else if (pending_recv.ep0_req.bRequest == HID_SET_REPORT &&
 		    req->transmitted >= 7) {
 			ksceKernelDcacheInvalidateRange(pending_recv.buffer,
 							req->transmitted);
@@ -1362,7 +1390,16 @@ static int uvc_udcd_process_request(int recipient, int arg, SceUdcdEP0DeviceRequ
 		case PC_HID_INTERFACE:
 			if (req->bRequest == USB_REQ_GET_DESCRIPTOR &&
 				(req->wValue >> 8) == HID_DESCRIPTOR_REPORT) {
+				hid_wheel_res_on = 0;
 				usb_ep0_req_send(hid_report_descriptor, sizeof(hid_report_descriptor));
+			} else if (req->bRequest == HID_GET_REPORT &&
+				   req->wValue == HID_FEATURE_WHEEL_RES) {
+				static unsigned char res[2] __attribute__((aligned(64)));
+
+				res[0] = CAST_HID_WHEEL_RES_ID;
+				res[1] = hid_wheel_res_on ? 1 : 0;
+				usb_ep0_req_send(res, req->wLength < sizeof(res) ?
+						 req->wLength : sizeof(res));
 			}
 			break;
 		}
@@ -1427,6 +1464,7 @@ static int uvc_udcd_process_request(int recipient, int arg, SceUdcdEP0DeviceRequ
 		if ((req->wIndex & 0xFF) == PC_HID_INTERFACE &&
 		    req->bRequest == USB_REQ_GET_DESCRIPTOR &&
 		    ((req->wValue >> 8) & 0xFF) == HID_DESCRIPTOR_REPORT) {
+			hid_wheel_res_on = 0;
 			usb_ep0_req_send(hid_report_descriptor, sizeof(hid_report_descriptor));
 		}
 		break;
@@ -1521,6 +1559,7 @@ static void uvc_udcd_detach(void *user_data)
 	dbg_detach_n++;
 #endif
 	BC(bc_detach_step, 1);
+	hid_wheel_res_on = 0;
 	audio_set_streaming(0);
 	files_set_online(0);
 	cast_set_online(0);

@@ -73,7 +73,8 @@ running):
   CONTROL = TARGET. Controls: CROSS CIRCLE TRIANGLE SQUARE L R SELECT START
   UP DOWN LEFT RIGHT REAR_UL REAR_UR REAR_LL REAR_LR LONGPRESS (a finger held
   still on the screen), LSTICK RSTICK (on, none, MOUSE: moves the pointer,
-  SCROLL: the wheel; plugin build 159+), TOUCH (on or none), PS (plugin
+  SCROLL: the wheel, up/down and left/right, smooth with plugin and app
+  2.0.0-dev of protocol 7; plugin build 159+), TOUCH (on or none), PS (plugin
   build 168+: during a cast the Vita's shell doesn't get it). Targets: none;
   gamepad SOUTH EAST NORTH WEST TL TR TL2 TR2 SELECT START MODE THUMBL THUMBR
   HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
@@ -2227,7 +2228,7 @@ def run_file_command(cmd, args):
 CAST_IF = 6
 CAST_REQ_STATS = 0x01
 CAST_REQ_VERSION = 0x02                 # protocol 6 (plugin 2.0.0, build 200)
-CAST_PROTOCOL = 6
+CAST_PROTOCOL = 7                       # 7: smooth and horizontal wheel
 CAST_STATS_SIZE = 96
 CAST_VERSION = struct.Struct("<HH28s32s")   # plugin build, reserved, plugin, app
 CAST_APP_OLDER = "older"                # the last app passed no version

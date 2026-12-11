@@ -106,6 +106,7 @@ void input_set_map(const struct cast_input_map *in, unsigned int len)
 #define PS_LOCK		(SCE_SHELL_UTIL_LOCK_TYPE_PS_BTN_2 | SCE_SHELL_UTIL_LOCK_TYPE_QUICK_MENU)
 
 static int ps_known;		/* the plugin reports PS */
+static int wheel_fine;		/* the PC takes the wheel in 1/120 notch */
 static volatile int ps_down;
 static int ps_lock_state;	/* 0 free, 1 locked, -1 the lock failed */
 
@@ -117,6 +118,7 @@ static void send_input(const struct vsc_input *in)
 	if (ret >= 0 && (ret & VSC_IN_PS_KNOWN))
 		ps_known = 1;
 	ps_down = ret >= 0 && (ret & VSC_IN_PS);
+	wheel_fine = ret >= 0 && (ret & VSC_IN_WHEEL_FINE);
 }
 
 /* Locks PS from the shell (want = 1) or frees it. A lock that failed isn't
@@ -440,9 +442,12 @@ static void press_sources(struct build *b, const struct cast_input_map *m, uint3
 
 #define STICK_DEAD	14	/* of 128: a stick at rest reads a few off centre */
 
-/* Movement not sent yet, in 1/256 pixel or wheel click. */
-static int rel_fx, rel_fy, rel_fw;
+/* Movement not sent yet: the pointer in 1/256 pixel, the wheels (vertical,
+ * horizontal) in 1/256 of WHEEL_UNIT. */
+#define WHEEL_UNIT	120	/* per notch: the unit of wheel_fine */
+static int rel_fx, rel_fy, rel_fw, rel_fp;
 static int scroll_dir;		/* the wheel's direction last tick: -1, 0, 1 */
+static int pan_dir;		/* the same, horizontal */
 
 /* How far a stick axis is pushed past its dead zone, -1 to 1. */
 static float stick_amount(unsigned char v)
@@ -467,12 +472,30 @@ static float pointer_curve(float t)
 	return t * (0.35f + 0.65f * a);
 }
 
+/* One wheel: a the push (-1 to 1), *f its sum, *last_dir its direction
+ * last tick. In whole notches (a PC without the resolution multiplier, or
+ * an older plugin), the first notch comes as soon as the stick leaves the
+ * centre, then they repeat at the stick's rate; in 1/120 notch the wheel
+ * moves at once anyway. */
+static void wheel(float a, int speed, int *f, int *last_dir)
+{
+	float per_tick = (float)TICK_US / 1000000;
+	int dir = a > 0 ? 1 : a < 0 ? -1 : 0;
+
+	if (dir != *last_dir) {
+		*f = wheel_fine ? 0 : dir * WHEEL_UNIT * 256;
+		*last_dir = dir;
+	}
+	*f += (int)(a * speed * 0.75f * WHEEL_UNIT * per_tick * 256);
+}
+
 /* code: speed 1-100. Full tilt moves the pointer code x 50 pixels a
  * second (default 20: 1000), or turns the wheel code x 3/4 notches a
- * second (default 15), in proportion to the push. The wheel only moves by
- * whole notches: the first comes as soon as the stick leaves the centre,
- * then they repeat at that rate. 2026-12-07: with a squared curve and a
- * dead zone of 24, half a push did almost nothing. */
+ * second (default 15), in proportion to the push. Up and down turn the
+ * wheel, left and right the horizontal one: only the axis pushed further,
+ * unless the other is pushed at least half as far, so scrolling a page
+ * doesn't drift sideways. 2026-12-07: with a squared curve and a dead
+ * zone of 24, half a push did almost nothing. */
 static void stick(const struct cast_map_entry *e, unsigned char x, unsigned char y)
 {
 	float per_tick = (float)TICK_US / 1000000;
@@ -481,29 +504,53 @@ static void stick(const struct cast_map_entry *e, unsigned char x, unsigned char
 		rel_fx += (int)(pointer_curve(stick_amount(x)) * e->code * 50 * per_tick * 256);
 		rel_fy += (int)(pointer_curve(stick_amount(y)) * e->code * 50 * per_tick * 256);
 	} else if (e->kind == CAST_T_SCROLL) {
-		/* Up on the stick (y < 128) scrolls up: a positive wheel. */
-		float a = -stick_amount(y);
-		int dir = a > 0 ? 1 : a < 0 ? -1 : 0;
+		/* Up on the stick (y < 128) scrolls up: a positive wheel;
+		 * right scrolls right: a positive horizontal wheel. */
+		float v = -stick_amount(y), h = stick_amount(x);
+		float av = v < 0 ? -v : v, ah = h < 0 ? -h : h;
 
-		if (dir != scroll_dir) {
-			rel_fw = dir * 256;	/* the first notch now */
-			scroll_dir = dir;
-		}
-		rel_fw += (int)(a * e->code * 0.75f * per_tick * 256);
+		if (ah < av / 2)
+			h = 0;
+		else if (av < ah / 2)
+			v = 0;
+		wheel(v, e->code, &rel_fw, &scroll_dir);
+		wheel(h, e->code, &rel_fp, &pan_dir);
 	}
 }
 
-/* Whole pixels and clicks out of the sums; the fractions stay. */
+/* Whole units out of a sum in 1/256 (of n units at a time), at most max
+ * of them; the fractions stay. */
+static int take_n(int *f, int n, int max)
+{
+	int whole = *f / (256 * n);
+
+	if (whole > max)
+		whole = max;
+	if (whole < -max)
+		whole = -max;
+	*f -= whole * 256 * n;
+	return whole;
+}
+
+/* Whole pixels out of the sums; the fractions stay. */
 static int8_t take(int *f)
 {
-	int whole = *f / 256;
+	return (int8_t)take_n(f, 1, 127);
+}
 
-	if (whole > 127)
-		whole = 127;
-	if (whole < -127)
-		whole = -127;
-	*f -= whole * 256;
-	return (int8_t)whole;
+/* The wheels' movement since the last call: in 1/120 notch when the PC
+ * takes that (wheel_fine, pan_fine), else in whole notches (rel.wheel,
+ * which an older plugin reads; the horizontal wheel as whole notches in
+ * pan_fine, which only a plugin of protocol 7 reads). */
+static void take_wheels(struct vsc_input *in)
+{
+	if (wheel_fine) {
+		in->wheel_fine = (int16_t)take_n(&rel_fw, 1, 32767);
+		in->pan_fine = (int16_t)take_n(&rel_fp, 1, 32767);
+	} else {
+		in->rel.wheel = (int8_t)take_n(&rel_fw, WHEEL_UNIT, 127);
+		in->pan_fine = (int16_t)(take_n(&rel_fp, WHEEL_UNIT, 127) * WHEEL_UNIT);
+	}
 }
 
 static void neutral(struct vsc_input *in)
@@ -596,7 +643,7 @@ static void read_controls(struct vsc_input *in)
 	in->rel.buttons = rel_buttons;
 	in->rel.x = take(&rel_fx);
 	in->rel.y = take(&rel_fy);
-	in->rel.wheel = take(&rel_fw);
+	take_wheels(in);
 }
 
 /* Forgets what the controls were doing: the next read starts afresh. */
@@ -605,8 +652,8 @@ static void reset_controls(void)
 	t_state = T_IDLE;
 	mouse_was = 0;
 	longpress_was = 0;
-	rel_fx = rel_fy = rel_fw = 0;
-	scroll_dir = 0;
+	rel_fx = rel_fy = rel_fw = rel_fp = 0;
+	scroll_dir = pan_dir = 0;
 	memset(hold, 0, sizeof(hold));
 	prev_on = 0;
 }

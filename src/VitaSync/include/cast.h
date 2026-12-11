@@ -56,7 +56,8 @@ int vsc_close(void);
  * vsc_input, report IDs forced): each report goes out when it differs from
  * what the PC last got. Call it every few ms while a stream plays; 300 ms
  * without a call and the PC gets everything released. Returns flags
- * (VSC_IN_PS_KNOWN, VSC_IN_PS: cast_proto.h; build 168+), or < 0. */
+ * (VSC_IN_PS_KNOWN, VSC_IN_PS: cast_proto.h; build 168+; VSC_IN_WHEEL_FINE:
+ * protocol 7), or < 0. */
 int vsc_input(const struct vsc_input *in);
 
 /* uvc_thread, every loop: retries reports EP2 was too busy for, and
@@ -67,5 +68,9 @@ void cast_input_tick(void);
 /* main.c: queues one HID input report on EP2 (0, or < 0 if EP2 is busy or
  * USB is not ours). */
 int cast_hid_send(const void *report, unsigned int len);
+
+/* main.c: 1 once the PC set the relative mouse's resolution multiplier
+ * (wheel units are then 1/120 notch), 0 before. */
+int cast_hid_wheel_fine(void);
 
 #endif

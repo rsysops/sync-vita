@@ -7,7 +7,9 @@ the desktop, so test clicks and keys land nowhere), it loses touch ends and
 some button releases (seen 2026-12-07), although the reports are right.
 
 Report IDs (src/VitaSync/include/cast_proto.h): 3 gamepad, 4 touchscreen,
-5 absolute pointer, 6 keyboard, 7 relative mouse.
+5 absolute pointer, 6 keyboard, 7 relative mouse (protocol 7: 16-bit
+wheel and horizontal wheel, in 1/120 notch once the PC set the resolution
+multiplier, feature report 8).
 
 As a program: hid_events.py SECONDS prints every report but the
 gamepad's (add --pad for those). As a module: Capture() in a `with` block,
@@ -83,8 +85,11 @@ def keyboard(d):
 
 
 def mouse(d):
-    """(buttons, dx, dy, wheel)"""
-    return struct.unpack_from("<Bbbb", d, 1)
+    """(buttons, dx, dy, wheel, pan); a 5-byte report (protocol 5 and 6)
+    has no pan, and its wheel is in whole notches."""
+    if len(d) < 8:
+        return struct.unpack_from("<Bbbb", d, 1) + (0,)
+    return struct.unpack_from("<Bbbhh", d, 1)
 
 
 DECODE = {PAD: ("pad", pad), TOUCH: ("touch", touch), POINTER: ("pointer", pointer),

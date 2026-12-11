@@ -12,7 +12,7 @@
  * instead, as in phase 2.
  *
  * A control mapped to KEYBOARD opens the Vita's own keyboard (kbd.c): its
- * text is typed on the PC.
+ * text is typed on the PC. KEYBOARD_LINES opens it over several lines.
  *
  * While pictures come, PS goes to the PC (input.c), not to LiveArea.
  *

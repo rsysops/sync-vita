@@ -23,6 +23,7 @@
 
 static SceUID thread = -1, sema = -1;
 static volatile int quit, is_open;
+static volatile int want_lines;		/* the next dialog: several lines */
 
 /* GXM, set up on first use and kept until kbd_stop. */
 static int gxm_ready, gxm_inited;
@@ -244,6 +245,31 @@ static unsigned int utf16_len(const SceWChar16 *s)
 	return n;
 }
 
+/* Line breaks as \n, which the keymap types as Enter: \r\n and a lone \r
+ * become \n. Counts what came in (*cr, *lf), for the log. Returns the new
+ * length. */
+static unsigned int newlines(SceWChar16 *s, unsigned int len, unsigned int *cr,
+			     unsigned int *lf)
+{
+	unsigned int i, n = 0;
+
+	*cr = *lf = 0;
+	for (i = 0; i < len; i++) {
+		if (s[i] == u'\n')
+			++*lf;
+		if (s[i] != u'\r') {
+			s[n++] = s[i];
+			continue;
+		}
+		++*cr;
+		if (i + 1 < len && s[i + 1] == u'\n')
+			continue;	/* the \n that follows stays */
+		s[n++] = u'\n';
+	}
+	s[n] = 0;
+	return n;
+}
+
 static void run_dialog(void)
 {
 	static const SceWChar16 title[] = u"Text for the PC";
@@ -251,10 +277,10 @@ static void run_dialog(void)
 	SceImeDialogParam param;
 	SceImeDialogResult result;
 	SceCommonDialogStatus status;
-	unsigned int frames = 0, abort_frames = 0, i;
+	unsigned int frames = 0, abort_frames = 0, i, len, cr, lf;
 	SceUInt64 t0;
 	const void *shown;
-	int ret;
+	int ret, lines = want_lines;
 
 	if (gxm_setup() < 0)
 		return;
@@ -270,9 +296,13 @@ static void run_dialog(void)
 	param.supportedLanguages = 0;		/* the system's */
 	param.languagesForced = SCE_FALSE;
 	param.type = SCE_IME_TYPE_DEFAULT;
-	param.option = 0;
+	/* Several lines: ↵ is a new line (the text comes back with it). */
+	param.option = lines ? SCE_IME_OPTION_MULTILINE : 0;
 	param.dialogMode = SCE_IME_DIALOG_DIALOG_MODE_WITH_CANCEL;
-	param.textBoxMode = SCE_IME_DIALOG_TEXTBOX_MODE_WITH_CLEAR;
+	/* The clear button only on one line: with several, sceImeDialogInit
+	 * refuses it (0x80102004, INVALID_TEXT_BOX_MODE; seen 2026-12-11). */
+	param.textBoxMode = lines ? SCE_IME_DIALOG_TEXTBOX_MODE_DEFAULT :
+				    SCE_IME_DIALOG_TEXTBOX_MODE_WITH_CLEAR;
 	param.title = title;
 	param.maxTextLength = TEXT_MAX;
 	param.initialText = empty;
@@ -283,7 +313,7 @@ static void run_dialog(void)
 		video_freeze(0);
 		return;
 	}
-	log_line("keyboard: open");
+	log_line("keyboard: open%s", lines ? " (several lines)" : "");
 
 	t0 = now_us();
 	for (;;) {
@@ -306,11 +336,19 @@ static void run_dialog(void)
 	sceImeDialogTerm();
 	show_picture(shown);
 	video_freeze(0);
-	log_line("keyboard: closed (result 0x%08X, button %d, %u characters; %u frames "
-		 "in %.1f s)", ret < 0 ? ret : result.result, result.button,
-		 utf16_len(text), frames, (now_us() - t0) / 1e6);
-	if (ret >= 0 && !quit && result.button == SCE_IME_DIALOG_BUTTON_ENTER)
-		input_type_text(text, utf16_len(text));
+	len = newlines(text, utf16_len(text), &cr, &lf);
+	log_line("keyboard: closed (result 0x%08X, button %d, %u characters, %u CR, %u LF; "
+		 "%u frames in %.1f s)", ret < 0 ? ret : result.result, result.button,
+		 len, cr, lf, frames, (now_us() - t0) / 1e6);
+	/* What the system calls OK types the text: ↵ or START on one line
+	 * (button ENTER), and ○ or the collapse button in both modes (button
+	 * CLOSE; on several lines they are the only way). The ✕ at the top
+	 * left cancels (result USER_CANCELED); quitting the app aborts.
+	 * Seen 2026-12-11. */
+	if (ret >= 0 && !quit && result.result == SCE_COMMON_DIALOG_RESULT_OK &&
+	    (result.button == SCE_IME_DIALOG_BUTTON_ENTER ||
+	     result.button == SCE_IME_DIALOG_BUTTON_CLOSE))
+		input_type_text(text, len);
 }
 
 static int kbd_thread(SceSize args, void *argp)
@@ -359,10 +397,11 @@ void kbd_stop(void)
 	is_open = 0;
 }
 
-void kbd_request_open(void)
+void kbd_request_open(int lines)
 {
 	if (thread < 0 || is_open)
 		return;
+	want_lines = lines;
 	is_open = 1;
 	__sync_synchronize();
 	sceKernelSignalSema(sema, 1);

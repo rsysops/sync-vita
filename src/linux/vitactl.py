@@ -83,7 +83,9 @@ running):
   HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
   Linux key names, KEY_ESC or KEY_LEFTALT+KEY_TAB (US key positions: on
   AZERTY, KEY_Q types "a"); KEYBOARD (not for the sticks or TOUCH) opens
-  the Vita's own keyboard, whose text is typed on the PC with OK. Plus LONGPRESS_MS (0: no long press, the finger
+  the Vita's own keyboard, whose text is typed on the PC with OK;
+  KEYBOARD_LINES the same over several lines: its ↵ is a new line, ○ types
+  it all (app 2.0.0-dev+; an older app opens one line). Plus LONGPRESS_MS (0: no long press, the finger
   touches at once), MOVE_THRESHOLD (front panel units, 1920 across) and
   STICK_SPEED (1-100, default 20: 1000 pixels/s, 15 wheel notches/s at full
   tilt). Mouse buttons click where the pointer is; the long press, where
@@ -2878,6 +2880,7 @@ CAST_MAP_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or
 CAST_MAP_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "cast-map.example.conf")
 T_NONE, T_PAD, T_HAT, T_KEY, T_MOUSE, T_ON, T_POINTER, T_SCROLL, T_KEYBOARD = range(9)
+KEYBOARD_LINES = 1      # T_KEYBOARD's code: several lines (CAST_KEYBOARD_LINES)
 
 # The Vita's controls in the protocol's order (enum cast_src), with what
 # each does when no map says otherwise (the app's own default).
@@ -2973,6 +2976,8 @@ def map_target(source, text):
         return (T_MOUSE, MOUSE_TARGETS[t], 0)
     if t == "KEYBOARD":
         return (T_KEYBOARD, 0, 0)
+    if t == "KEYBOARD_LINES":
+        return (T_KEYBOARD, KEYBOARD_LINES, 0)
     if t.startswith("KEY_"):
         code = mods = 0
         for part in t.split("+"):
@@ -2993,7 +2998,7 @@ def map_target_name(kind, code, mods):
     if kind == T_ON:
         return "on"
     if kind == T_KEYBOARD:
-        return "KEYBOARD"
+        return "KEYBOARD_LINES" if code == KEYBOARD_LINES else "KEYBOARD"
     for name, k in STICK_TARGETS.items():
         if kind == k:
             return name

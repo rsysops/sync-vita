@@ -100,8 +100,8 @@ class MapWindow(Gtk.Window):
             return ["on", "none"] + list(v.STICK_TARGETS)
         if key in v.MAP_ON_OFF:
             return ["on", "none"]
-        return (["none", "KEYBOARD"] + list(v.PAD_TARGETS) + list(v.HAT_TARGETS) +
-                list(v.MOUSE_TARGETS) + list(v.COMMON_KEYS))
+        return (["none", "KEYBOARD", "KEYBOARD_LINES"] + list(v.PAD_TARGETS) +
+                list(v.HAT_TARGETS) + list(v.MOUSE_TARGETS) + list(v.COMMON_KEYS))
 
     def profile(self):
         return self.profiles.get_active_text() or "default"

@@ -251,8 +251,13 @@ enum cast_target_kind {
 	CAST_T_ON	= 5,	/* sticks and front touch: as themselves */
 	CAST_T_POINTER	= 6,	/* a stick moves the relative mouse; code: speed 1-100 */
 	CAST_T_SCROLL	= 7,	/* a stick's up/down turns the wheel; code: speed 1-100 */
-	CAST_T_KEYBOARD	= 8,	/* a press opens the Vita's keyboard; OK types its text */
+	CAST_T_KEYBOARD	= 8,	/* a press opens the Vita's keyboard; OK types its text;
+				 * code: 0 one line, CAST_KEYBOARD_LINES several */
 };
+
+/* CAST_T_KEYBOARD's code (app 2.0.0-dev): a multi-line keyboard, whose ↵
+ * is a new line. An older app ignores the code and opens one line. */
+#define CAST_KEYBOARD_LINES	1
 
 #define CAST_MAP_MAX		32
 #define CAST_MAP_VERSION	1

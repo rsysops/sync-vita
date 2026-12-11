@@ -182,16 +182,9 @@ and wheel. Still to do:
   not checked without. Layout tables only for fr and us
   (`KEYMAP_LAYOUTS` in `vitactl.py`); Ç and characters the layout has no
   key for are skipped; the PC's Caps Lock turns lower case into upper
-  case. A `touch` on the dialog's ✕ didn't close it (○ does).
-- **Several lines from the Vita's keyboard.** The dialog is single-line
-  (`param.option = 0` in `kbd.c`): its ↵ key is OK and sends the text, so
-  a new line takes OK, a control mapped to `KEY_ENTER` (✕ in `desktop`),
-  then the keyboard again. `SCE_IME_OPTION_MULTILINE` would make ↵ insert
-  a line break, which the keymap already types as Enter (`\n` →
-  `KEY_ENTER`). To check on the Vita: what closes the dialog then (START?
-  an OK button of its own?), whether the text comes back with `\n` (or
-  `\r`, which the keymap lacks), and whether it should be an option (a
-  second target, e.g. `KEYBOARD_LINES`) rather than the default.
+  case. A `vitactl.py touch` on the ✕ at the dialog's top left doesn't
+  close it, though a finger does: tests can't cancel it (the collapse
+  button and ○ take a `touch` or a `press`, but both type the text).
 - **VAAPI** on this PC's Intel driver only does constant QP, and its own
   access unit delimiters are broken (`h264_metadata` inserts them instead).
 

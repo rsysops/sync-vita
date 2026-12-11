@@ -82,6 +82,7 @@ The last run each test passed in, filled in after each run (see
 | C19 | 2026-12-10 | 29988a8 | 200 |
 | C20 | 2026-12-11 | dac8c66 | 200 |
 | C21 | 2026-12-11 | dac8c66 | 200 |
+| C22 | — | — | — |
 
 ## How to use it
 
@@ -680,24 +681,27 @@ Commits: e45982d.
 
 ### C16. The Vita's keyboard types on the PC (semi)
 
-Commits: 0dcf032.
+Commits: 0dcf032, the `KEYBOARD_LINES` one (○ types the text).
 
 - **Do:** `cast start` with a map where TRIANGLE = KEYBOARD (the
   `desktop` profile of `cast-map.example.conf`, or a copy of it as a map
   file), with a text editor focused on the PC; Caps Lock off. Press △ and
   type ``Azerty éèàçù âêë @#{[|`\^]} 123`` plus a letter the PC's layout
-  lacks (ñ on fr), then OK. Open it again, type, and close it with ○.
-  Open it once more and hold START + SELECT for 2 s, then hold them again.
+  lacks (ñ on fr), then ↵. Open it again, type `two`, and close it with
+  ○. Open it again, type, and close it with the ✕ at the top left, by
+  hand (a `vitactl.py touch` there doesn't close it). Open it once more
+  and hold START + SELECT for 2 s, then hold them again.
 - **Pass:** the editor gets exactly the text typed, minus ñ (in the PC's
-  layout, which `cast start` writes to its log as "keyboard: fr"); ○
-  types nothing; while the keyboard shows, the sound goes on and nothing
-  reaches the PC (the editor keeps the focus through all the taps); after
-  it closes, the picture moves again at once and the press that closed it
-  doesn't reach the PC (○ is Backspace in `desktop`: nothing is erased).
-  The first START + SELECT closes the keyboard (START counts as OK, empty
-  text: nothing typed), the second quits the app. The app's log has
-  "keyboard: open", "keyboard: closed (... button 2, N characters ...)"
-  (button 1 for ○) and "keyboard: typed N characters, 1 skipped ...
+  layout, which `cast start` writes to its log as "keyboard: fr"), then
+  `two`; the ✕ types nothing; while the keyboard shows, the sound goes on
+  and nothing reaches the PC (the editor keeps the focus through all the
+  taps); after it closes, the picture moves again at once and the press
+  that closed it doesn't reach the PC (○ is Backspace in `desktop`:
+  nothing is erased). The first START + SELECT closes the keyboard (START
+  counts as OK, empty text: nothing typed), the second quits the app. The
+  app's log has "keyboard: open", "keyboard: closed (result 0x00000000,
+  button 2, N characters ...)" (button 1 for ○; result 0x00000001,
+  button 0 for the ✕) and "keyboard: typed N characters, 1 skipped ...
   U+00F1".
 - **Record:** the text that came out, the log lines (frames per second).
 
@@ -790,6 +794,29 @@ mode (16 kHz mono) sounds bad in the headset: Cinnamon's Sound settings
 (its input meter) and the "Handsfree" device put it there; choose the
 "Headset" device or the A2DP profile.
 
+### C22. Several lines from the Vita's keyboard (semi)
+
+Commits: the `KEYBOARD_LINES` one.
+
+- **Do:** `cast start` with a map where SQUARE = KEYBOARD_LINES and
+  TRIANGLE = KEYBOARD (the `desktop` profile of `cast-map.example.conf`,
+  or a copy of it as a map file), a text editor focused on the PC, Caps
+  Lock off. Press □ and type `ab`, ↵ ("Saut de ligne"), `cd`, ↵, ↵, `ef`,
+  then close with the collapse button (bottom left). □ again: `gh`, then
+  ○. □ again: `zz`, then the ✕ at the top left, by hand. Then △: `one`,
+  ↵. Throughout, hold the Vita with a finger resting on its back (the
+  rear corners are none in `desktop`).
+- **Pass:** the dialog has no clear button in its text box, and ↵ starts
+  a new line in it without closing it. The editor gets `ab`, `cd`, an
+  empty line, `ef`, then `gh`, then `one`; `zz` never comes. The controls
+  reach the PC again as soon as the keyboard closes, finger on the back or
+  not (a control mapped to none isn't waited for). The app's
+  log has "keyboard: open (several lines)", then "keyboard: closed
+  (result 0x00000000, button 1, 9 characters, 0 CR, 3 LF ...)" for the
+  first, result 0x00000001 for the ✕, and "keyboard: open" (no "several
+  lines") for △.
+- **Record:** the text that came out, the log lines.
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272), about 51 in a
@@ -830,12 +857,12 @@ mode (16 kHz mono) sounds bad in the headset: Cinnamon's Sound settings
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
-| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20, C21 |
+| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C22 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |
 

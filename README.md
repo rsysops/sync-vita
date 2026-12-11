@@ -267,9 +267,13 @@ screen), then:
   and `MOVE_THRESHOLD` tune the long press. A bad line is refused with its
   line number when the cast starts.
 - **Typing text:** a control mapped to `KEYBOARD` (△ in the `desktop`
-  profile) opens the Vita's own keyboard. Type, then OK (or START): the
-  text is typed on the PC where the cursor is, about 30 characters a
-  second; ○ closes it without typing. It covers the whole screen while it
+  profile) opens the Vita's own keyboard. Type, then ↵ (or START), ○ or
+  the collapse button at the bottom left: the text is typed on the PC
+  where the cursor is, about 30 characters a second; the ✕ at the top left
+  closes it without typing. `KEYBOARD_LINES` (□ in `desktop`) opens it
+  over several lines: its ↵ ("Saut de ligne" in French) starts a new line,
+  which the PC gets as Enter, and ○ or the collapse button types it all
+  (app 2.0.0-dev+). It covers the whole screen while it
   shows (the sound goes on), and the controls don't reach the PC, nor does
   the press that closes it. To quit the app from it, close it first, then
   hold START + SELECT. The text goes as key

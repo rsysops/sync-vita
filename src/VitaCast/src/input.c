@@ -428,7 +428,7 @@ static void press_sources(struct build *b, const struct cast_input_map *m, uint3
 		if ((on & bit) && !(prev_on & bit)) {
 			hold[i] = MIN_TICKS;
 			if (m->entry[i].kind == CAST_T_KEYBOARD)
-				kbd_request_open();
+				kbd_request_open(m->entry[i].code == CAST_KEYBOARD_LINES);
 		}
 		if ((on & bit) || hold[i])
 			apply(b, &m->entry[i]);
@@ -569,12 +569,30 @@ static void neutral(struct vsc_input *in)
 	in->rel.id = CAST_HID_RELMOUSE_ID;
 }
 
+/* The rear panel's fingers, as one bit per corner: UL, UR, LL, LR (the
+ * order of CAST_SRC_REAR_UL ..). */
+static unsigned int rear_corners(void)
+{
+	SceTouchData rear;
+	unsigned int i, corners = 0;
+
+	memset(&rear, 0, sizeof(rear));
+	if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &rear, 1) < 0)
+		return 0;
+	for (i = 0; i < rear.reportNum && i < SCE_TOUCH_MAX_REPORT; i++) {
+		int x = rear.report[i].x, y = rear.report[i].y;
+
+		corners |= 1u << ((y < rear_mid_y ? 0 : 2) + (x < rear_mid_x ? 0 : 1));
+	}
+	return corners;
+}
+
 static void read_controls(struct vsc_input *in)
 {
 	const struct cast_input_map *m = &maps[map_cur];
 	struct build b;
 	SceCtrlData pad;
-	SceTouchData front, rear;
+	SceTouchData front;
 	unsigned int i;
 	uint32_t on = 0;
 	int longpress;
@@ -598,17 +616,7 @@ static void read_controls(struct vsc_input *in)
 		stick(&m->entry[CAST_SRC_LSTICK], pad.lx, pad.ly);
 		stick(&m->entry[CAST_SRC_RSTICK], pad.rx, pad.ry);
 	}
-	memset(&rear, 0, sizeof(rear));
-	if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &rear, 1) >= 0) {
-		unsigned int corners = 0;
-
-		for (i = 0; i < rear.reportNum && i < SCE_TOUCH_MAX_REPORT; i++) {
-			int x = rear.report[i].x, y = rear.report[i].y;
-
-			corners |= 1u << ((y < rear_mid_y ? 0 : 2) + (x < rear_mid_x ? 0 : 1));
-		}
-		on |= corners << CAST_SRC_REAR_UL;	/* UL, UR, LL, LR */
-	}
+	on |= rear_corners() << CAST_SRC_REAR_UL;
 	if (ps_down)
 		on |= 1u << CAST_SRC_PS;
 	press_sources(&b, m, on);
@@ -622,7 +630,7 @@ static void read_controls(struct vsc_input *in)
 		front.reportNum = 0;
 	front_touch(m, front.reportNum > 0, front.report[0].x, front.report[0].y, in, &longpress);
 	if (longpress && !longpress_was && m->entry[CAST_SRC_LONGPRESS].kind == CAST_T_KEYBOARD)
-		kbd_request_open();
+		kbd_request_open(m->entry[CAST_SRC_LONGPRESS].code == CAST_KEYBOARD_LINES);
 	longpress_was = longpress;
 	if (longpress) {
 		apply(&b, &m->entry[CAST_SRC_LONGPRESS]);
@@ -658,26 +666,38 @@ static void reset_controls(void)
 	prev_on = 0;
 }
 
-/* Whether a button or a finger on either panel is down. */
+/* Whether a control the PC would get is down: a button, a rear corner or
+ * PS (as the plugin last saw it, kept fresh by the sends) that the map
+ * doesn't set to none, or a finger on the front panel unless both TOUCH
+ * and LONGPRESS are none. A control set to none never reaches the PC, so
+ * there's nothing to wait for: a hand resting on a rear corner mapped to
+ * none (desktop) kept the controls from the PC after the keyboard closed
+ * (2026-12-11). */
 static int anything_down(void)
 {
+	const struct cast_input_map *m = &maps[map_cur];
 	SceCtrlData pad;
 	SceTouchData t;
+	uint32_t on = 0;
 	unsigned int i;
 
 	memset(&pad, 0, sizeof(pad));
 	if (sceCtrlPeekBufferPositive(0, &pad, 1) >= 0) {
 		for (i = 0; i < sizeof(src_buttons) / sizeof(src_buttons[0]); i++)
 			if (pad.buttons & src_buttons[i])
-				return 1;
+				on |= 1u << i;
 	}
+	on |= rear_corners() << CAST_SRC_REAR_UL;
+	if (ps_down)
+		on |= 1u << CAST_SRC_PS;
+	for (i = 0; i < CAST_SRC_COUNT; i++)
+		if ((on & (1u << i)) && m->entry[i].kind != CAST_T_NONE)
+			return 1;
+	if (m->entry[CAST_SRC_TOUCH].kind == CAST_T_NONE &&
+	    m->entry[CAST_SRC_LONGPRESS].kind == CAST_T_NONE)
+		return 0;
 	memset(&t, 0, sizeof(t));
-	if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0)
-		return 1;
-	memset(&t, 0, sizeof(t));
-	if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &t, 1) >= 0 && t.reportNum > 0)
-		return 1;
-	return 0;
+	return sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0;
 }
 
 static int input_thread(SceSize args, void *argp)
@@ -707,10 +727,9 @@ static int input_thread(SceSize args, void *argp)
 				type_tick(&in);
 				send_input(&in);
 				held_back = 1;
-			} else if (wait_release && (anything_down() || ps_down)) {
+			} else if (wait_release && anything_down()) {
 				/* The press that closed the dialog: not for
-				 * the PC. (PS: as the plugin last saw it, kept
-				 * fresh by the sends below.) */
+				 * the PC. */
 				if (held_back) {
 					neutral(&in);
 					send_input(&in);

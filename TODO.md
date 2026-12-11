@@ -154,8 +154,6 @@ and wheel. Still to do:
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.
-- **Two fingers** on the touchscreen (hid-multitouch: Contact ID, Contact
-  Count), for scrolling and pinching.
 - **`status`'s sticks** stay at 128,128 during `vitactl.py stick`, even with
   an app reading them, though the app gets them (C4). The heartbeat's
   stick bytes (13-16) come from another read than the app's?
@@ -226,6 +224,34 @@ of the same device a control presses.
   triggers, a touchpad and motion data (the Vita has motion sensors and
   two touch panels to fill them). In return: PlayStation prompts, and
   touchpad and gyro in the games that use them.
+
+### Two fingers in a cast
+
+Today the front panel reaches the PC as a single-touch touchscreen ("SONY
+PSVita Touchscreen", report 4: tip, X, Y). It shares the plugin's one HID
+interface with the gamepad, both mice and the keyboard, all bound to
+`hid-generic`. Two fingers could scroll and pinch. Two ways, looked at on
+2026-12-11; neither was tried:
+
+- **Gestures in the app.** The app already reads the panel
+  (`sceTouchPeek`). Two fingers moving together turn the relative mouse's
+  wheel and pan (1/120 notch, protocol 7). Spreading or closing them sends
+  Ctrl + wheel, after moving the absolute mouse to their midpoint. Nothing
+  changes in the plugin or the descriptor, and it works in any app that
+  zooms with Ctrl + wheel. Ctrl has to reach the PC before the wheel and
+  leave after it, because the plugin sends one report per call, in turn
+  (`input_send_changes` in `cast.c`).
+- **A real multitouch touchscreen** (Contact ID, Contact Count, a Contact
+  Count Maximum feature report). From the kernel's source, not checked on
+  this PC: a Contact ID puts the device in hid-core's multitouch group, so
+  `hid-multitouch` takes the whole interface. In its default class it
+  ignores every collection that isn't touch (`export_all_inputs` off), so
+  the gamepad, mice and keyboard would be lost. Ways around: the Windows 8
+  certification blob (a feature report that selects `MT_CLS_WIN_8`, which
+  exports everything), or a touchscreen on its own interface (another
+  interrupt endpoint; EP1-7 are taken, so check that the Vita has one
+  left). Device names may change. Pinching then only works in apps that
+  handle touch gestures.
 
 ### VAAPI with a bitrate (HuC firmware)
 

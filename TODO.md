@@ -19,13 +19,6 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
 
 ## Video
 
-- **The Vita won't sleep during a capture.** With `watch` running, a short
-  press on the power button doesn't put the Vita to sleep: the PS button
-  stays blue and the capture goes on after unlocking (seen 2026-11-24 on
-  build 109). The system refuses before sending any sleep event, so the
-  plugin's handler never runs. Not investigated; likely the keep-awake ticks
-  in uvc_thread (`ksceKernelPowerTick` every 10 s while streaming) or the
-  USB traffic itself. Harmless: `watch stop` first to put the Vita to sleep.
 - **Capture still slower while the system overlay shows.** Since the
   overlay cache (2026-12-10; `overlay_blend` in `main.c`): 39 frames/s
   with the keyboard up (17 before), 41 with the volume bar (28), 51 in a

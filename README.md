@@ -410,7 +410,9 @@ is one command.
   gets silence, `record` and `status` say why, and the capture starts by
   itself once the headset goes. Plugins before 2.0.0 took the route anyway,
   which left the Vita's sound distorted until a restart.
-- **The Vita won't go to sleep** while the video runs: `watch stop` first.
+- **The Vita stays awake while the video or sound streams**, on purpose: a
+  short press on the power button does nothing then. `watch stop` first to
+  put it to sleep.
 - **VitaSync Cast says "No cast in the VitaSync plugin"** (dark blue): it
   found no cast in the plugin, and no test file to play instead. `status`
   must show plugin build 153 or newer.

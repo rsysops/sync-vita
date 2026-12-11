@@ -799,6 +799,9 @@ mode (16 kHz mono) sounds bad in the headset: Cinnamon's Sound settings
 - **VitaShell's USB transfer** stops the plugin; closing it brings the
   plugin back by itself about 5 s later, with no reboot. Twice (2026-11-25)
   VitaShell hung for about 30 s after input during a capture; PS freed it.
+- **No sleep during a capture:** while `watch` streams, a short press on
+  the power button doesn't put the Vita to sleep (the plugin keeps it
+  awake, on purpose); after `watch stop` it does.
 - **Cast counters:** drops "(no app)"
   while the app is closed or in the background, including the half second
   before the plugin counts it gone.

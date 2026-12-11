@@ -89,6 +89,23 @@ investigated: if it comes back, look at whether the Vita slept between
 the takeover and the activation (`ksceUdcdActivate`), or try a `PROBE=1`
 build.
 
+## The Vita froze at `watch start` during a cast
+
+Once on 2026-12-11 (plugin build 200, Cast app 2.0.0-dev with the
+multi-line keyboard being tried): a cast had been running for about 15
+minutes (x264 8 Mbit/s, 60 frames/s). During it, the app had been closed,
+its `eboot.bin` replaced and the app started again, twice, and the Vita's
+keyboard opened and closed several times; the app's log also had one
+`decode = 0x8062000D`. Then `watch start`: the UVC probe timed out
+(`uvcvideo: Failed to query (GET_CUR) UVC probe control : -110`) and the
+Vita froze. It stayed on USB as `054c:1337`, but control requests timed out
+(`status`: "control request failed: [Errno 110]"), no heartbeat came, and
+the cast stopped. Not investigated. To check: whether `watch start` during a
+cast is enough on its own (the C tests run both, but start the video
+first), or whether it takes the app restarts or the keyboard (its GXM
+display queue) beforehand; then a `PROBE=1` build. The same probe timeout
+came before a freeze in File transfer below (2026-12-06).
+
 ## Debug log
 
 `./build-vita.sh DEBUG=1`: the log goes quiet ~25-60 s after the PC
@@ -224,6 +241,22 @@ of the same device a control presses.
   triggers, a touchpad and motion data (the Vita has motion sensors and
   two touch panels to fill them). In return: PlayStation prompts, and
   touchpad and gyro in the games that use them.
+
+### Aiming with the gyroscope in a cast
+
+The Vita has a gyroscope and an accelerometer (`sceMotion`), which the app
+doesn't read. Turning the Vita could aim, as in Steam Input's gyro aiming:
+its angular speed would move the relative mouse (as a stick mapped to
+MOUSE does, by its own speed) or the gamepad's right stick, for shooters
+that only take a stick. Two new sources in the map (yaw/pitch, i.e. turning
+left/right and tilting up/down; perhaps roll as an option), with MOUSE,
+the sticks and none as targets, and a speed. An older app ignores the map
+entries past its own count. To think about: a way to hold the aim while
+moving the Vita back (a "ratchet": gyro only while a control is held, e.g.
+a rear touchpad corner, or off while one is held); a dead zone for the hand's
+own tremor; drift (`sceMotion` has its own calibration and dead band); and
+how it mixes with the stick a gamepad target already gets. A DualShock 4
+identity (above) would carry the motion data itself instead.
 
 ### Two fingers in a cast
 

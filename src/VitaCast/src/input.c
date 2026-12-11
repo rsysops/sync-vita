@@ -1,6 +1,7 @@
 /* The Vita's controls to the PC: see input.h. */
 #include <psp2/ctrl.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/motion.h>
 #include <psp2/shellutil.h>
 #include <psp2/touch.h>
 #include <stddef.h>
@@ -57,6 +58,7 @@ static void default_map(struct cast_input_map *m)
 		[CAST_SRC_RSTICK]	= {CAST_T_ON, 0, 0, 0},
 		[CAST_SRC_TOUCH]	= {CAST_T_ON, 0, 0, 0},
 		[CAST_SRC_PS]		= {CAST_T_PAD, 12, 0, 0},	/* MODE */
+		[CAST_SRC_GYRO]		= {CAST_T_NONE, 0, 0, 0},
 	};
 
 	memset(m, 0, sizeof(*m));
@@ -415,15 +417,27 @@ static void front_touch(const struct cast_input_map *m, int down, int x, int y,
 static uint8_t hold[CAST_SRC_COUNT];
 static uint32_t prev_on;
 
+/* Sources mapped to GYRO_HOLD and GYRO_PAUSE, from press_sources: whether
+ * there is one, and whether one is down. */
+static int gyro_has_hold, gyro_hold_down, gyro_pause_down;
+
 static void press_sources(struct build *b, const struct cast_input_map *m, uint32_t on)
 {
 	unsigned int i;
 
+	gyro_has_hold = gyro_hold_down = gyro_pause_down = 0;
 	for (i = 0; i < CAST_SRC_COUNT; i++) {
 		uint32_t bit = 1u << i;
 
 		if (i >= CAST_SRC_LONGPRESS && i != CAST_SRC_PS)
 			continue;	/* the long press, sticks and touch: elsewhere */
+
+		if (m->entry[i].kind == CAST_T_GYRO_HOLD) {
+			gyro_has_hold = 1;
+			gyro_hold_down |= !!(on & bit);
+		} else if (m->entry[i].kind == CAST_T_GYRO_PAUSE) {
+			gyro_pause_down |= !!(on & bit);
+		}
 
 		if ((on & bit) && !(prev_on & bit)) {
 			hold[i] = MIN_TICKS;
@@ -553,6 +567,83 @@ static void take_wheels(struct vsc_input *in)
 	}
 }
 
+/* ---- The gyroscope as the pointer (relative mouse) ---- */
+
+/* sceMotionGetState's angular velocity, in degrees per second per unit
+ * (radians: checked on the Vita by turning it a known angle, see the
+ * "gyro: turned" log line). */
+#define GYRO_DEG_PER_UNIT	57.29578f
+#define GYRO_DEAD_DPS		1.0f	/* slower than this: the hand's tremor */
+#define GYRO_MAX_DT_US		(50 * 1000)	/* a longer gap (the keyboard): skipped */
+#define GYRO_LOG_US		(10 * 1000 * 1000)
+
+static int motion_ok;		/* sampling started */
+static SceUInt64 gyro_last_us;	/* the last call */
+static int gyro_was_active;
+static float gyro_turned[3];	/* while active: the angle turned, in units */
+static SceUInt64 gyro_since_us;
+
+static float gyro_dead(float dps)
+{
+	return dps > -GYRO_DEAD_DPS && dps < GYRO_DEAD_DPS ? 0 : dps;
+}
+
+/* Logs the angle turned since the gyro became active, then starts again:
+ * when it stops, and every GYRO_LOG_US while it runs. */
+static void gyro_log(SceUInt64 now)
+{
+	log_line("gyro: turned x %.2f, y %.2f, z %.2f (units) in %.1f s",
+		 gyro_turned[0], gyro_turned[1], gyro_turned[2],
+		 (now - gyro_since_us) / 1e6);
+	memset(gyro_turned, 0, sizeof(gyro_turned));
+	gyro_since_us = now;
+}
+
+/* e: the GYRO entry; code: speed 1-100 across, in pixels per degree
+ * turned; mods: up and down (0: the same as code).
+ * Held in landscape (the Vita's axes: x to the right, y to the top of the
+ * screen, z out of it), turning right (about y) moves the pointer right,
+ * and tilting the top towards you (about x) moves it up, as a camera on
+ * the back of the Vita would turn. */
+static void gyro(const struct cast_map_entry *e)
+{
+	SceUInt64 now = now_us();
+	SceUInt64 dt_us = gyro_last_us ? now - gyro_last_us : 0;
+	int active = motion_ok && e->kind == CAST_T_POINTER &&
+		     (!gyro_has_hold || gyro_hold_down) && !gyro_pause_down;
+	SceMotionState st;
+	float dt, wx, wy;
+	int speed_y = e->mods ? e->mods : e->code;
+
+	gyro_last_us = now;
+	if (!active) {
+		if (gyro_was_active)
+			gyro_log(now);
+		gyro_was_active = 0;
+		return;
+	}
+	if (!gyro_was_active) {
+		memset(gyro_turned, 0, sizeof(gyro_turned));
+		gyro_since_us = now;
+		gyro_was_active = 1;
+		return;			/* dt starts here */
+	}
+	if (dt_us > GYRO_MAX_DT_US || sceMotionGetState(&st) < 0)
+		return;
+	dt = dt_us / 1e6f;
+	gyro_turned[0] += st.angularVelocity.x * dt;
+	gyro_turned[1] += st.angularVelocity.y * dt;
+	gyro_turned[2] += st.angularVelocity.z * dt;
+	wx = gyro_dead(st.angularVelocity.x * GYRO_DEG_PER_UNIT);
+	wy = gyro_dead(st.angularVelocity.y * GYRO_DEG_PER_UNIT);
+	/* Turning right is negative about y; the top towards you, positive
+	 * about x; the pointer's y grows downwards. */
+	rel_fx += (int)(-wy * dt * e->code * 256);
+	rel_fy += (int)(-wx * dt * speed_y * 256);
+	if (now - gyro_since_us >= GYRO_LOG_US)
+		gyro_log(now);
+}
+
 static void neutral(struct vsc_input *in)
 {
 	memset(in, 0, sizeof(*in));
@@ -620,6 +711,7 @@ static void read_controls(struct vsc_input *in)
 	if (ps_down)
 		on |= 1u << CAST_SRC_PS;
 	press_sources(&b, m, on);
+	gyro(&m->entry[CAST_SRC_GYRO]);
 	/* Buttons mapped to the mouse click where the pointer is: the
 	 * relative mouse. The long press clicks where the finger is: the
 	 * absolute one. */
@@ -777,6 +869,15 @@ int input_start(void)
 		rear_mid_y = (info.minAaY + info.maxAaY) / 2;
 	}
 	log_line("input: rear touch split at x %d, y %d", rear_mid_x, rear_mid_y);
+	{
+		/* The system's dead band and gyro drift correction: a Vita
+		 * at rest reads no turn. */
+		int ret = sceMotionStartSampling();
+
+		motion_ok = ret >= 0;
+		log_line("input: motion sampling 0x%08X, dead band 0x%08X, bias correction 0x%08X",
+			 ret, sceMotionSetDeadband(1), sceMotionSetGyroBiasCorrection(1));
+	}
 	sceShellUtilInitEvents(0);	/* before sceShellUtilLock (as VitaShell) */
 	quit = 0;
 	/* Between the reader (70) and the decoder (80). */
@@ -793,4 +894,7 @@ void input_stop(void)
 	quit = 1;
 	sceKernelWaitThreadEnd(thread, NULL, NULL);
 	thread = -1;
+	if (motion_ok)
+		sceMotionStopSampling();
+	motion_ok = 0;
 }

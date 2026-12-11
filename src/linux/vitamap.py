@@ -56,7 +56,7 @@ class MapWindow(Gtk.Window):
             for target in self.targets(key):
                 combo.append_text(target)
             grid.attach(combo, 1, i, 1, 1)
-            if key not in v.MAP_ON_OFF:
+            if key not in v.MAP_ON_OFF and key != v.MAP_GYRO:
                 press = Gtk.Button(label="Press…")
                 press.set_tooltip_text("Takes the next key, combination or mouse button")
                 press.connect("clicked", self.on_press, key)
@@ -66,7 +66,9 @@ class MapWindow(Gtk.Window):
         for j, (key, label) in enumerate((
                 ("LONGPRESS_MS", "Long press after (ms, 0: none)"),
                 ("MOVE_THRESHOLD", "A still finger may drift (panel units)"),
-                ("STICK_SPEED", "Stick as mouse or wheel: speed (1-100)"))):
+                ("STICK_SPEED", "Stick as mouse or wheel: speed (1-100)"),
+                ("GYRO_SPEED_X", "Gyroscope as mouse: pixels per degree across (1-100)"),
+                ("GYRO_SPEED_Y", "Gyroscope as mouse: pixels per degree up/down (1-100)"))):
             _, lo, hi = v.MAP_NUMBERS[key]
             spin = Gtk.SpinButton.new_with_range(lo, hi, {"LONGPRESS_MS": 10, "MOVE_THRESHOLD": 5}
                                                  .get(key, 1))
@@ -100,7 +102,10 @@ class MapWindow(Gtk.Window):
             return ["on", "none"] + list(v.STICK_TARGETS)
         if key in v.MAP_ON_OFF:
             return ["on", "none"]
-        return (["none", "KEYBOARD", "KEYBOARD_LINES"] + list(v.PAD_TARGETS) +
+        if key == v.MAP_GYRO:
+            return ["none"] + list(v.GYRO_TARGETS)
+        gyro = list(v.GYRO_BUTTON_TARGETS) if key != "LONGPRESS" else []
+        return (["none", "KEYBOARD", "KEYBOARD_LINES"] + gyro + list(v.PAD_TARGETS) +
                 list(v.HAT_TARGETS) + list(v.MOUSE_TARGETS) + list(v.COMMON_KEYS))
 
     def profile(self):
@@ -128,6 +133,8 @@ class MapWindow(Gtk.Window):
         self.numbers["LONGPRESS_MS"].set_value(m["longpress_ms"])
         self.numbers["MOVE_THRESHOLD"].set_value(m["move"])
         self.numbers["STICK_SPEED"].set_value(m["stick_speed"])
+        self.numbers["GYRO_SPEED_X"].set_value(m["gyro_speed_x"])
+        self.numbers["GYRO_SPEED_Y"].set_value(m["gyro_speed_y"])
         self.status.set_text(f"[{profile}] in {self.path}")
 
     def on_new(self, button):
@@ -194,7 +201,9 @@ class MapWindow(Gtk.Window):
             base = v.map_build(self.sections, "default", self.path)
             base_values = dict(base["text"], LONGPRESS_MS=str(base["longpress_ms"]),
                                MOVE_THRESHOLD=str(base["move"]),
-                               STICK_SPEED=str(base["stick_speed"]))
+                               STICK_SPEED=str(base["stick_speed"]),
+                               GYRO_SPEED_X=str(base["gyro_speed_x"]),
+                               GYRO_SPEED_Y=str(base["gyro_speed_y"]))
             values = {k: (t if t != base_values[k] else None) for k, t in values.items()}
         try:
             v.map_file_set(self.path, profile, values)

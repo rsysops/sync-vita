@@ -235,21 +235,20 @@ of the same device a control presses.
   two touch panels to fill them). In return: PlayStation prompts, and
   touchpad and gyro in the games that use them.
 
-### Aiming with the gyroscope in a cast
+### The gyroscope as the gamepad's, in a cast
 
-The Vita has a gyroscope and an accelerometer (`sceMotion`), which the app
-doesn't read. Turning the Vita could aim, as in Steam Input's gyro aiming:
-its angular speed would move the relative mouse (as a stick mapped to
-MOUSE does, by its own speed) or the gamepad's right stick, for shooters
-that only take a stick. Two new sources in the map (yaw/pitch, i.e. turning
-left/right and tilting up/down; perhaps roll as an option), with MOUSE,
-the sticks and none as targets, and a speed. An older app ignores the map
-entries past its own count. To think about: a way to hold the aim while
-moving the Vita back (a "ratchet": gyro only while a control is held, e.g.
-a rear touchpad corner, or off while one is held); a dead zone for the hand's
-own tremor; drift (`sceMotion` has its own calibration and dead band); and
-how it mixes with the stick a gamepad target already gets. A DualShock 4
-identity (above) would carry the motion data itself instead.
+Since app 2.0.0-dev, `GYRO = MOUSE` aims with the relative mouse, with
+`GYRO_HOLD`/`GYRO_PAUSE` to hold the aim (README, test C23). Games that
+read a controller's own gyro need a controller they know, so the second
+step is a virtual DualShock 4 made by `vitactl.py cast` through
+`/dev/uhid` (`054c:05c4`), fed by the gamepad report plus a new motion
+report from the plugin (a `vsc_motion` syscall from the app, report ID 9).
+`hid-playstation` asks for feature reports at probe (calibration 0x02,
+pairing info, firmware), which vitactl would answer. `/dev/uhid` is
+root-only: the udev rule would give it `uaccess`. The generic "SONY PSVita"
+gamepad would be grabbed (`EVIOCGRAB`) so games don't get each press
+twice. Not decided: what the right stick does when the gyro could also
+move it, for shooters that take only a stick.
 
 ### Two fingers in a cast
 

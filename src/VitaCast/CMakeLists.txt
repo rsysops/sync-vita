@@ -77,6 +77,7 @@ target_link_libraries(VitaSyncCast
   SceDisplay_stub
   SceCtrl_stub
   SceTouch_stub
+  SceMotion_stub
   ScePower_stub
   SceGxm_stub
   SceCommonDialog_stub

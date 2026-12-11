@@ -78,18 +78,22 @@ running):
   still on the screen), LSTICK RSTICK (on, none, MOUSE: moves the pointer,
   SCROLL: the wheel, up/down and left/right, smooth with plugin and app
   2.0.0-dev of protocol 7; plugin build 159+), TOUCH (on or none), PS (plugin
-  build 168+: during a cast the Vita's shell doesn't get it). Targets: none;
+  build 168+: during a cast the Vita's shell doesn't get it), GYRO (turning
+  the Vita: none or MOUSE, which moves the pointer; app 2.0.0-dev). Targets: none;
   gamepad SOUTH EAST NORTH WEST TL TR TL2 TR2 SELECT START MODE THUMBL THUMBR
   HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
   Linux key names, KEY_ESC or KEY_LEFTALT+KEY_TAB (US key positions: on
   AZERTY, KEY_Q types "a"); KEYBOARD (not for the sticks or TOUCH) opens
   the Vita's own keyboard, whose text is typed on the PC with OK;
   KEYBOARD_LINES the same over several lines: its ↵ is a new line, ○ types
-  it all (app 2.0.0-dev+; an older app opens one line). Plus LONGPRESS_MS (0: no long press, the finger
-  touches at once), MOVE_THRESHOLD (front panel units, 1920 across) and
-  STICK_SPEED (1-100, default 20: 1000 pixels/s, 15 wheel notches/s at full
-  tilt). Mouse buttons click where the pointer is; the long press, where
-  the finger is.
+  it all (app 2.0.0-dev+; an older app opens one line); GYRO_PAUSE (the gyro
+  stops while it is held) and GYRO_HOLD (the gyro works only while it is
+  held), for a button, a rear corner or PS. Plus LONGPRESS_MS (0: no long
+  press, the finger touches at once), MOVE_THRESHOLD (front panel units,
+  1920 across), STICK_SPEED (1-100, default 20: 1000 pixels/s, 15 wheel
+  notches/s at full tilt), GYRO_SPEED_X and GYRO_SPEED_Y (1-100, default
+  20: pixels per degree turned, across and up and down). Mouse buttons click where the pointer is; the long press,
+  where the finger is.
 
 Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
   vitactl.py ls [PATH]                 list a folder (default ux0:)
@@ -2879,7 +2883,8 @@ CAST_MAP_FILE = os.path.join(os.environ.get("XDG_CONFIG_HOME") or
                              os.path.expanduser("~/.config"), "vitasync", "cast-map.conf")
 CAST_MAP_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "cast-map.example.conf")
-T_NONE, T_PAD, T_HAT, T_KEY, T_MOUSE, T_ON, T_POINTER, T_SCROLL, T_KEYBOARD = range(9)
+(T_NONE, T_PAD, T_HAT, T_KEY, T_MOUSE, T_ON, T_POINTER, T_SCROLL, T_KEYBOARD,
+ T_GYRO_PAUSE, T_GYRO_HOLD) = range(11)
 KEYBOARD_LINES = 1      # T_KEYBOARD's code: several lines (CAST_KEYBOARD_LINES)
 
 # The Vita's controls in the protocol's order (enum cast_src), with what
@@ -2891,11 +2896,17 @@ MAP_DEFAULTS = {
     "REAR_UL": "TL2", "REAR_UR": "TR2", "REAR_LL": "THUMBL", "REAR_LR": "THUMBR",
     "LONGPRESS": "MOUSE_RIGHT", "LSTICK": "on", "RSTICK": "on", "TOUCH": "on",
     "PS": "MODE",       # plugin build 168+, app 01.02+
+    "GYRO": "none",     # app 2.0.0-dev
 }
 MAP_SOURCES = list(MAP_DEFAULTS)
 MAP_ON_OFF = ("LSTICK", "RSTICK", "TOUCH")     # on or none; the sticks also MOUSE, SCROLL
 MAP_STICKS = ("LSTICK", "RSTICK")
 STICK_TARGETS = {"MOUSE": T_POINTER, "SCROLL": T_SCROLL}
+MAP_GYRO = "GYRO"                               # none or MOUSE
+GYRO_TARGETS = {"MOUSE": T_POINTER}
+# Button targets that steer the gyro (any control but the sticks, TOUCH,
+# LONGPRESS and GYRO itself); the control sends nothing to the PC.
+GYRO_BUTTON_TARGETS = {"GYRO_PAUSE": T_GYRO_PAUSE, "GYRO_HOLD": T_GYRO_HOLD}
 MAP_LABELS = {
     "CROSS": "Cross", "CIRCLE": "Circle", "TRIANGLE": "Triangle", "SQUARE": "Square",
     "L": "L", "R": "R", "SELECT": "SELECT", "START": "START",
@@ -2904,9 +2915,11 @@ MAP_LABELS = {
     "REAR_LL": "Rear touchpad, lower left", "REAR_LR": "Rear touchpad, lower right",
     "LONGPRESS": "Long press on the screen", "LSTICK": "Left stick",
     "RSTICK": "Right stick", "TOUCH": "Front touchscreen", "PS": "PS button",
+    "GYRO": "Gyroscope (turning the Vita)",
 }
 MAP_NUMBERS = {"LONGPRESS_MS": (500, 0, 5000), "MOVE_THRESHOLD": (40, 1, 1000),
-               "STICK_SPEED": (20, 1, 100)}
+               "STICK_SPEED": (20, 1, 100),
+               "GYRO_SPEED_X": (20, 1, 100), "GYRO_SPEED_Y": (20, 1, 100)}
 # Gamepad buttons: bit = HID button - 1 = Linux code - BTN_SOUTH.
 PAD_TARGETS = {"SOUTH": 0, "EAST": 1, "C": 2, "NORTH": 3, "WEST": 4, "Z": 5, "TL": 6,
                "TR": 7, "TL2": 8, "TR2": 9, "SELECT": 10, "START": 11, "MODE": 12,
@@ -2961,6 +2974,10 @@ def map_target(source, text):
     t = text.strip().upper().replace(" ", "")
     if t == "NONE":
         return (T_NONE, 0, 0)
+    if source == MAP_GYRO:
+        if t in GYRO_TARGETS:
+            return (GYRO_TARGETS[t], 0, 0)      # map_build sets the speed
+        raise ValueError("GYRO is none or MOUSE")
     if source in MAP_ON_OFF:
         if t == "ON":
             return (T_ON, 0, 0)
@@ -2968,6 +2985,10 @@ def map_target(source, text):
             return (STICK_TARGETS[t], 0, 0)     # map_build sets the speed
         raise ValueError(f"{source} is on, none" +
                          (", MOUSE or SCROLL" if source in MAP_STICKS else " or nothing else"))
+    if t in GYRO_BUTTON_TARGETS:
+        if source == "LONGPRESS":
+            raise ValueError(f"{t} is for a button, a rear corner or PS")
+        return (GYRO_BUTTON_TARGETS[t], 0, 0)
     if t in PAD_TARGETS:
         return (T_PAD, PAD_TARGETS[t], 0)
     if t in HAT_TARGETS:
@@ -2999,6 +3020,9 @@ def map_target_name(kind, code, mods):
         return "on"
     if kind == T_KEYBOARD:
         return "KEYBOARD_LINES" if code == KEYBOARD_LINES else "KEYBOARD"
+    for name, k in GYRO_BUTTON_TARGETS.items():
+        if kind == k:
+            return name
     for name, k in STICK_TARGETS.items():
         if kind == k:
             return name
@@ -3065,13 +3089,18 @@ def map_build(sections, profile, path=None, label=None):
             entry = map_target(key, value)
         except ValueError as e:
             raise VitaError(f"{where(num)}{key}: {e}")
-        if entry[0] in (T_POINTER, T_SCROLL):
+        if key == MAP_GYRO and entry[0] == T_POINTER:
+            # code: pixels per degree across; mods: up and down (app
+            # 2.0.0-dev reads mods, 0 meaning the same as code).
+            entry = (entry[0], numbers["GYRO_SPEED_X"], numbers["GYRO_SPEED_Y"])
+        elif entry[0] in (T_POINTER, T_SCROLL):
             entry = (entry[0], numbers["STICK_SPEED"], 0)
         entries.append(entry)
         text[key] = map_target_name(*entry)
     return {"name": label or profile, "profile": profile, "entries": entries, "text": text,
             "longpress_ms": numbers["LONGPRESS_MS"], "move": numbers["MOVE_THRESHOLD"],
-            "stick_speed": numbers["STICK_SPEED"]}
+            "stick_speed": numbers["STICK_SPEED"], "gyro_speed_x": numbers["GYRO_SPEED_X"],
+            "gyro_speed_y": numbers["GYRO_SPEED_Y"]}
 
 
 def map_load(spec=None):
@@ -3110,7 +3139,9 @@ def map_print(m):
         print(f"  {key:<10} {m['text'][key]:<22} {MAP_LABELS[key]}")
     print(f"  LONGPRESS_MS = {m['longpress_ms']}" +
           (" (no long press)" if not m["longpress_ms"] else "") +
-          f", MOVE_THRESHOLD = {m['move']}, STICK_SPEED = {m.get('stick_speed', 20)}")
+          f", MOVE_THRESHOLD = {m['move']}, STICK_SPEED = {m.get('stick_speed', 20)}"
+          f", GYRO_SPEED_X = {m.get('gyro_speed_x', 20)}"
+          f", GYRO_SPEED_Y = {m.get('gyro_speed_y', 20)}")
 
 
 # The text typed on the Vita's keyboard (target KEYBOARD) reaches the PC as
@@ -3344,7 +3375,9 @@ def learn_map():
     return {"name": "learn", "profile": "learn", "spec": "learn", "entries": entries,
             "text": {k: map_target_name(*e) for k, e in zip(MAP_SOURCES, entries)},
             "longpress_ms": MAP_NUMBERS["LONGPRESS_MS"][0], "move": MAP_NUMBERS["MOVE_THRESHOLD"][0],
-            "stick_speed": MAP_NUMBERS["STICK_SPEED"][0]}
+            "stick_speed": MAP_NUMBERS["STICK_SPEED"][0],
+            "gyro_speed_x": MAP_NUMBERS["GYRO_SPEED_X"][0],
+            "gyro_speed_y": MAP_NUMBERS["GYRO_SPEED_Y"][0]}
 
 
 def find_vita_js():

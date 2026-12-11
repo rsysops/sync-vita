@@ -282,6 +282,24 @@ screen), then:
   `--kbd-layout fr|us`. On fr, accents come through as on the PC (é, è, à,
   ç, ù, then ^ or ¨ before a vowel); characters the layout has no key for
   are skipped. Leave Caps Lock off on the PC.
+- **Aiming with the gyroscope:** `GYRO = MOUSE` moves the pointer as the
+  Vita turns: turn it right and the pointer goes right, tilt the top
+  towards you and it goes up (app 2.0.0-dev+). `GYRO_SPEED_X` and
+  `GYRO_SPEED_Y` set the speed across and up and down, 1 to 100 pixels per
+  degree (default 20: a 10° turn moves it 200 pixels). A control mapped to
+  `GYRO_HOLD` turns the gyro on only while it's held, so the Vita can be
+  brought back without moving the pointer; one mapped to `GYRO_PAUSE`
+  stops it while held. Either can be a button, a rear touchpad corner or
+  PS, and the PC sees nothing of it. The example's `gyro` profile aims
+  while L is held and clicks with R:
+
+  ```ini
+  [desktop]
+  REAR_UL = GYRO_HOLD      # a finger on the back, upper left, to aim
+  GYRO = MOUSE
+  GYRO_SPEED_X = 10
+  GYRO_SPEED_Y = 5
+  ```
 - **On the Vita:** hold START + SELECT for 1 s to quit the app (the PC sees
   those presses too, unless the map turns them off). While pictures come,
   the PS button goes to the PC only (`MODE` by default, Steam's guide

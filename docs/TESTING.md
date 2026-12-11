@@ -83,6 +83,7 @@ The last run each test passed in, filled in after each run (see
 | C20 | 2026-12-11 | dac8c66 | 200 |
 | C21 | 2026-12-11 | dac8c66 | 200 |
 | C22 | 2026-12-11 | d7e2134 | 200 |
+| C23 | — | — | — |
 
 ## How to use it
 
@@ -821,6 +822,28 @@ Commits: the `KEYBOARD_LINES` one.
   lines") for △.
 - **Record:** the text that came out, the log lines.
 
+### C23. The gyroscope moves the pointer (semi)
+
+Commits: the `GYRO` one.
+
+- **Do:** `cast start` on the desktop with a map file whose `[default]`
+  is the example's `desktop` profile plus `GYRO = MOUSE`,
+  `REAR_UL = GYRO_HOLD`, `GYRO_SPEED_X = 10` and `GYRO_SPEED_Y = 5`. A
+  finger on the upper left of the rear touchpad, turn the Vita right and
+  left, then tilt its top towards you and away; lift the finger, turn it
+  again. Hold it still with the finger on for a few seconds. Then move the
+  pointer with the right stick and scroll with the left one. Last,
+  `cast map` the same file with `REAR_UL = GYRO_PAUSE`.
+- **Pass:** with the finger on, turning right moves the pointer right and
+  tilting the top towards you moves it up, half as fast up and down as
+  across; held still, it doesn't creep. With the finger off it stays put.
+  The sticks still move the pointer and scroll. With GYRO_PAUSE, the gyro
+  moves the pointer until the finger touches. `cast map --show` lists
+  `GYRO MOUSE` and both speeds. The app's log has "input: motion sampling
+  0x00000000 ..." and "gyro: turned x ..., y ..., z ... (units)" lines
+  each time the finger lifts.
+- **Record:** how the pointer moved, the log lines.
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272), about 51 in a
@@ -861,12 +884,12 @@ Commits: the `KEYBOARD_LINES` one.
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22, C23 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
-| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C22 |
+| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C23 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |
 

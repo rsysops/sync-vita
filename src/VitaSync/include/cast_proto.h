@@ -25,7 +25,9 @@
  *           is typed.
  * KEYMAP and the KEYBOARD target concern only the app and vitactl.py: the
  * plugin passes every message through whatever its type, so they kept
- * protocol 5 (an older app ignores both).
+ * protocol 5 (an older app ignores both). So did the GYRO source and the
+ * GYRO_PAUSE and GYRO_HOLD targets (app 2.0.0-dev): an older app drops
+ * the map entries past its own count, and ignores kinds it doesn't know.
  * seq counts every message the PC sends; a gap means some were dropped.
  * pts_us: the PC's monotonic clock when the message was made.
  *
@@ -239,6 +241,8 @@ enum cast_src {
 	CAST_SRC_LSTICK, CAST_SRC_RSTICK,	/* ON, NONE, POINTER or SCROLL */
 	CAST_SRC_TOUCH,				/* ON or NONE */
 	CAST_SRC_PS,		/* plugin build 168+, app 01.02+ */
+	CAST_SRC_GYRO,		/* turning the Vita: NONE or POINTER, code and mods the
+				 * speed across and up and down (app 2.0.0-dev) */
 	CAST_SRC_COUNT
 };
 
@@ -249,10 +253,13 @@ enum cast_target_kind {
 	CAST_T_KEY	= 3,	/* code: HID usage (page 7), mods: as the keyboard report */
 	CAST_T_MOUSE	= 4,	/* code: CAST_MOUSE_* */
 	CAST_T_ON	= 5,	/* sticks and front touch: as themselves */
-	CAST_T_POINTER	= 6,	/* a stick moves the relative mouse; code: speed 1-100 */
+	CAST_T_POINTER	= 6,	/* a stick or the gyro moves the relative mouse; code:
+				 * speed 1-100 */
 	CAST_T_SCROLL	= 7,	/* a stick's up/down turns the wheel; code: speed 1-100 */
 	CAST_T_KEYBOARD	= 8,	/* a press opens the Vita's keyboard; OK types its text;
 				 * code: 0 one line, CAST_KEYBOARD_LINES several */
+	CAST_T_GYRO_PAUSE = 9,	/* the gyro does nothing while it is held */
+	CAST_T_GYRO_HOLD = 10,	/* the gyro works only while it (or another) is held */
 };
 
 /* CAST_T_KEYBOARD's code (app 2.0.0-dev): a multi-line keyboard, whose ↵

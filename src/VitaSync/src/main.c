@@ -509,16 +509,16 @@ static void touch_hooks_remove(void)
 	touch_hooks_installed = 0;
 }
 
-/* Stick emulation replaces both sticks at once, so it is only set while
- * the PC moves a stick (anything but 128,128): button-only input leaves the
- * console's own sticks alone. During a stick injection, the stick asked for
- * gets exactly the PC's values and the other one keeps the console's own,
- * last read by uvc_thread while no stick emulation ran (pc_real_sticks_update).
- * Until build 121, every report set both sticks and the release forced
- * 128,128 (user) and 0,0 (kernel) for 4 samples: games saw a nudge. */
+/* The firmware adds the emulated sticks to the console's own, as distances
+ * from 128 (seen 2026-12-12: at rest at 122, an injected 255 reads 249, and
+ * an injected 122 reads 116). So 128 leaves a stick to the user, and the
+ * stick the PC doesn't move gets 128. Builds 123 to 200 meant to pass that
+ * one's own value instead, which would have counted it twice; they passed
+ * 128 all the same, their reads being digital (see uvc_thread).
+ * The emulation is only set while the PC moves a stick (anything but
+ * 128,128). Until build 121, the release forced 128,128 (user) and 0,0
+ * (kernel) for 4 samples: games saw a nudge. */
 static volatile int pc_analog_on;
-static volatile unsigned char pc_real_lx = 128, pc_real_ly = 128;
-static volatile unsigned char pc_real_rx = 128, pc_real_ry = 128;
 
 /* uiMake 0: the slot stops at once (nothing is forced afterwards). If the
  * firmware ignored it, the slot would still expire after the 2 samples
@@ -532,20 +532,6 @@ static void pc_analog_off(void)
 	                           128, 128, 128, 128, 0);
 }
 
-/* uvc_thread only (thread context): the console's own sticks. */
-static void pc_real_sticks_update(void)
-{
-	SceCtrlData pad;
-
-	if (pc_analog_on)
-		return;
-	memset(&pad, 0, sizeof(pad));
-	if (ksceCtrlPeekBufferPositive(0, &pad, 1) < 0 || pc_analog_on)
-		return;
-	pc_real_lx = pad.lx; pc_real_ly = pad.ly;
-	pc_real_rx = pad.rx; pc_real_ry = pad.ry;
-}
-
 static void pc_control_apply(void)
 {
     int ret_a, ret_b;
@@ -557,15 +543,9 @@ static void pc_control_apply(void)
     /* Separate slots: writing the analog emulation into the same slot as
      * the buttons appears to wipe the button part of the slot. */
     {
-        int left = pc_lx != 128 || pc_ly != 128;
-        int right = pc_rx != 128 || pc_ry != 128;
+        unsigned char lx = pc_lx, ly = pc_ly, rx = pc_rx, ry = pc_ry;
 
-        if (left || right) {
-            unsigned char lx = left ? pc_lx : pc_real_lx;
-            unsigned char ly = left ? pc_ly : pc_real_ly;
-            unsigned char rx = right ? pc_rx : pc_real_rx;
-            unsigned char ry = right ? pc_ry : pc_real_ry;
-
+        if (lx != 128 || ly != 128 || rx != 128 || ry != 128) {
             pc_analog_on = 1;
             ret_a = ksceCtrlSetAnalogEmulation(0, 0, lx, ly, rx, ry,
                                                lx, ly, rx, ry, 2);
@@ -3531,6 +3511,9 @@ static int uvc_thread(SceSize args, void *argp)
 
 	stream = 0;
 	DLOG("uvc_thread: started\n");
+	/* For the heartbeat's sticks: in SceCtrl's default digital mode they
+	 * always read 128. */
+	DCALL(ksceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE));
 	/* Retaking the port is only armed once the boot takeover worked and
 	 * the reference states could be read. */
 	if (DCALL(uvc_start()) == 0)
@@ -3580,7 +3563,6 @@ static int uvc_thread(SceSize args, void *argp)
 		/* Re-apply the emulated pad continuously: the emulation
 		 * expires after uiMake sampling counts. Must run from real
 		 * thread context, not from the vblank callback. */
-		pc_real_sticks_update();
 		pc_control_apply();
 
 		SceUInt64 now = ksceKernelGetSystemTimeWide();

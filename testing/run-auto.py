@@ -347,8 +347,19 @@ def t_i1(ctx):
     return LOOK, f"look at {', '.join(os.path.basename(x) for x in (a, b, c))}: page, page back, volume bar"
 
 
+def sticks_seen(text):
+    """(left X, left Y, right X, right Y), emulation on, from a `status`."""
+    m = re.search(r"sticks L (\d+),(\d+) R (\d+),(\d+) \(stick emulation (\w+)\)", text)
+    return (tuple(int(v) for v in m.groups()[:4]), m.group(5) == "on") if m else (None, None)
+
+
+def near(a, b, within):
+    return bool(a and b) and all(abs(x - y) <= within for x, y in zip(a, b))
+
+
 @test("I2", "Buttons held, sticks left alone", quick=True)
 def t_i2(ctx):
+    rest, _ = sticks_seen(status())    # may be off centre
     p = vc_bg("hold", "L", "1500")
     time.sleep(0.8)
     during = status()
@@ -358,9 +369,10 @@ def t_i2(ctx):
     seen = re.search(r"console sees: ([^;]*); sticks L (\d+),(\d+) R (\d+),(\d+)", during)
     held = re.search(r"held by vitactl: ([^;]*); front touch (\w+), rear touch (\w+)", after)
     ok = (seen and "L" in seen.group(1).split()
-          and all(abs(int(v) - 128) <= 12 for v in seen.groups()[1:])
+          and near(sticks_seen(during)[0], rest, 12)
           and held and held.group(1) == "none" and held.groups()[1:] == ("up", "up"))
-    return (PASS if ok else FAIL), (f"during: {seen.group(0) if seen else '?'}; after: "
+    return (PASS if ok else FAIL), (f"sticks before: {rest}; during: "
+                                    f"{seen.group(0) if seen else '?'}; after: "
                                     f"{held.group(0) if held else '?'}")
 
 
@@ -416,6 +428,30 @@ def t_i5(ctx):
         f"L: {seen.group(0) if seen else '?'}; front touch {down.group(1) if down else '?'}, "
         f"{n_reads} reads patched; reports {before} -> {received(after)}; after: "
         f"{held.group(0) if held else '?'}")
+
+
+@test("I6", "status sees the sticks")
+def t_i6(ctx):
+    rest, _ = sticks_seen(status())
+    if not rest:
+        return FAIL, "no stick values in status"
+    ok, res = True, [f"before {rest}"]
+    for stick, x, y in (("L", 255, 0), ("R", 0, 255)):
+        p = vc_bg("stick", stick, x, y, "1500")
+        time.sleep(0.8)
+        seen, on = sticks_seen(status())
+        p.wait()
+        time.sleep(0.8)    # a heartbeat from after the release
+        after, still = sticks_seen(status())
+        moved, other = (slice(0, 2), slice(2, 4)) if stick == "L" else (slice(2, 4), slice(0, 2))
+        # The firmware adds the injected stick to the real one, seldom at
+        # 128 at rest. The other one counted twice would be a failure.
+        want = [min(255, max(0, v + r - 128)) for v, r in zip((x, y), rest[moved])]
+        ok = (ok and seen and on and near(seen[moved], want, 3)
+              and near(seen[other], rest[other], 3)
+              and near(after, rest, 3) and not still)
+        res.append(f"stick {stick} {x} {y}: {seen}, emulation {'on' if on else 'off'}; after {after}")
+    return (PASS if ok else FAIL), "; ".join(res)
 
 
 # ---- F: files over USB ----

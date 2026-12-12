@@ -53,6 +53,8 @@ The last run each test passed in, filled in after each run (see
 | I3 | 2026-12-12 | bd4ee8c | 200 |
 | I4 | 2026-12-08 | c33fcdf | 162 |
 | I5 | 2026-12-12 | bd4ee8c | 200 |
+| I6 | — | — | — |
+| I7 | — | — | — |
 | F1 | 2026-12-12 | a7dacde | 200 |
 | F2 | 2026-12-12 | 9f37c1f | 200 |
 | F3 | 2026-12-12 | 9f37c1f | 200 |
@@ -355,9 +357,11 @@ Commits: 96f82a3, 1b049fe.
 
 Commits: 96f82a3, 1d83696.
 
-- **Do:** `hold L 1500`, `status` during it and after.
-- **Pass:** during: "console sees: L", both sticks at 128 (±12); after:
-  nothing held, front and rear touch up.
+- **Do:** `status`, then `hold L 1500`, `status` during it and after. Hands
+  off the sticks.
+- **Pass:** during: "console sees: L", both sticks where they were before
+  (±12; at rest they may be off 128); after: nothing held, front and rear
+  touch up.
 - **Record:** both lines.
 
 ### I3. Front and rear touch (auto)
@@ -393,6 +397,24 @@ as a Feature report (`testing/ep0_input.py`, `HIDIOCSFEATURE`).
   patched, "reports received" going up; after: nothing held, both touches
   up.
 - **Record:** the lines.
+
+### I6. `status` sees the sticks (auto)
+
+- **Do:** `status`, then `stick L 255 0 1500` and `stick R 0 255 1500`,
+  `status` during each and after. Hands off the sticks.
+- **Pass:** during: the moved stick at those values plus its distance from
+  128 at rest (±3: the firmware adds the two; at rest at 122, 255 gives
+  249), the other where it was before (±3), "stick emulation on"; after:
+  both back (±3), emulation off.
+- **Record:** the values.
+
+### I7. The other stick stays the user's (semi)
+
+- **Do:** the user holds the left stick about halfway to the right;
+  `status`. Still holding it, `stick R 255 128 1500` and `status` during it.
+- **Pass:** `status` shows the left stick where it's held, both times (not
+  twice as far the second time); the right one near 255,128 the second time.
+- **Record:** both lines.
 
 ## F: files over USB
 
@@ -997,9 +1019,6 @@ Needs no `test.h264` in `ux0:data/VitaSyncCast/`: the app would play it.
 - **Cast counters:** drops "(no app)"
   while the app is closed or in the background, including the half second
   before the plugin counts it gone.
-- **`status`'s stick values** stay at 128 while `vitactl.py stick` runs,
-  even with an app reading the sticks; the app does get them (C4 sees them
-  on the PC). TODO.md.
 - **"N bad" in the cast counters** after `cast --bench` (C1): the bench's
   blocks aren't messages.
 - **`status` right after `cast map`** may show the old map for up to 0.5 s
@@ -1017,7 +1036,7 @@ Needs no `test.h264` in `ux0:data/VitaSyncCast/`: the app would play it.
 
 | changed | tests |
 |---|---|
-| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, B5, V1 to V5, I1 to I3, I5, Y4, the quick pass |
+| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, B5, V1 to V5, I1 to I3, I5 to I7, Y4, the quick pass |
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
@@ -1025,7 +1044,7 @@ Needs no `test.h264` in `ux0:data/VitaSyncCast/`: the app would play it.
 | `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C26 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
-| `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
+| `src/linux/vitactl.py`: input commands | I1 to I4, I6, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
 | `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25 |
 | `src/linux/70-vitasync.rules` | B2, F1, C24 |

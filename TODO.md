@@ -139,9 +139,6 @@ and wheel. Still to do:
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.
-- **`status`'s sticks** stay at 128,128 during `vitactl.py stick`, even with
-  an app reading them, though the app gets them (C4). The heartbeat's
-  stick bytes (13-16) come from another read than the app's?
 - **Wayland:** screen capture is X11 only (`x11grab`); the keyboard's
   layout comes from `setxkbmap` (X11), else `--kbd-layout`.
 - **The Vita's keyboard** (target KEYBOARD) hides the PC's picture while

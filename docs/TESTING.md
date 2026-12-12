@@ -64,28 +64,28 @@ The last run each test passed in, filled in after each run (see
 | Y4 | 2026-12-12 | 9f37c1f | 200 |
 | C1 | 2026-12-12 | 1965fbc | 200 |
 | C2 | 2026-12-12 | 1965fbc | 200 |
-| C3 | 2026-12-12 | 9f37c1f | 200 |
+| C3 | 2026-12-12 | 8c4d362 | 200 |
 | C4 | 2026-12-12 | 1965fbc | 200 |
 | C5 | 2026-12-12 | 1965fbc | 200 |
 | C6 | 2026-12-12 | 1965fbc | 200 |
 | C7 | 2026-12-12 | 1965fbc | 200 |
 | C8 | 2026-12-12 | 1965fbc | 200 |
-| C9 | 2026-12-12 | 9f37c1f | 200 |
-| C10 | 2026-12-12 | 9f37c1f | 200 |
-| C11 | 2026-12-12 | 9f37c1f | 200 |
-| C12 | 2026-12-08 | c33fcdf | 162 |
+| C9 | 2026-12-12 | 8c4d362 | 200 |
+| C10 | 2026-12-12 | 8c4d362 | 200 |
+| C11 | 2026-12-12 | 8c4d362 | 200 |
+| C12 | 2026-12-12 | 8c4d362 | 200 |
 | C13 | 2026-12-08 | c33fcdf | 162 |
 | C14 | 2026-12-08 | c33fcdf | 162 |
 | C15 | 2026-12-08 | e45982d | 162 |
 | C16 | 2026-12-08 | 0dcf032 | 162 |
-| C17 | 2026-12-09 | 10c41a9 | 168 |
+| C17 | 2026-12-12 | 8c4d362 | 200 |
 | C18 | 2026-12-09 | 2e906ad | 171 |
 | C19 | 2026-12-12 | 1965fbc | 200 |
 | C20 | 2026-12-12 | 9f37c1f | 200 |
 | C21 | 2026-12-11 | dac8c66 | 200 |
 | C22 | 2026-12-11 | d7e2134 | 200 |
 | C23 | 2026-12-11 | ec46533 | 200 |
-| C24 | 2026-12-12 | 1e38e42 | 200 |
+| C24 | 2026-12-12 | b62c2a4 | 200 |
 
 ## How to use it
 
@@ -645,12 +645,12 @@ Commits: 31971b9, ac3b73c, 02a55bf.
 Commits: 02a55bf, 29988a8.
 
 - **Do:** with a cast and `testing/hid_events.py 15 --pad` running, the
-  user holds × and presses PS (the app goes to the background), lets go of
-  ×, then comes back to the app.
-- **Pass:** within about 0.3 s of PS, a gamepad report with no button
-  (the plugin releases everything when the app stops sending); the cast
-  goes on after coming back (the map is sent again: the cast's log says
-  "app back").
+  user holds ×, then START + SELECT for 1 s as well (the app quits), and
+  only then lets go; then opens the app again. (Until build 162 this was
+  done with PS, which goes to the PC during a cast since build 168.)
+- **Pass:** when the app quits, one gamepad report with no button, with
+  every button released at once; the cast goes on after coming back (the
+  map is sent again: the cast's log says "app back").
 - **Then, the counters:** PS is locked while pictures come, so the app
   goes to the background just before a cast starts: `cast stop`, wait
   3 s, then `$VITACTL press PS & sleep 0.1; $VITACTL cast start --test`.
@@ -882,7 +882,7 @@ the Vita until the finger touched. Held still, 10 s windows logged
 
 ### C24. The gyroscope as a DualShock 4 (semi)
 
-Commits: the `GYRO = PAD` one.
+Commits: 1e38e42, b62c2a4 (axes).
 
 - **Before:** the udev rule of this version installed, and `/dev/uhid`
   open to the user (`getfacl /dev/uhid`; `sudo modprobe uhid` if not).
@@ -896,7 +896,9 @@ Commits: the `GYRO = PAD` one.
   `cast stop`.
 - **Pass:** `journalctl -k` has "Registered DualShock4 controller" and no
   error. Flat on the table, the three speeds stay within about 1 °/s of 0.
-  Each movement moves its own bar (pitch, yaw, roll), with no jump. With
+  Each movement moves its own bar (tilting: pitch, the first; turning:
+  yaw, the second; rolling: roll, the third), the right way, with no
+  jump. With
   the finger on the back, all three read 0. The buttons and sticks show on
   the PS4 controller, and nothing on "SONY PSVita". `status` has "virtual
   DS4: N reports, N with motion; generic gamepad grabbed". The app's log
@@ -915,7 +917,9 @@ each movement; 16,067 reports, none with a repeated timestamp, at rest
 under about 1 °/s (one peak at 2.8), and 0 with the finger on the back.
 Steam's SDL 3.4 read the same motion (gravity 9.73 m/s²). The buttons and
 sticks were read on the DualShock 4's event device the day before, with
-the same mapping code.
+the same mapping code. That run missed that yaw and roll were swapped:
+noticed later that day, fixed in b62c2a4 (lying flat, gravity is on the
+DualShock 4's y).
 
 ## Normal, not failures
 

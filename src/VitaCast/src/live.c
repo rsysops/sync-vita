@@ -41,6 +41,13 @@ static unsigned char msg_buf[CAST_PAYLOAD_MAX];
 /* Reader's counters. */
 static volatile uint32_t st_dropped, st_audio_msgs;
 
+/* Signalled when the reader starts and stops skipping pictures for want of
+ * a keyframe (live_wait_drop). */
+static SceUID drop_sema = -1;
+static int key_wait;			/* skipping now (reader only, as below) */
+static SceUInt64 key_wait_start;
+static uint32_t key_wait_dropped;	/* st_dropped before the first skip */
+
 static unsigned char *au_slot(uint32_t n)
 {
 	return au_mem + (n % AU_SLOTS) * AU_SLOT_MAX;
@@ -52,6 +59,31 @@ static void au_commit(unsigned int len)
 	__sync_synchronize();
 	au_tail++;
 	sceKernelSignalSema(au_sema, 1);
+}
+
+/* Counts something skipped. The first one tells the main thread, so that the
+ * PC knows at once and makes a keyframe. */
+static void count_drop(void)
+{
+	st_dropped++;
+	if (key_wait)
+		return;
+	key_wait = 1;
+	key_wait_start = now_us();
+	key_wait_dropped = st_dropped - 1;
+	sceKernelSignalSema(drop_sema, 1);
+}
+
+/* The keyframe came: told too, so that the PC sees the count stop growing. */
+static void end_key_wait(void)
+{
+	if (!key_wait)
+		return;
+	key_wait = 0;
+	log_line("picture back after %u ms, %u skipped",
+		 (unsigned int)((now_us() - key_wait_start) / 1000),
+		 (unsigned int)(st_dropped - key_wait_dropped));
+	sceKernelSignalSema(drop_sema, 1);
 }
 
 /* Returns whether the sound can be played (as audio.c takes it). */
@@ -99,7 +131,7 @@ static int reader(SceSize args, void *argp)
 		stream_on = info.type != CAST_MSG_STOP;
 		if (have_seq && info.seq != last_seq + 1) {
 			log_line("gap: seq %u after %u", info.seq, last_seq);
-			st_dropped++;
+			count_drop();
 			waiting_key = 1;
 			au_fill = 0;
 			skipping = 0;
@@ -117,6 +149,7 @@ static int reader(SceSize args, void *argp)
 			waiting_key = 1;
 			skipping = 0;
 			have_seq = 0;
+			key_wait = 0;	/* the next cast starts with a keyframe */
 			audio_flush();
 			if (au_tail - au_head < AU_SLOTS)
 				au_commit(0);
@@ -136,7 +169,7 @@ static int reader(SceSize args, void *argp)
 				skipping = (waiting_key && !(info.flags & CAST_F_KEYFRAME)) ||
 					   au_tail - au_head >= AU_SLOTS;
 				if (skipping) {
-					st_dropped++;
+					count_drop();
 					waiting_key = 1;
 				}
 			}
@@ -145,7 +178,7 @@ static int reader(SceSize args, void *argp)
 					log_line("access unit over %u bytes: dropped", AU_SLOT_MAX);
 					skipping = 1;
 					waiting_key = 1;
-					st_dropped++;
+					count_drop();
 				} else {
 					memcpy(au_slot(au_tail) + au_fill, msg_buf, n);
 				}
@@ -155,6 +188,7 @@ static int reader(SceSize args, void *argp)
 				break;
 			if (!skipping) {
 				waiting_key = 0;
+				end_key_wait();
 				au_commit(au_fill);
 			}
 			au_fill = 0;
@@ -230,6 +264,9 @@ int live_start(void)
 	au_sema = sceKernelCreateSema("vsc_aus", 0, 0, AU_SLOTS, NULL);
 	if (au_sema < 0)
 		return au_sema;
+	drop_sema = sceKernelCreateSema("vsc_drop", 0, 0, 16, NULL);
+	if (drop_sema < 0)
+		return drop_sema;
 	quit = 0;
 	/* Priorities: sound (audio.c) 64, reader 70, decoder 80. */
 	reader_thread = sceKernelCreateThread("vsc_reader", reader, 70, 0x4000, 0, 0, NULL);
@@ -255,6 +292,9 @@ void live_stop(void)
 	if (au_sema >= 0)
 		sceKernelDeleteSema(au_sema);
 	au_sema = -1;
+	if (drop_sema >= 0)
+		sceKernelDeleteSema(drop_sema);
+	drop_sema = -1;
 	if (au_uid >= 0)
 		sceKernelFreeMemBlock(au_uid);
 	au_uid = -1;
@@ -263,6 +303,20 @@ void live_stop(void)
 int live_streaming(void)
 {
 	return stream_on && now_us() - last_msg < 1000 * 1000;
+}
+
+int live_wait_drop(unsigned int timeout_us, uint32_t *dropped)
+{
+	SceUInt timeout = timeout_us;
+
+	if (drop_sema < 0) {
+		sceKernelDelayThread(timeout_us);
+		return 0;
+	}
+	if (sceKernelWaitSema(drop_sema, 1, &timeout) < 0)
+		return 0;
+	*dropped = st_dropped;
+	return 1;
 }
 
 void live_get_stats(struct vsc_app_stats *rep)

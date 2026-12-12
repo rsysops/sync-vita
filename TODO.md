@@ -138,10 +138,6 @@ and wheel. Still to do:
   feels further behind. The Vita's decoder accounts for only 2 to 3
   frames (33-50 ms) of the picture's lag in a cast (the app's log, "live
   decoder", 2026-12-10): the rest is capture, encoding, USB and display.
-- **After a drop, the picture waits for the next keyframe** (one per second,
-  `-g` = the frame rate): up to 1 s frozen. A keyframe request back to the
-  PC (e.g. in the app's counters, read every 0.5 s) would need an encoder
-  that can be asked for one; or try intra refresh.
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.

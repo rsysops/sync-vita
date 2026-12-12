@@ -797,6 +797,40 @@ def t_c10(ctx):
                                     f"{vitactl.CAST_AV_OFFSET_MS} ms)")
 
 
+C25_LOSSES = 8
+C25_MAX_MS = 400
+
+
+@test("C25", "A lost picture comes back at once", app=True)
+def t_c25(ctx):
+    start_cast(ctx, "--test", "--map", ctx["default_map"])
+    time.sleep(3)
+    a = cast_state()
+    if not a or not a["app"]:
+        return FAIL, "the app doesn't read the cast"
+    if not a["key_requests"]["supported"]:
+        return SKIP, "this ffmpeg can't be asked for a keyframe (6.1 or newer needed)"
+    for i in range(C25_LOSSES):
+        vc_ok("cast", "_drop")
+        time.sleep(1.1 + 0.13 * i)      # anywhere between two regular keyframes
+    b = cast_state()
+    time.sleep(5)
+    c = cast_state()
+    if not b or not c:
+        return FAIL, "no cast counters"
+    lost = b["lost_ms"]
+    asked = b["key_requests"]["asked"] - a["key_requests"]["asked"]
+    quiet = c["key_requests"]["asked"] - b["key_requests"]["asked"]
+    shown = (c["app_stats"]["shown"] - b["app_stats"]["shown"]) / (c["time"] - b["time"])
+    errors = c["app_stats"]["errors"] - a["app_stats"]["errors"]
+    # A loss just before a regular keyframe may need no request.
+    ok = (len(lost) == C25_LOSSES and max(lost) <= C25_MAX_MS and asked >= C25_LOSSES - 2
+          and quiet == 0 and errors == 0 and shown >= 55)
+    return (PASS if ok else FAIL), (f"{len(lost)} of {C25_LOSSES} losses, keyframe after "
+                                    f"{', '.join(map(str, lost))} ms; {asked} asked for, then {quiet} "
+                                    f"in 5 quiet s; {errors} decode errors, {shown:.1f} shown/s")
+
+
 @test("C19", "The app's version", quick=True, app=True)
 def t_c19(ctx):
     st = cast_state() or start_cast(ctx, "--test", "--map", ctx["default_map"])

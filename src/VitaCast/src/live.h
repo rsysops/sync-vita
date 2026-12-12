@@ -20,4 +20,9 @@ int live_streaming(void);
  * report period: the decode average and maximum restart each call. */
 void live_get_stats(struct vsc_app_stats *out);
 
+/* Waits up to timeout_us for the reader to start or stop skipping pictures
+ * for want of a keyframe. 1: it did, and dropped is its count now (report
+ * it at once: the PC answers with a keyframe). 0: nothing happened. */
+int live_wait_drop(unsigned int timeout_us, uint32_t *dropped);
+
 #endif

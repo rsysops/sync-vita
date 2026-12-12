@@ -456,7 +456,9 @@ is one command.
   found no cast in the plugin, and no test file to play instead. `status`
   must show plugin build 153 or newer.
 - **The cast picture freezes for up to a second** after the app was in the
-  background: it waits for the next keyframe, one per second.
+  background: it waits for the next keyframe. With ffmpeg 6.1 or newer on the
+  PC, the app asks for one and gets it in about 0.2 s; with an older one they
+  come once a second (`status` says so).
 
 Open problems are listed in [TODO.md](TODO.md).
 

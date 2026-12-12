@@ -177,6 +177,21 @@ static void log_decoder(void)
 		 vs.delay_last, vs.delay_min, vs.delay_max);
 }
 
+/* Until the next report, passing on at once what the PC should know sooner.
+ * Only the drop count: the rest (averages, pictures shown) is per period. */
+static void wait_report(struct vsc_app_stats *rep)
+{
+	SceUInt64 until = now_us() + REPORT_US, now;
+	uint32_t dropped;
+
+	while ((now = now_us()) < until) {
+		if (live_wait_drop((unsigned int)(until - now), &dropped)) {
+			rep->dropped = dropped;
+			vsc_report(rep);
+		}
+	}
+}
+
 static void play_live(void)
 {
 	struct vsc_app_stats rep;
@@ -235,7 +250,7 @@ static void play_live(void)
 				sceKernelDelayThread(SCREEN_TICK_US);
 			}
 		} else {
-			sceKernelDelayThread(REPORT_US);
+			wait_report(&rep);
 		}
 	}
 	kbd_stop();

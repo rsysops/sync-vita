@@ -86,6 +86,7 @@ The last run each test passed in, filled in after each run (see
 | C22 | 2026-12-11 | d7e2134 | 200 |
 | C23 | 2026-12-11 | ec46533 | 200 |
 | C24 | 2026-12-12 | b62c2a4 | 200 |
+| C25 | — | | |
 
 ## How to use it
 
@@ -659,6 +660,8 @@ Commits: 02a55bf, 29988a8.
   read it again 4 s later. If the app stayed in front (PS lost the race
   to the cast's first message), try again. Do it five times.
 - **Pass:** "queue full" stays at 0, away and back; only "no app" grows.
+  Back, `status` has one keyframe asked for by the Vita (ffmpeg 6.1 and
+  newer), sent within 400 ms.
 - **Record:** the reports' times; the counters of each round.
 
 ### C13. On the desktop, by hand (semi)
@@ -921,6 +924,18 @@ the same mapping code. That run missed that yaw and roll were swapped:
 noticed later that day, fixed in b62c2a4 (lying flat, gravity is on the
 DualShock 4's y).
 
+### C25. A lost picture comes back at once (auto)
+
+- **Do:** `cast start --test`, then 8 times `cast _drop` (the cast holds back
+  one access unit and skips its number: the app sees a lost message), 1.1
+  to 2 s apart; then 5 s with nothing lost.
+- **Pass:** each time a keyframe leaves the PC within 400 ms of the loss (they
+  come once a second without a request), at least 6 of the 8 asked for; no
+  request in the quiet 5 s, no decode error, at least 55 pictures shown a
+  second. Skipped with an ffmpeg older than 6.1.
+- **Record:** the delays. The app's log has its side: "gap: seq N after N",
+  then "picture back after N ms, N skipped".
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272), about 51 in a
@@ -960,13 +975,13 @@ DualShock 4's y).
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
-| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19, C24 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C24 |
+| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19, C24, C25 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C25 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
-| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C24 |
+| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25 |
 | `src/linux/70-vitasync.rules` | B2, F1, C24 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |

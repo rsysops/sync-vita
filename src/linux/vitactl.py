@@ -2236,7 +2236,9 @@ def run_file_command(cmd, args):
 # pipe, 48 kHz stereo 16-bit, and goes out in 20 ms AUDIO messages: from a
 # null sink "PSVita" (psvita_cast, loaded while casting the screen), the
 # file's own sound, or beeps with --test. The Vita's counters land in
-# cast.json in the state folder every 0.5 s, for `status`.
+# cast.json in the state folder every 0.5 s, for `status`; they are read
+# every 0.1 s, to make a keyframe as soon as the app waits for one
+# (KeyframeAsker).
 
 CAST_IF = 6
 CAST_REQ_STATS = 0x01
@@ -2398,15 +2400,41 @@ def has_audio_stream(path):
     return bool(out.strip())
 
 
-def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, also_local=False):
+# A keyframe on request. ffmpeg has no command for it, but it takes filter
+# commands on its stdin: KeyframeAsker shifts the pictures' timestamps by
+# KEY_SHIFT_S (the setpts filter named "key"), and -force_key_frames makes a
+# keyframe of the first picture whose timestamp isn't where the shift before
+# put it. Nothing else reads the timestamps: the stream out has none.
+# Measured 2026-12-12 with ffmpeg 6.1.1, x264 and VAAPI: the keyframe came
+# 21 to 135 ms after the request (ffmpeg reads its stdin every 100 ms).
+KEY_SHIFT_S = 0.003
+KEY_SHIFTS = 3          # shifts of 0, 1 and 2 times that, in turn: under a frame's time
+
+
+def ffmpeg_takes_key_requests():
+    """setpts takes a new expression while running (ffmpeg 6.1 and newer)."""
+    try:
+        out = subprocess.run(["ffmpeg", "-hide_banner", "-h", "filter=setpts"],
+                             capture_output=True, text=True, timeout=10,
+                             stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return bool(re.search(r"^\s+expr\s+<string>\s+\S*T", out, re.M))
+
+
+def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, also_local=False,
+                    key_requests=False):
     """ffmpeg reading source (test, a file, or an X11 area 'WxH+X+Y' / None for
     the whole screen) and writing Annex B H.264 with AUDs to stdout. x264 aims
     at bitrate; VAAPI uses constant QP (this PC's Intel driver offers no other
     rate control for H.264). With audio_fd, the sound (beeps for the test, the
     file's own, for the screen the PSVita sink's monitor, or with also_local
     the default output's, which keeps playing on the PC) goes to that file
-    descriptor as 48 kHz stereo s16le; a file without sound gets none."""
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin"]
+    descriptor as 48 kHz stereo s16le; a file without sound gets none. With
+    key_requests, keyframes can be asked for on its stdin (KeyframeAsker)."""
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning"]
+    if not key_requests:
+        cmd += ["-nostdin"]
     if encoder == "vaapi":
         cmd += ["-vaapi_device", "/dev/dri/renderD128"]
     # Test and file sources are paced with the realtime filter (below), not
@@ -2445,6 +2473,10 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, also_lo
     vf = (("realtime," if paced else "") +
           f"fps={fps},scale={CAST_W}:{CAST_H}:force_original_aspect_ratio=decrease,"
           f"pad={CAST_W}:{CAST_H}:(ow-iw)/2:(oh-ih)/2,setsar=1")
+    x264_params = "aud=1"
+    if key_requests:
+        vf += ",settb=1/90000,setpts@key=expr=PTS"
+        x264_params += ":force-cfr=1"       # the rate control mustn't see the shifts
     rate = ["-b:v", str(bitrate), "-maxrate", str(bitrate), "-bufsize", str(bitrate // 4)]
     if encoder == "vaapi":
         cmd += ["-vf", vf + ",format=nv12,hwupload", "-c:v", "h264_vaapi",
@@ -2457,8 +2489,14 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, also_lo
     else:
         cmd += ["-vf", vf + ",format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
                 "-tune", "zerolatency", "-profile:v", "main", "-level", "4.1", "-refs", "1",
-                "-bf", "0", "-g", str(fps), "-x264-params", "aud=1"] + rate
+                "-bf", "0", "-g", str(fps), "-x264-params", x264_params] + rate
     cmd = cmd[:cmd.index("-vf")] + ["-map", "0:v:0"] + cmd[cmd.index("-vf"):]
+    if key_requests:
+        shift = f"t-n/{fps}"    # ld(0): the shift of the last keyframe made here
+        cmd += ["-fps_mode", "passthrough", "-enc_time_base", "1:90000", "-force_key_frames",
+                f"expr:if(gt(abs({shift}-ld(0)),{KEY_SHIFT_S / 2}),st(0,{shift})+10,0)"]
+        if encoder != "vaapi":
+            cmd += ["-forced-idr", "1"]     # VAAPI makes them IDR by itself
     cmd += ["-flush_packets", "1", "-f", "h264", "pipe:1"]
     if audio_in:
         cmd += ["-map", audio_in[0], "-af", audio_in[1], "-ar", str(CAST_RATE),
@@ -2892,14 +2930,71 @@ class Ds4Sync:
                 "grabbed": self.ds4.grab is not None}
 
 
+class KeyframeAsker:
+    """Asks the running ffmpeg for a keyframe when the app waits for one: its
+    count of skipped access units grew. Without it the picture would stay
+    frozen until the next keyframe, up to a second later."""
+
+    RETRY_S = 0.3       # no keyframe by then: asked again
+    # Once the keyframe asked for is out, the app has to get it and report
+    # before its count stops growing.
+    SETTLE_S = 0.2
+
+    def __init__(self, fd):
+        self.fd = fd            # ffmpeg's stdin; None: it can't be asked
+        self.supported = fd is not None
+        self.dropped = None     # the app's count at the last poll
+        self.needed_at = None   # when the app was first seen waiting
+        self.asked_at = None
+        self.settled_at = 0.0
+        self.shift = 0
+        self.asked, self.last_ms, self.max_ms = 0, None, 0
+
+    def poll(self, dropped, now):
+        # A lower count is a new instance of the app, counting from 0.
+        grew = self.dropped is not None and dropped != self.dropped and dropped > 0
+        self.dropped = dropped
+        if self.fd is None or now < self.settled_at:
+            return
+        if grew and self.needed_at is None:
+            self.needed_at = now
+        if self.needed_at is None or (self.asked_at is not None
+                                      and now - self.asked_at < self.RETRY_S):
+            return
+        self.shift = (self.shift + 1) % KEY_SHIFTS
+        try:
+            os.write(self.fd, f"csetpts@key -1 expr PTS+{self.shift * KEY_SHIFT_S}/TB\n".encode())
+        except OSError as e:
+            print(f"keyframe requests: off ({e})", flush=True)
+            self.fd = None
+            return
+        if self.asked_at is None:
+            self.asked += 1
+        self.asked_at = now
+
+    def keyframe(self, now):
+        """A keyframe went out."""
+        if self.needed_at is None:
+            return
+        self.last_ms = round((now - self.needed_at) * 1000)
+        self.max_ms = max(self.max_ms, self.last_ms)
+        self.needed_at = self.asked_at = None
+        self.settled_at = now + self.SETTLE_S
+
+    def state(self):
+        return {"supported": self.supported, "asked": self.asked, "last_ms": self.last_ms,
+                "max_ms": self.max_ms}
+
+
 def cast_run(opts):
     """The background sender (cast start runs it). opts: see cmd_cast_start."""
     source, fps, bitrate = opts["source"], opts["fps"], opts["bitrate"]
     encoder, qp = opts["encoder"], opts["qp"]
-    stop, map_req = [], []
+    stop, map_req, drop_req = [], [], []
     signal.signal(signal.SIGTERM, lambda *a: stop.append(1))
     signal.signal(signal.SIGINT, lambda *a: stop.append(1))
     signal.signal(signal.SIGUSR1, lambda *a: map_req.append(1))
+    signal.signal(signal.SIGUSR2, lambda *a: drop_req.append(1))
     cur_map = opts["map"]
     kbd_layout = opts.get("kbd_layout", "us")
     sink_module = old_default = None
@@ -2907,7 +3002,8 @@ def cast_run(opts):
     if opts["sound"]:
         afd_r, afd_w = os.pipe()
     also_local = bool(opts.get("also_local"))
-    cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, afd_w, also_local)
+    key_requests = ffmpeg_takes_key_requests()
+    cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, afd_w, also_local, key_requests)
     sound = afd_w is not None and f"pipe:{afd_w}" in cmd
     if not sound and afd_w is not None:
         os.close(afd_r)
@@ -2933,7 +3029,8 @@ def cast_run(opts):
                   flush=True)
         with VitaCast() as c, open(state_file("cast-ffmpeg.log"), "w") as flog:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=flog,
-                                    stdin=subprocess.DEVNULL,
+                                    stdin=(subprocess.PIPE if key_requests else
+                                           subprocess.DEVNULL),
                                     pass_fds=(afd_w,) if sound else ())
             if sound:
                 os.close(afd_w)
@@ -2951,7 +3048,29 @@ def cast_run(opts):
             app_was = True
             buf, abuf = bytearray(), bytearray()
             aus = keys = sent_bytes = audio_msgs = 0
-            next_stats, t0 = time.monotonic(), time.monotonic()
+            asker = KeyframeAsker(proc.stdin.fileno() if key_requests else None)
+            lost_at, lost_ms = None, []     # `cast _drop` (test C25)
+
+            def send_au(au):
+                nonlocal aus, keys, sent_bytes, lost_at
+                if drop_req and lost_at is None and not is_keyframe(au):
+                    # Its sequence number is used up: a gap for the app.
+                    drop_req.pop()
+                    c.seq = (c.seq + 1) & 0xFFFFFFFF
+                    lost_at = time.monotonic()
+                    return
+                key = c.send_au(au, time.monotonic_ns() // 1000)
+                aus += 1
+                keys += key
+                sent_bytes += len(au)
+                if key:
+                    sent_at = time.monotonic()
+                    asker.keyframe(sent_at)
+                    if lost_at is not None:
+                        lost_ms.append(round((sent_at - lost_at) * 1000))
+                        lost_at = None
+
+            next_poll = next_stats = t0 = time.monotonic()
             fds = [vfd] + ([afd_r] if sound else [])
             try:
                 while not stop:
@@ -2978,18 +3097,14 @@ def cast_run(opts):
                             starts.append(i)
                             i = buf.find(AUD, i + len(AUD))
                         for a, b in zip(starts, starts[1:]):
-                            keys += c.send_au(bytes(buf[a:b]), time.monotonic_ns() // 1000)
-                            aus += 1
-                            sent_bytes += b - a
+                            send_au(bytes(buf[a:b]))
                         if starts:
                             del buf[:starts[-1]]
                     elif not ready and buf:
                         # Quiet: the encoder waits for the next picture, so what
                         # we have is one whole access unit.
                         if buf.startswith(AUD):
-                            keys += c.send_au(bytes(buf), time.monotonic_ns() // 1000)
-                            aus += 1
-                            sent_bytes += len(buf)
+                            send_au(bytes(buf))
                         buf.clear()
                     if map_req:
                         map_req.clear()
@@ -3002,9 +3117,10 @@ def cast_run(opts):
                         except (OSError, ValueError, KeyError) as e:
                             print(f"map request: {e}", flush=True)
                         ds4.sync(cur_map, c.protocol)
-                    if now >= next_stats:
-                        next_stats = now + 0.5
+                    if now >= next_poll:
+                        next_poll = now + 0.1
                         st = c.stats()
+                        asker.poll(st["app_stats"]["dropped"], now)
                         if st["app"] and not app_was:
                             # The app came back with its default map.
                             c.send_msg(MSG_INPUT_MAP, map_pack(cur_map))
@@ -3013,6 +3129,9 @@ def cast_run(opts):
                         if st["app"] and (not app_was or not versions["app"]):
                             versions = c.version()     # the app gave its version
                         app_was = st["app"]
+                        if now < next_stats:
+                            continue
+                        next_stats = now + 0.5
                         st.update({"time": time.time(), "pid": os.getpid(),
                                    "source": source or "screen", "encoder": encoder,
                                    "bitrate": bitrate, "qp": qp, "fps": fps, "aus": aus,
@@ -3022,7 +3141,8 @@ def cast_run(opts):
                                    "sink": bool(sink_module),
                                    "also_local": sound and also_local, "elapsed": now - t0,
                                    "map": cur_map, "versions": versions,
-                                   "ds4": ds4.state()})
+                                   "ds4": ds4.state(), "key_requests": asker.state(),
+                                   "lost_ms": lost_ms})
                         tmp = state_file("cast.json.tmp")
                         with open(tmp, "w") as f:
                             json.dump(st, f)
@@ -3192,6 +3312,15 @@ def cmd_cast_stop():
     print("cast stopped")
 
 
+def cmd_cast_drop():
+    """For test C25: the running cast holds back one access unit, which the
+    app sees as a lost message."""
+    pid = cast_pid()
+    if not pid:
+        raise VitaError("cast not running (vitactl.py cast start)")
+    os.kill(pid, signal.SIGUSR2)
+
+
 def print_cast_state():
     pid = cast_pid()
     try:
@@ -3207,9 +3336,16 @@ def print_cast_state():
         return
     a = st["app_stats"]
     quality = f"QP {st['qp']}" if st["encoder"] == "vaapi" else f"{st['bitrate'] / 1e6:g} Mbit/s"
+    kr = st.get("key_requests") or {}
+    asked = ""
+    if kr.get("asked"):
+        asked = f" ({kr['asked']} asked for by the Vita" + (
+            f", sent within {kr['max_ms']} ms)" if kr["last_ms"] is not None else ")")
+    elif kr.get("supported") is False:
+        asked = " (one a second only: ffmpeg older than 6.1)"
     print(f"cast:   {st['source']}, {st['encoder']} {quality}; sent "
           f"{st['aus']} access units ({st['aus'] / max(st['elapsed'], 0.1):.1f}/s), "
-          f"{st['keyframes']} keyframes, {st['sent_bytes'] / 1e6:.1f} MB")
+          f"{st['keyframes']} keyframes{asked}, {st['sent_bytes'] / 1e6:.1f} MB")
     print(f"        Vita: app {'reading' if st['app'] else 'NOT reading'}, queued {st['queued']}, "
           f"dropped {st['dropped_full']} (queue full) + {st['dropped_no_app']} (no app), "
           f"{st['bad']} bad, {st['errors']} USB errors")
@@ -3947,6 +4083,8 @@ def run_command(argv):
             cmd_cast_map(args[1:])
         elif sub == "_run" and len(args) == 2:
             cast_run(json.loads(args[1]))
+        elif sub == "_drop" and len(args) == 1:
+            cmd_cast_drop()
         else:
             raise VitaError("usage: cast start [--test | FILE | WxH+X+Y] [--fps N] "
                             "[--bitrate 8M] [--encoder x264|vaapi] [--qp N] [--no-sound] "

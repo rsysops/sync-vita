@@ -108,7 +108,9 @@ struct vsc_app_stats {
 	uint32_t shown;		/* pictures shown */
 	uint32_t hidden;	/* pictures decoded but not shown (catching up) */
 	uint32_t errors;	/* decodes that failed */
-	uint32_t dropped;	/* access units skipped (gaps, waiting for a keyframe) */
+	uint32_t dropped;	/* access units skipped (gaps, waiting for a keyframe);
+				 * reported at once when skipping starts and stops (app
+				 * 2.0.0-dev): vitactl.py makes a keyframe when it grows */
 	int32_t  last_error;
 	uint32_t decode_avg_us;	/* over the last report period */
 	uint32_t decode_max_us;	/* over the last report period */

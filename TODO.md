@@ -178,6 +178,15 @@ and wheel. Still to do:
     2 filter threads instead of 4 gain 10 ms more and halve the PC's load,
     but the Vita skips more pictures (19 to 54 in 25 s, against 0 to 9).
   - Not measured: a button or a touch on the Vita to the PC.
+  - Not a way out: MJPEG (each picture whole, so nothing held), tried on
+    2026-12-12 with the system decoder (`sceJpegDecodeMJpegYCbCr`, 960x544,
+    4:2:0). Decoding takes 44 ms for a 31 kB picture, 61 for 75 kB and 116
+    for 225 kB, where 60 pictures/s leaves 17; converting the colours adds
+    1.6. Only mode 0 was timed, at the app's usual CPU speed, without the
+    split decoder. To try again: the JPEG and the output must both be in
+    video memory (`USER_CDRAM_RW`; main memory, even `PHYCONT`, gives
+    0x80650053), and the mode is the 5th argument, after the output and its
+    size, not the 3rd as `psp2/jpeg.h` says.
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.

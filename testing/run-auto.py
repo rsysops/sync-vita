@@ -266,7 +266,7 @@ def t_v1(ctx):
 @test("V2", "Video sizes and frame rates")
 def t_v2(ctx):
     rates = {}
-    for size, least in (("480x272", 55), ("960x544", 45)):
+    for size, least in (("480x272", 55), ("960x544", 55)):
         vc("watch", "stop")
         vc_ok("watch", "start", "--size", size, timeout=60)
         end = time.time() + 20

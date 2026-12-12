@@ -19,20 +19,20 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
 
 ## Video
 
-- **Capture still slower while the system overlay shows.** Since the
-  overlay cache (2026-12-10; `overlay_blend` in `main.c`): 39 frames/s
-  with the keyboard up (17 before), 41 with the volume bar (28), 51 in a
-  game without overlay (49). What a frame costs with the keyboard
-  (`./build-vita.sh TIMING=1`): USB send 17 ms, IFTU 2.3, blending from
-  the cache 5.8 (mostly writing the uncached frame); reading and converting
-  the shell's rows (10.7, at 49 MB/s) runs during the send. The volume
-  bar is translucent everywhere: 4.5 ms of blend math. Leads: a cached
-  frame buffer, written back before the send; reading the shell's rows
-  faster (mapping them once: `ksceKernelProcUserMap` refused, VA2PA fault;
-  or through the IFTU, which reads CDRAM itself). Also check whether
-  the game's own frame rate drops while an overlay shows during a capture
-  (System Shock's counter read 42 with the volume bar up, 60 before),
-  against the same with `watch stop`.
+- **The overlay's cost on core 0.** With the next frame prepared while the
+  current one is sent (`frame_ahead` in `main.c`, 2026-12-12), the capture
+  runs at 58 frames/s with the keyboard or the volume bar up, and 60
+  without; but the plugin then takes 663 and 378 ms of core 0 a second, as
+  before. A game that barely keeps 60 feels it while an overlay shows:
+  System Shock 58.7 with the volume bar, 60 without a capture or without an
+  overlay. What's left per frame with the keyboard
+  (`./build-vita.sh TIMING=1`): blending 6.4 ms, mostly memory, and reading
+  the shell's rows 4.3 (49 MB/s, through `ksceKernelCopyFromUserProc`).
+  Lead: reading them by DMA from their physical address
+  (`SceDisplayFrameBufInfo.paddr`, `ksceKernelDmaOp*` as in `speaker.c`),
+  without the CPU. Reading more rows per frame would also remove the thin
+  stripes while a pressed key's bubble fades. Tried, no gain: the second
+  frame buffer in cached memory.
 
 ## Input
 

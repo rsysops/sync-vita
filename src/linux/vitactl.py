@@ -6,8 +6,8 @@ send it buttons, sticks and touches over USB.
                                        when the Vita leaves USB (VitaShell's USB
                                        transfer, the cable), watch waits and
                                        restarts once it's back, until watch stop
-             start --size WxH          video size: 960x544 (default, ~53 frames/s),
-                                       896x504, 864x488, 480x272 (60);
+             start --size WxH          video size: 960x544 (default), 896x504,
+                                       864x488, 480x272 (all ~60 frames/s);
                                        shots are always 960x544
              start --audio             also the Vita's sound (plugin build 101+),
                                        kept with the video for `record`; the Vita

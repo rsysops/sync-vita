@@ -170,8 +170,16 @@ static volatile int stream;
  * request. */
 static volatile int usb_yielded;
 
-static SceUID uvc_frame_buffer_uid = -1;
-static struct uvc_frame *uvc_frame_buffer_addr;
+/* The frame buffers, uvc_thread only. 0 lives from boot to uvc_stop (or a
+ * new frame size); 1 only while the video streams: the next frame is
+ * prepared in one while the other is sent (frame_ahead). */
+struct frame_buf {
+	SceUID uid;
+	struct uvc_frame *addr;
+	int ready;		/* holds a frame to send: its size, its age */
+	unsigned int w, h, at_us;
+};
+static struct frame_buf frame_bufs[2] = { { .uid = -1 }, { .uid = -1 } };
 SceUID uvc_frame_req_evflag;
 
 #define PC_HID_INTERFACE CONTROL_HID_INTERFACE
@@ -1019,7 +1027,8 @@ static void pc_hid_send_input_heartbeat(void)
 
 static int uvc_frame_init(unsigned int size);
 static int uvc_frame_term();
-static void overlay_refresh(void);
+static int frame_ahead(unsigned int sent_us);
+static void uvc_frame2_term(void);
 
 #if defined(USB_PROBE) || defined(PLANES_PROBE) || defined(TIMING_PROBE)
 #include <psp2kern/io/fcntl.h>
@@ -1240,8 +1249,14 @@ static int uvc_frame_req_fini(void)
 	return 0;
 }
 
+/* When the last frame's request completed (us, 32 bits). */
+static volatile unsigned int uvc_frame_done_us;
+/* When it was queued (uvc_thread only). */
+static unsigned int uvc_frame_sent_us;
+
 static void uvc_frame_req_submit_phycont_on_complete(SceUdcdDeviceRequest *req)
 {
+	uvc_frame_done_us = (unsigned int)ksceKernelGetSystemTimeWide();
 	uvc_frame_pending = 0;
 	ksceKernelSetEventFlag(uvc_frame_req_evflag, 1);
 }
@@ -1287,16 +1302,18 @@ static int uvc_frame_req_submit_phycont(const void *data, unsigned int size)
 					SCE_EVENT_WAITOR | SCE_EVENT_WAITCLEAR_PAT,
 					&stale);
 	}
+	uvc_frame_sent_us = (unsigned int)ksceKernelGetSystemTimeWide();
 	ret = ksceUdcdReqSend(&req);
 	if (ret < 0) {
 		uvc_frame_pending = 0;
 		return ret;
 	}
 
-	/* The overlay's work for the next frame, while this one goes out. A
-	 * stop meanwhile (uvc_frame_release) sees the frame pending and sets
-	 * the flag: the wait below then returns at once. */
-	overlay_refresh();
+	/* The next frame's work, while this one goes out. A stop meanwhile
+	 * (uvc_frame_release) sees the frame pending and sets the flag: the
+	 * wait below then returns at once. */
+	if (frame_ahead(uvc_frame_sent_us))
+		return 0;	/* it saw the flag (and cleared it) */
 
 	BC(bc_uvc_where, 5);
 	uvc_frame_waiting = 1;
@@ -1790,9 +1807,8 @@ static SceUdcdDriver uvc_udcd_driver = {
 	.user_data			= NULL
 };
 
-static unsigned int uvc_frame_transfer(struct uvc_frame *frame,
-				       unsigned int frame_size,
-				       int fid, int eof)
+static int uvc_frame_transfer(struct uvc_frame *frame, unsigned int frame_size,
+			      int fid, int eof)
 {
 	int ret;
 
@@ -1839,7 +1855,8 @@ static inline unsigned int display_pixelformat_bpp(unsigned int fmt)
 	}
 }
 
-static int frame_convert_to_nv12(int fid, const SceDisplayFrameBufInfo *fb_info,
+static int frame_convert_to_nv12(struct uvc_frame *frame,
+					const SceDisplayFrameBufInfo *fb_info,
 					int dst_width, int dst_height)
 {
 	uintptr_t dst_paddr;
@@ -1850,7 +1867,7 @@ static int frame_convert_to_nv12(int fid, const SceDisplayFrameBufInfo *fb_info,
 	unsigned int src_height = fb_info->framebuf.height;
 	unsigned int src_pixelfmt = fb_info->framebuf.pixelformat;
 	unsigned int src_pixelfmt_bpp = display_pixelformat_bpp(src_pixelfmt);
-	unsigned char *uvc_frame_data = uvc_frame_buffer_addr->data;
+	unsigned char *uvc_frame_data = frame->data;
 
 	static SceIftuCscParams RGB_to_YCbCr_JPEG_csc_params = {
 		0, 0x202, 0x3FF,
@@ -1927,8 +1944,8 @@ static int frame_convert_to_nv12(int fid, const SceDisplayFrameBufInfo *fb_info,
  * (ksceKernelCopyFromUserProc, one row at a time) and blends it into the
  * NV12 frame on the CPU, as premultiplied alpha (the shell renders onto a
  * cleared transparent target). To stay cheap while nothing shows, one row
- * per band of 8 is sampled, a quarter of the bands each frame (so a new
- * overlay shows within 4 frames), the sampled row moving through the band
+ * per band of 8 is sampled, one band in OVERLAY_ROUND each frame (so a new
+ * overlay shows within 6 frames), the sampled row moving through the band
  * from one round to the next (always the middle row up to 2.0.0: bands
  * with content off that row were missed, strips of the keyboard missing).
  * Only bands with content and their neighbours are blended.
@@ -1948,19 +1965,28 @@ static int frame_convert_to_nv12(int fid, const SceDisplayFrameBufInfo *fb_info,
  * overlay_blend_cached converts whole the bands that just came on, then
  * blends every row of the bands on from the cache: a run of opaque groups
  * is one memcpy into the frame, a run of translucent ones one read, a
- * blend in a cached copy, one write. During the send (overlay_refresh, in
- * uvc_frame_req_submit_phycont), the sampling of the bands off and a
- * quarter of the rows of the bands on, read again and converted for the
- * next frame (a change shows within 5 frames). Measured: 39 frames/s with
- * the keyboard, 41 with the volume bar, 51 in a game without overlay. If
- * the cache can't be allocated, overlay_blend_direct does build 126's work
- * (with the moving sample and burst writes).
+ * blend in a cached copy, one write. During the send (overlay_refresh, from
+ * frame_ahead), the sampling of the bands off and one in OVERLAY_ROUND of
+ * the rows of the bands on, read again, and converted for the next frame if
+ * their hash changed (a change shows within 6 frames, 100 ms; a still
+ * keyboard costs the reads only). If the cache can't be allocated,
+ * overlay_blend_direct does build 126's work (with the moving sample and
+ * burst writes).
+ *
+ * Measured with the next frame prepared during the send (frame_ahead,
+ * 2026-12-12): 58 frames/s with the keyboard or the volume bar up, 60
+ * without overlay; 39, 42 and 53 the same day with one buffer. Core 0 time
+ * is about the same as then: 663 ms a second with the keyboard, 378 with the
+ * volume bar (366 before). Most of the blend is reading and writing memory.
  */
 #ifdef TIMING_PROBE
 /* Timing probe (make TIMING=1, test only): where a frame's time goes,
  * one line a second in ur0:data/VitaSync_timing.txt. Microseconds. */
 #define TIMING_FILE	"ur0:data/VitaSync_timing.txt"
-enum { TM_FB, TM_CSC, TM_OVL, TM_READ, TM_CONV, TM_COMP, TM_BG, TM_XFER, TM_ALL, TM_N };
+enum { TM_FB, TM_CSC, TM_OVL, TM_READ, TM_CONV, TM_COMP, TM_BG, TM_SEND, TM_IDLE, TM_ALL, TM_N };
+static unsigned int tm_ahead, tm_late;	/* frames prepared ahead; ready after the send's end */
+static unsigned int tm_skipped, tm_partial, tm_ahead_end;
+static int tm_err2;			/* the second buffer's allocation */
 static unsigned int tm_sum[TM_N], tm_max[TM_N], tm_frames, tm_reads;
 static unsigned int tm_opaque, tm_mixed;	/* luma groups blended */
 static unsigned int tm_now(void)
@@ -1982,6 +2008,9 @@ static void tm_add(int i, unsigned int us)
 /* Frames with no overlay before the cache is freed (about 10 s). */
 #define OVERLAY_IDLE_FRAMES	600
 #define OVC_EMPTY		0xFFFF
+/* Frames a whole look at the overlay takes: each reads one row out of this
+ * many of the bands on, one band out of this many of the bands off. */
+#define OVERLAY_ROUND		6
 
 static unsigned int overlay_row[OVERLAY_MAX_W] __attribute__((aligned(64)));
 static unsigned char overlay_band_on[OVERLAY_BANDS];
@@ -2004,6 +2033,9 @@ static unsigned char *ovc_y, *ovc_inv, *ovc_uv;
 static unsigned int ovc_w, ovc_h, ovc_idle;
 static int ovc_failed;
 static unsigned short ovc_first[OVERLAY_MAX_H], ovc_last[OVERLAY_MAX_H];
+/* A hash of the source row each row was last converted from (0: none), so a
+ * row read again and unchanged isn't converted again. */
+static unsigned int ovc_hash[OVERLAY_MAX_H];
 /* A frame row's span, built in cached memory before one write. */
 static unsigned int overlay_buf[OVERLAY_MAX_W / 4] __attribute__((aligned(64)));
 static unsigned int overlay_buf_uv[OVERLAY_MAX_W / 4] __attribute__((aligned(64)));
@@ -2056,6 +2088,19 @@ static int overlay_row_has_content(unsigned int w)
 		if (overlay_row[x] >> 24)
 			return 1;
 	return 0;
+}
+
+/* Of overlay_row, never 0. Each step is one to one: one changed pixel
+ * always changes it. */
+static unsigned int overlay_row_hash(unsigned int w)
+{
+	unsigned int x, h = w;
+
+	for (x = 0; x < w; x++) {
+		h = (h ^ overlay_row[x]) * 0x9E3779B1u;
+		h = (h << 13) | (h >> 19);
+	}
+	return h ? h : 1;
 }
 
 /* Blend one overlay pixel (premultiplied A8B8G8R8: R in the low byte)
@@ -2122,11 +2167,49 @@ static inline unsigned int overlay_blend_lanes(unsigned int val, unsigned int ol
 	return (v | (m - (m >> 8))) & 0x00FF00FF;
 }
 
+/* Four bytes at once, saturating: ARMv6's UQADD8 (a plain integer
+ * instruction, no VFP or NEON register). */
+static inline unsigned int overlay_add4(unsigned int a, unsigned int b)
+{
+#ifdef __arm__
+	unsigned int r;
+
+	__asm__("uqadd8 %0, %1, %2" : "=r" (r) : "r" (a), "r" (b) : "cc");
+	return r;
+#else
+	unsigned int r = 0, i;	/* (a build on the PC, to check the blend) */
+
+	for (i = 0; i < 32; i += 8) {
+		unsigned int v = ((a >> i) & 0xFF) + ((b >> i) & 0xFF);
+
+		r |= (v > 255 ? 255 : v) << i;
+	}
+	return r;
+#endif
+}
+
+/* Four bytes of the frame, all weighted by the same inv (0 to 255), two
+ * 16-bit lanes per product, plus the overlay's part. The same result as
+ * overlay_blend_lanes, for half its work: most translucent pixels have
+ * their neighbours' alpha. */
+static inline unsigned int overlay_blend_flat(unsigned int val, unsigned int inv,
+					      unsigned int old)
+{
+	unsigned int a = (old & 0x00FF00FF) * inv;
+	unsigned int b = ((old >> 8) & 0x00FF00FF) * inv;
+
+	a += 0x00010001 + ((a >> 8) & 0x00FF00FF);
+	b += 0x00010001 + ((b >> 8) & 0x00FF00FF);
+	return overlay_add4(val, ((a >> 8) & 0x00FF00FF) | (b & 0xFF00FF00));
+}
+
 /* Four luma bytes: cached overlay part + the frame's, weighted by 255 -
  * alpha. */
 static inline unsigned int overlay_blend_y4(unsigned int val, unsigned int inv,
 					    unsigned int old)
 {
+	if (inv == ((inv >> 8) | (inv << 24)))
+		return overlay_blend_flat(val, inv & 0xFF, old);
 	return overlay_blend_lanes(val & 0x00FF00FF, old & 0x00FF00FF,
 				   inv & 0x00FF00FF) |
 	       overlay_blend_lanes((val >> 8) & 0x00FF00FF, (old >> 8) & 0x00FF00FF,
@@ -2139,6 +2222,8 @@ static inline unsigned int overlay_blend_uv2(unsigned int val, unsigned int inv,
 					     unsigned int old)
 {
 	inv &= 0x00FF00FF;
+	if ((inv & 0xFF) == inv >> 16)
+		return overlay_blend_flat(val, inv & 0xFF, old);
 	return overlay_blend_lanes(val & 0x00FF00FF, old & 0x00FF00FF, inv) |
 	       overlay_blend_lanes((val >> 8) & 0x00FF00FF, (old >> 8) & 0x00FF00FF,
 				   inv) << 8;
@@ -2199,8 +2284,10 @@ static int overlay_cache_get(unsigned int dw, unsigned int dh)
 	ovc_uv = base + dw * dh * 2;
 	ovc_w = dw;
 	ovc_h = dh;
-	for (y = 0; y < dh; y++)
+	for (y = 0; y < dh; y++) {
 		ovc_first[y] = OVC_EMPTY;
+		ovc_hash[y] = 0;
+	}
 	return 1;
 }
 
@@ -2267,10 +2354,14 @@ static void overlay_composite(unsigned int *frow, const unsigned int *val,
 		while (g <= last && (m = inv[g] & mask) != 0 && m != mask)
 			g++;
 		memcpy(&overlay_buf[start], &frow[start], (g - start) * 4);
-		for (m = start; m < g; m++)
-			overlay_buf[m] = chroma ?
-				overlay_blend_uv2(val[m], inv[m], overlay_buf[m]) :
-				overlay_blend_y4(val[m], inv[m], overlay_buf[m]);
+		if (chroma)
+			for (m = start; m < g; m++)
+				overlay_buf[m] = overlay_blend_uv2(val[m], inv[m],
+								   overlay_buf[m]);
+		else
+			for (m = start; m < g; m++)
+				overlay_buf[m] = overlay_blend_y4(val[m], inv[m],
+								  overlay_buf[m]);
 		memcpy(&frow[start], &overlay_buf[start], (g - start) * 4);
 	}
 }
@@ -2291,7 +2382,7 @@ static void overlay_blend_cached(const SceDisplayFrameBufInfo *ov,
 {
 	unsigned int sw = ov->framebuf.width, sh = ov->framebuf.height;
 	unsigned int nbands = (sh + OVERLAY_BAND - 1) / OVERLAY_BAND;
-	unsigned int k, x, y, active = 0;
+	unsigned int k, x, y, active = 0, hash = 0;
 	int cached_sy = -1, fresh;
 #ifdef TIMING_PROBE
 	unsigned int tm_t0, tm_r0;
@@ -2359,11 +2450,14 @@ static void overlay_blend_cached(const SceDisplayFrameBufInfo *ov,
 		if ((int)sy != cached_sy) {
 			if (overlay_read_row(ov, sy) < 0) {
 				ovc_first[y] = OVC_EMPTY;
+				ovc_hash[y] = 0;
 				continue;
 			}
 			cached_sy = sy;
+			hash = overlay_row_hash(sw);
 		}
 		overlay_convert_row(y, dw);
+		ovc_hash[y] = hash;
 	}
 #ifdef TIMING_PROBE
 	tm_sum[TM_CONV] += tm_now() - tm_t0 - (tm_sum[TM_READ] - tm_r0);
@@ -2398,19 +2492,23 @@ static void overlay_blend_cached(const SceDisplayFrameBufInfo *ov,
 #endif
 }
 
-/* While the frame is being sent (uvc_frame_req_submit_phycont, between
- * queuing it and waiting for it; it doesn't touch the frame): for the next
- * frame, one row of a quarter of the bands off, a different row of the
- * band each round, and a quarter of the rows of the bands on, read again
- * and converted. A change shows within 4 frames. The USB transfer takes
- * about 17 ms; this, about 10 with the keyboard up. */
-static void overlay_refresh(void)
+/* Rows read again at least each frame, however short the time. */
+#define OVERLAY_REFRESH_MIN	16
+
+/* While the frame is being sent (frame_ahead; it doesn't touch the frame):
+ * for the next frame, one row of some of the bands off (OVERLAY_ROUND), a
+ * different row of the band each round, and some of the rows of the bands
+ * on, read again, and converted if they changed. Stops budget_us after start_us
+ * or once the frame has gone out: the next call goes on from there. */
+static void overlay_refresh(unsigned int start_us, unsigned int budget_us)
 {
+	static unsigned int next_y;	/* where the round stopped */
+	static int in_round;
 	const SceDisplayFrameBufInfo *ov = &ovr_ov;
 	unsigned int sw = ov->framebuf.width, sh = ov->framebuf.height;
 	unsigned int dw = ovr_dw, dh = ovr_dh;
 	unsigned int nbands = (sh + OVERLAY_BAND - 1) / OVERLAY_BAND;
-	unsigned int k, y;
+	unsigned int k, y, hash = 0, rows = 0;
 	int cached_sy = -1;
 #ifdef TIMING_PROBE
 	unsigned int tm_t0 = tm_now();
@@ -2419,36 +2517,61 @@ static void overlay_refresh(void)
 	if (!ovr_due)
 		return;
 	ovr_due = 0;
-	overlay_phase = (overlay_phase + 1) & 3;
-	if (!overlay_phase)
-		overlay_pass++;
+	if (!in_round) {
+		overlay_phase = (overlay_phase + 1) % OVERLAY_ROUND;
+		if (!overlay_phase)
+			overlay_pass++;
+		next_y = overlay_phase;
 
-	for (k = overlay_phase; k < nbands; k += 4) {
-		unsigned int sy = k * OVERLAY_BAND + overlay_pass % OVERLAY_BAND;
+		for (k = overlay_phase; k < nbands; k += OVERLAY_ROUND) {
+			unsigned int sy = k * OVERLAY_BAND + overlay_pass % OVERLAY_BAND;
 
-		if (overlay_band_on[k])
-			continue;
-		if (sy >= sh)
-			sy = sh - 1;
-		overlay_found[k] = overlay_read_row(ov, sy) >= 0 &&
-				   overlay_row_has_content(sw);
+			if (overlay_band_on[k])
+				continue;
+			if (sy >= sh)
+				sy = sh - 1;
+			overlay_found[k] = overlay_read_row(ov, sy) >= 0 &&
+					   overlay_row_has_content(sw);
+		}
 	}
+	in_round = 0;
 
 	if (ovc_uid >= 0 && ovc_w == dw && ovc_h == dh && overlay_bands) {
-		for (y = overlay_phase; y < dh; y += 4) {
+		for (y = next_y; y < dh; y += OVERLAY_ROUND) {
 			unsigned int sy = y * sh / dh;
 
 			k = sy / OVERLAY_BAND;
 			if (!overlay_band_on[k] || overlay_band_new[k])
 				continue;
 			if ((int)sy != cached_sy) {
+				if (rows >= OVERLAY_REFRESH_MIN &&
+				    (!uvc_frame_pending ||
+				     (unsigned int)ksceKernelGetSystemTimeWide() -
+				     start_us >= budget_us)) {
+					in_round = 1;
+					next_y = y;
+#ifdef TIMING_PROBE
+					tm_partial++;
+#endif
+					break;
+				}
+				rows++;
 				if (overlay_read_row(ov, sy) < 0) {
 					ovc_first[y] = OVC_EMPTY;
+					ovc_hash[y] = 0;
 					continue;
 				}
 				cached_sy = sy;
+				hash = overlay_row_hash(sw);
+			}
+			if (hash == ovc_hash[y]) {
+#ifdef TIMING_PROBE
+				tm_skipped++;
+#endif
+				continue;
 			}
 			overlay_convert_row(y, dw);
+			ovc_hash[y] = hash;
 		}
 	}
 #ifdef TIMING_PROBE
@@ -2466,13 +2589,13 @@ static void overlay_blend_direct(const SceDisplayFrameBufInfo *ov, unsigned char
 	unsigned int k, x, y, active = 0;
 	int cached_sy = -1;
 
-	/* Which bands have something: one row of each, for a quarter of the
+	/* Which bands have something: one row of each, for some of the
 	 * bands not being blended (those are checked below while blending),
 	 * a different row of the band each round. */
-	overlay_phase = (overlay_phase + 1) & 3;
+	overlay_phase = (overlay_phase + 1) % OVERLAY_ROUND;
 	if (!overlay_phase)
 		overlay_pass++;
-	for (k = overlay_phase; k < nbands; k += 4) {
+	for (k = overlay_phase; k < nbands; k += OVERLAY_ROUND) {
 		unsigned int sy = k * OVERLAY_BAND + overlay_pass % OVERLAY_BAND;
 
 		if (overlay_band_on[k])
@@ -2600,50 +2723,6 @@ static void overlay_blend(const SceDisplayFrameBufInfo *ov, unsigned char *nv12,
 		overlay_blend_direct(ov, nv12, dw, dh);
 }
 
-static int convert_and_send_frame_nv12(int fid, const SceDisplayFrameBufInfo *fb_info,
-					const SceDisplayFrameBufInfo *overlay,
-					int dst_width, int dst_height)
-{
-	int ret;
-#ifdef TIMING_PROBE
-	unsigned int t0 = tm_now(), t1, t2;
-#endif
-
-	ret = frame_convert_to_nv12(fid, fb_info, dst_width, dst_height);
-	if (ret < 0)
-		return ret;
-#ifdef TIMING_PROBE
-	t1 = tm_now();
-	tm_add(TM_CSC, t1 - t0);
-#endif
-
-	ovr_due = 0;	/* only for the overlay of this frame */
-	if (overlay)
-		overlay_blend(overlay, uvc_frame_buffer_addr->data,
-			      dst_width, dst_height);
-	else
-		overlay_bands = 0;
-#ifdef TIMING_PROBE
-	t2 = tm_now();
-	tm_add(TM_OVL, t2 - t1);
-#endif
-
-	/* See IFTU_WAIT_US. */
-	if (IFTU_WAIT_US)
-		ksceKernelDelayThreadCB(IFTU_WAIT_US);
-
-	ret = uvc_frame_transfer(uvc_frame_buffer_addr,
-				 UVC_PAYLOAD_SIZE(VIDEO_FRAME_SIZE_NV12(dst_width, dst_height)),
-				 fid, 1);
-#ifdef TIMING_PROBE
-	tm_add(TM_XFER, tm_now() - t2);
-#endif
-	if (ret < 0)
-		return ret;
-
-	return 0;
-}
-
 #ifdef PLANES_PROBE
 /*
  * Display planes probe (make PLANES=1, test only, build id 131; 128 on
@@ -2706,23 +2785,47 @@ static void planes_probe(int head, SceDisplayFrameBufInfo *capture, int *capture
 }
 #endif
 
-static int send_frame(void)
+/*
+ * Preparing the next frame while the current one is sent.
+ *
+ * At 960x544 a frame's USB send takes about 17 ms, more than the display's
+ * 16.7: whatever is done before it (the IFTU conversion, 2.3 ms, then
+ * blending the overlay, 6 with the keyboard up) used to come on top: 53
+ * frames/s, 39 with the keyboard. So once a frame is queued, frame_ahead
+ * prepares the next one in the other buffer, and only the send counts. It
+ * starts as late as it can, for the next frame to show what's on the screen
+ * when it leaves, not 15 ms before: the overlay's refresh first, then a wait, then the
+ * conversion and the blend, done FRAME_AHEAD_MARGIN_US before the send is
+ * expected to end. Sizes that fit in a display period one after the other
+ * (480x272) stay that way, and so does everything when there is no memory
+ * for the second buffer. A picture is about 2 ms older when it leaves than
+ * if it had been prepared just before.
+ */
+#define FRAME_PERIOD_US		16000
+#define FRAME_AHEAD_MARGIN_US	1500
+/* A prepared frame older than this isn't sent (the video stopped since). */
+#define FRAME_AHEAD_MAX_AGE_US	50000
+
+static int frame_cur;			/* the buffer sent last */
+static int frame2_failed;		/* no memory for the second one */
+/* What a frame takes, for frame_ahead: the send (an average), preparing it
+ * (follows a slower one at once, a faster one slowly). */
+static unsigned int frame_send_us, frame_prep_us;
+static unsigned int frame_w, frame_h;
+
+static int uvc_frame2_init(unsigned int size);
+
+static int frame_prepare(struct frame_buf *buf, unsigned int w, unsigned int h)
 {
-	static int fid = 0;
-
-	/* Frame buffer pas prêt ? On saute ce frame (LiveArea boot). */
-	if (uvc_frame_buffer_uid < 0 || !uvc_frame_buffer_addr || !uvc_frame_buffer_addr->data)
-		return 0;
-
-	int ret;
 	SceDisplayFrameBufInfo fb_info, overlay;
-	int has_overlay;
-#ifdef TIMING_PROBE
-	unsigned int tm_start = tm_now();
-	static unsigned int tm_last;
-#endif
+	unsigned int start = (unsigned int)ksceKernelGetSystemTimeWide(), us;
 	int head = ksceDisplayGetPrimaryHead();
+	int ret, has_overlay;
+#ifdef TIMING_PROBE
+	unsigned int t0, t1;
+#endif
 
+	buf->ready = 0;
 	memset(&fb_info, 0, sizeof(fb_info));
 	fb_info.size = sizeof(fb_info);
 	ret = ksceDisplayGetProcFrameBufInternal(-1, head, 0, &fb_info);
@@ -2735,93 +2838,218 @@ static int send_frame(void)
 	planes_probe(head, &fb_info, &ret);
 	has_overlay = 0;
 #endif
-#ifdef TIMING_PROBE
-	tm_add(TM_FB, tm_now() - tm_start);
-#endif
 	if (ret < 0)
 		return ret;
-
-	switch (uvc_probe_control_setting.bFormatIndex) {
-	case FORMAT_INDEX_UNCOMPRESSED_NV12: {
-		const struct UVC_FRAME_UNCOMPRESSED(2) *frames =
-			video_streaming_descriptors.frames_uncompressed_nv12;
-		int cur_frame_index = uvc_probe_control_setting.bFrameIndex;
-		int frame_count = sizeof(video_streaming_descriptors.frames_uncompressed_nv12) /
-				  sizeof(video_streaming_descriptors.frames_uncompressed_nv12[0]);
-		/* The index comes from the PC: never read past the table. */
-		if (cur_frame_index < 1 || cur_frame_index > frame_count)
-			cur_frame_index = 1;
-		int dst_width = frames[cur_frame_index - 1].wWidth;
-		int dst_height = frames[cur_frame_index - 1].wHeight;
-
-		static int last_frame_index = 0;
-		if (uvc_frame_buffer_uid < 0 || cur_frame_index != last_frame_index) {
-			uvc_frame_term();
-			ret = uvc_frame_init(UVC_FRAME_PADDING_SIZE + VIDEO_FRAME_SIZE_NV12(dst_width, dst_height));
-			if (ret < 0) {
-				return ret;
-			} else {
-				last_frame_index = cur_frame_index;
-			}
-		}
-
-		ret = convert_and_send_frame_nv12(fid, &fb_info,
-						  has_overlay ? &overlay : NULL,
-						  dst_width, dst_height);
-		if (ret < 0) {
-			return ret;
-		}
-
-		break;
-	}
-	}
-
-	if (ret < 0) {
-		stream = 0;
-		return ret;
-	}
-
-	fid ^= 1;
 #ifdef TIMING_PROBE
-	{
-		unsigned int now = tm_now(), n, i;
-		char line[256];
-
-		tm_add(TM_ALL, now - tm_start);
-		tm_frames++;
-		if (!tm_last) {
-			n = snprintf(line, sizeof(line), "%8u timing probe: per frame, "
-				     "average/max us: fb csc overlay (read) xfer all\n",
-				     now / 1000);
-			probe_write(TIMING_FILE, line, n, 1);
-			tm_last = now;
-		} else if (now - tm_last >= 1000000) {
-			n = snprintf(line, sizeof(line),
-				"%8u %u frames, %u bands, %u reads, cache %d%s (0x%08X): "
-				"fb %u/%u csc %u/%u ovl %u/%u (read %u conv %u comp %u; groups opaque %u mixed %u) xfer %u/%u (refresh %u) all %u/%u\n",
-				now / 1000, tm_frames, overlay_bands, tm_reads / tm_frames,
-				ovc_uid >= 0 ? (int)ovc_w : -1, ovc_failed ? " failed" : "",
-				ovc_err,
-				tm_sum[TM_FB] / tm_frames, tm_max[TM_FB],
-				tm_sum[TM_CSC] / tm_frames, tm_max[TM_CSC],
-				tm_sum[TM_OVL] / tm_frames, tm_max[TM_OVL],
-				tm_sum[TM_READ] / tm_frames, tm_sum[TM_CONV] / tm_frames,
-				tm_sum[TM_COMP] / tm_frames, tm_opaque / tm_frames,
-				tm_mixed / tm_frames,
-				tm_sum[TM_XFER] / tm_frames, tm_max[TM_XFER],
-				tm_sum[TM_BG] / tm_frames,
-				tm_sum[TM_ALL] / tm_frames, tm_max[TM_ALL]);
-			if (n > (int)sizeof(line) - 1)
-				n = sizeof(line) - 1;
-			probe_write(TIMING_FILE, line, n, 0);
-			for (i = 0; i < TM_N; i++)
-				tm_sum[i] = tm_max[i] = 0;
-			tm_frames = tm_reads = tm_opaque = tm_mixed = 0;
-			tm_last = tm_now();
-		}
-	}
+	t0 = tm_now();
+	tm_add(TM_FB, t0 - start);
 #endif
 
+	ret = frame_convert_to_nv12(buf->addr, &fb_info, w, h);
+	if (ret < 0)
+		return ret;
+#ifdef TIMING_PROBE
+	t1 = tm_now();
+	tm_add(TM_CSC, t1 - t0);
+#endif
+
+	ovr_due = 0;	/* only for the overlay of this frame */
+	if (has_overlay)
+		overlay_blend(&overlay, buf->addr->data, w, h);
+	else
+		overlay_bands = 0;
+#ifdef TIMING_PROBE
+	tm_add(TM_OVL, tm_now() - t1);
+#endif
+
+	/* See IFTU_WAIT_US. */
+	if (IFTU_WAIT_US)
+		ksceKernelDelayThreadCB(IFTU_WAIT_US);
+
+	buf->w = w;
+	buf->h = h;
+	buf->at_us = (unsigned int)ksceKernelGetSystemTimeWide();
+	buf->ready = 1;
+	us = buf->at_us - start;
+	frame_prep_us = us > frame_prep_us ? us : frame_prep_us - (frame_prep_us - us) / 8;
+	return 0;
+}
+
+/* Whether the next frame is worth preparing during a send. */
+static int frame_ahead_wanted(void)
+{
+	return frame_prep_us + frame_send_us > FRAME_PERIOD_US;
+}
+
+/* From uvc_frame_req_submit_phycont, the frame queued at sent_us and not
+ * waited for yet. 1 if the wait here saw its end (or a stop). */
+static int frame_ahead(unsigned int sent_us)
+{
+	struct frame_buf *next = &frame_bufs[!frame_cur];
+	unsigned int due, us;
+	int done = 0;
+
+	if (next->uid < 0 || !frame_ahead_wanted()) {
+		overlay_refresh(sent_us, 0xFFFFFFFF);
+		return 0;
+	}
+
+	due = frame_prep_us + FRAME_AHEAD_MARGIN_US;
+	due = frame_send_us > due ? frame_send_us - due : 0;
+	overlay_refresh(sent_us, due);
+
+	us = (unsigned int)ksceKernelGetSystemTimeWide() - sent_us;
+	if (us < due) {
+		SceUInt32 timeout = due - us;
+
+		done = ksceKernelWaitEventFlagCB(uvc_frame_req_evflag, 1,
+						 SCE_EVENT_WAITOR | SCE_EVENT_WAITCLEAR_PAT,
+						 NULL, &timeout) >= 0;
+	}
+	/* (Failing only means that send_frame prepares it itself.) */
+	if (stream && !going_down && !usb_yielded)
+		frame_prepare(next, frame_w, frame_h);
+#ifdef TIMING_PROBE
+	tm_ahead_end = tm_now();
+#endif
+	return done;
+}
+
+#ifdef TIMING_PROBE
+static void timing_line(void)
+{
+	static unsigned int last;
+	static char line[640];	/* too much for the thread's stack */
+	unsigned int now = tm_now(), n, i;
+
+	if (!last) {
+		n = snprintf(line, sizeof(line), "%8u timing probe: per frame, average/max us\n",
+			     now / 1000);
+		probe_write(TIMING_FILE, line, n, 1);
+		last = now;
+		return;
+	}
+	if (now - last < 1000000 || !tm_frames)
+		return;
+	n = snprintf(line, sizeof(line),
+		"%8u %ux%u: %u frames in %u ms (%u ahead, %u late), %u bands, cpu %u us/s, "
+		"2nd buffer %d (0x%08X), cache %d%s (0x%08X): "
+		"fb %u/%u csc %u/%u ovl %u/%u (conv %u comp %u; groups opaque %u mixed %u) "
+		"refresh %u (read %u, %u reads, %u same, %u cut short) send %u/%u idle %u all %u/%u\n",
+		now / 1000, frame_w, frame_h,
+		tm_frames, (now - last) / 1000, tm_ahead, tm_late, overlay_bands,
+		(unsigned int)((unsigned long long)(tm_sum[TM_BG] + tm_sum[TM_OVL] + tm_sum[TM_FB]) *
+			       1000 / ((now - last) / 1000)),
+		frame_bufs[1].uid >= 0, tm_err2,
+		ovc_uid >= 0 ? (int)ovc_w : -1, ovc_failed ? " failed" : "", ovc_err,
+		tm_sum[TM_FB] / tm_frames, tm_max[TM_FB],
+		tm_sum[TM_CSC] / tm_frames, tm_max[TM_CSC],
+		tm_sum[TM_OVL] / tm_frames, tm_max[TM_OVL],
+		tm_sum[TM_CONV] / tm_frames, tm_sum[TM_COMP] / tm_frames,
+		tm_opaque / tm_frames, tm_mixed / tm_frames,
+		tm_sum[TM_BG] / tm_frames, tm_sum[TM_READ] / tm_frames,
+		tm_reads / tm_frames, tm_skipped / tm_frames, tm_partial,
+		tm_sum[TM_SEND] / tm_frames, tm_max[TM_SEND],
+		tm_sum[TM_IDLE] / tm_frames, tm_sum[TM_ALL] / tm_frames, tm_max[TM_ALL]);
+	if (n > sizeof(line) - 1)
+		n = sizeof(line) - 1;
+	probe_write(TIMING_FILE, line, n, 0);
+	for (i = 0; i < TM_N; i++)
+		tm_sum[i] = tm_max[i] = 0;
+	tm_frames = tm_reads = tm_opaque = tm_mixed = 0;
+	tm_ahead = tm_late = tm_skipped = tm_partial = 0;
+	last = tm_now();
+}
+#endif
+
+static int send_frame(void)
+{
+	static int fid = 0;
+	static int last_frame_index = 0;
+	const struct UVC_FRAME_UNCOMPRESSED(2) *frames =
+		video_streaming_descriptors.frames_uncompressed_nv12;
+	int frame_count = sizeof(video_streaming_descriptors.frames_uncompressed_nv12) /
+			  sizeof(video_streaming_descriptors.frames_uncompressed_nv12[0]);
+	int index = uvc_probe_control_setting.bFrameIndex;
+	struct frame_buf *buf;
+	unsigned int us, size;
+	int ret;
+#ifdef TIMING_PROBE
+	unsigned int tm_start = tm_now();
+#endif
+
+	/* Frame buffer pas prêt ? On saute ce frame (LiveArea boot). */
+	if (frame_bufs[0].uid < 0 || !frame_bufs[0].addr)
+		return 0;
+	if (uvc_probe_control_setting.bFormatIndex != FORMAT_INDEX_UNCOMPRESSED_NV12)
+		return 0;
+
+	/* The index comes from the PC: never read past the table. */
+	if (index < 1 || index > frame_count)
+		index = 1;
+	frame_w = frames[index - 1].wWidth;
+	frame_h = frames[index - 1].wHeight;
+	size = UVC_FRAME_PADDING_SIZE + VIDEO_FRAME_SIZE_NV12(frame_w, frame_h);
+
+	/* (No frame is queued here: the last one was waited for.) */
+	if (index != last_frame_index) {
+		uvc_frame_term();
+		ret = uvc_frame_init(size);
+		if (ret < 0)
+			return ret;
+		last_frame_index = index;
+		frame_cur = 0;
+		frame_send_us = frame_prep_us = 0;
+	}
+
+	buf = &frame_bufs[!frame_cur];
+	us = (unsigned int)ksceKernelGetSystemTimeWide() - buf->at_us;
+	if (buf->uid >= 0 && buf->ready && buf->w == frame_w && buf->h == frame_h &&
+	    us <= FRAME_AHEAD_MAX_AGE_US) {
+		frame_cur = !frame_cur;
+#ifdef TIMING_PROBE
+		tm_ahead++;
+#endif
+	} else {
+		buf = &frame_bufs[0];
+		frame_cur = 0;
+		ret = frame_prepare(buf, frame_w, frame_h);
+		if (ret < 0)
+			return ret;
+	}
+	buf->ready = 0;
+	if (frame_bufs[1].uid < 0 && !frame2_failed && frame_ahead_wanted()) {
+		ret = uvc_frame2_init(size);
+		frame2_failed = ret < 0;
+#ifdef TIMING_PROBE
+		tm_err2 = ret;
+#endif
+	}
+
+	ret = uvc_frame_transfer(buf->addr, UVC_PAYLOAD_SIZE(VIDEO_FRAME_SIZE_NV12(frame_w, frame_h)),
+				 fid, 1);
+	if (ret < 0)
+		return ret;
+	fid ^= 1;
+
+	/* A frame cancelled by a stop has no end: the last end is then before
+	 * its start, and the difference huge. */
+	us = uvc_frame_done_us - uvc_frame_sent_us;
+	if (us < 100000)
+		frame_send_us = frame_send_us ? (frame_send_us * 7 + us) / 8 : us;
+#ifdef TIMING_PROBE
+	tm_add(TM_SEND, us < 100000 ? us : 0);
+	/* (Only if frame_ahead prepared one during this send.) */
+	if (frame_bufs[!frame_cur].ready && tm_ahead_end - uvc_frame_sent_us < 100000) {
+		if ((int)(uvc_frame_done_us - tm_ahead_end) > 0)
+			tm_sum[TM_IDLE] += uvc_frame_done_us - tm_ahead_end;
+		else
+			tm_late++;
+	}
+	tm_add(TM_ALL, tm_now() - tm_start);
+	tm_frames++;
+	timing_line();
+#endif
 	return 0;
 }
 
@@ -3322,6 +3550,7 @@ static int uvc_thread(SceSize args, void *argp)
 	unsigned int seen_rx = rx_sequence;
 	SceUInt64 last_rx_change = last_hb;
 	SceUInt64 next_power_tick = 0;
+	SceUInt64 last_stream = last_hb;
 	int was_streaming = 0;	/* stream as last seen, for the wake at start */
 
 	while (uvc_thread_run) {
@@ -3355,6 +3584,13 @@ static int uvc_thread(SceSize args, void *argp)
 			}
 			was_streaming = streaming;
 		}
+
+		/* The second frame buffer goes about 5 s after the video. */
+		if (stream)
+			last_stream = now;
+		else if (frame_bufs[1].uid >= 0 && !uvc_frame_pending &&
+			 now - last_stream >= 5 * 1000 * 1000)
+			uvc_frame2_term();
 
 		/* Garde-eveil : pendant le streaming, annule TOUS les
 		 * minuteurs d'economie d'energie du systeme (veille auto,
@@ -3553,43 +3789,61 @@ static int uvc_thread(SceSize args, void *argp)
 	return 0;
 }
 
-static int uvc_frame_init(unsigned int size)
+static int frame_buf_alloc(struct frame_buf *buf, SceKernelMemBlockType type,
+			   unsigned int size, SceKernelAllocMemBlockKernelOpt *opt)
 {
+	SceUID uid = ksceKernelAllocMemBlock("uvc_frame_buffer", type, size, opt);
 	int ret;
 
-	const int use_cdram = 0;
-	SceKernelAllocMemBlockKernelOpt opt;
-	SceKernelMemBlockType type;
-	SceKernelAllocMemBlockKernelOpt *optp;
-
-	if (use_cdram) {
-		type = 0x40408006;
-		size = ALIGN(size, 256 * 1024);
-		optp = NULL;
-	} else {
-		type = 0x10208006;
-		size = ALIGN(size, 4 * 1024);
-		memset(&opt, 0, sizeof(opt));
-		opt.size = sizeof(opt);
-		opt.attr = SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT |
-			   SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT;
-		opt.alignment = 4 * 1024;
-		optp = &opt;
-	}
-
-	uvc_frame_buffer_uid = ksceKernelAllocMemBlock("uvc_frame_buffer", type, size, optp);
-	if (uvc_frame_buffer_uid < 0) {
-		return uvc_frame_buffer_uid;
-	}
-
-	ret = ksceKernelGetMemBlockBase(uvc_frame_buffer_uid, (void **)&uvc_frame_buffer_addr);
+	if (uid < 0)
+		return uid;
+	ret = ksceKernelGetMemBlockBase(uid, (void **)&buf->addr);
 	if (ret < 0) {
-		ksceKernelFreeMemBlock(uvc_frame_buffer_uid);
-		uvc_frame_buffer_uid = -1;
+		ksceKernelFreeMemBlock(uid);
+		buf->addr = NULL;
 		return ret;
 	}
-
+	buf->uid = uid;
+	buf->ready = 0;
 	return 0;
+}
+
+static void frame_buf_free(struct frame_buf *buf)
+{
+	if (buf->uid >= 0)
+		ksceKernelFreeMemBlock(buf->uid);
+	buf->uid = -1;
+	buf->addr = NULL;
+	buf->ready = 0;
+}
+
+static int uvc_frame_init(unsigned int size)
+{
+	SceKernelAllocMemBlockKernelOpt opt;
+
+	memset(&opt, 0, sizeof(opt));
+	opt.size = sizeof(opt);
+	opt.attr = SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT |
+		   SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT;
+	opt.alignment = 4 * 1024;
+	return frame_buf_alloc(&frame_bufs[0], 0x10208006, ALIGN(size, 4 * 1024), &opt);
+}
+
+/* The second buffer (frame_ahead), in the kernel's share of CDRAM: its RAM
+ * has no room for another 768 KB (NO_FREE_PHYSICAL_PAGE, 2026-12-12). USB
+ * and the IFTU are as fast with it; a cached mapping gained nothing. */
+static int uvc_frame2_init(unsigned int size)
+{
+	return frame_buf_alloc(&frame_bufs[1], SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_CDRAM_RW,
+			       ALIGN(size, 256 * 1024), NULL);
+}
+
+/* Never while a frame is queued: USB may still be reading it. */
+static void uvc_frame2_term(void)
+{
+	frame_buf_free(&frame_bufs[1]);
+	frame_cur = 0;
+	frame2_failed = 0;
 }
 
 static int uvc_frame_term()
@@ -3599,10 +3853,8 @@ static int uvc_frame_term()
 	overlay_cache_free();
 	ovc_failed = 0;
 
-	if (uvc_frame_buffer_uid >= 0) {
-		ksceKernelFreeMemBlock(uvc_frame_buffer_uid);
-		uvc_frame_buffer_uid = -1;
-	}
+	uvc_frame2_term();
+	frame_buf_free(&frame_bufs[0]);
 
 	return 0;
 }

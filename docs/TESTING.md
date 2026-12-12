@@ -226,8 +226,8 @@ Commits: 87418d7, a1a2a24, bad0d1d.
 
 - **Do:** for 480x272 and 960x544: `watch start --size WxH`, `record 4`,
   `analyze`.
-- **Pass:** "frames/s delivered": at least 55 at 480x272, at least 45 at
-  960x544 (about 53 is normal there).
+- **Pass:** "frames/s delivered": at least 55 at both sizes
+  (about 60 is normal).
 - **Record:** both rates.
 
 ### V3. Input right after watch stop (auto)
@@ -940,9 +940,11 @@ Commits: 2524d14.
 
 ## Normal, not failures
 
-- **Video:** about 53 frames/s at 960x544 (60 at 480x272), about 51 in a
-  game; with the system's overlay in the picture, about 39 with the
-  keyboard up and 41 with the volume bar (TODO.md). One HID receive error
+- **Video:** about 60 frames/s at every size; at 960x544 with the system's
+  overlay in the picture, about 58 (keyboard or volume bar). A game that
+  barely keeps 60 may lose a frame or two a second while an overlay shows
+  during a capture (System Shock: 58.7 with the volume bar up). An overlay's
+  fade (a pressed key's bubble) shows as thin stripes for about 0.1 s. One HID receive error
   per detach.
 - **VitaShell's USB transfer** stops the plugin; closing it brings the
   plugin back by itself about 5 s later, with no reboot. Twice (2026-11-25)

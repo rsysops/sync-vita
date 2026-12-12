@@ -223,8 +223,8 @@ offering "Find it for me" first, before FTP is started. Save the answer as
    `for i in $(seq 1 30); do lsusb | grep -q 054c:1337 && break; sleep 2; done`.
    No `1337`: say so and stop.
 2. **Video.** `$VITACTL watch start`, one attempt (if it fails, follow its
-   advice). Add `--audio` when sound matters. 960x544 gives about 53 fps;
-   to measure 60 fps, `--size 864x488` or `480x272`.
+   advice). Add `--audio` when sound matters. It gives about 60 fps
+   at every size (53 at 960x544 with a plugin from before 2026-12-12).
 3. **Start the app.** `$VITACTL press PS` for LiveArea, find its bubble in a
    shot (`swipe` between pages), `touch` it, start it, then a shot.
 4. **Run the test** with `press`, `hold`, `stick`, `touch`, `swipe`, `run`.

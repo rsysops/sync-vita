@@ -59,7 +59,7 @@ It needs the VitaSync Cast app on the Vita and an X11 session on the PC
 Everything needed to use the Vita without touching it, from the Linux PC:
 
 - **See:** the Vita shows up as an ordinary USB camera called "PSVita",
-  53 to 60 frames per second depending on the size: screenshots, recordings,
+  about 60 frames per second at every size: screenshots, recordings,
   or live in ffplay, VLC or OBS.
 - **Hear:** the Vita is also a USB sound card carrying everything it plays.
   The person holding the Vita still hears it.
@@ -331,7 +331,7 @@ screen), then:
 
 ```bash
 ./src/linux/vitactl.py watch start                     # keep the screen in $XDG_RUNTIME_DIR/vitactl/latest.png
-./src/linux/vitactl.py watch start --size 864x488      # smaller, 60 frames/s
+./src/linux/vitactl.py watch start --size 864x488      # smaller
 ./src/linux/vitactl.py shot menu.png                   # the next frame
 ./src/linux/vitactl.py record 10 clip.mkv --before 5   # the next 10 s and the 5 s before
 ./src/linux/vitactl.py analyze clip.mkv                # frame rate, freezes, sudden changes, input delays
@@ -340,7 +340,7 @@ screen), then:
 
 | `--size` | frames/s |
 |---|---|
-| 960x544 (default) | 53 |
+| 960x544 (default) | 60 (58 while the system's keyboard or volume bar shows) |
 | 896x504 | 60 |
 | 864x488 | 60 |
 | 480x272 | 60 |
@@ -365,7 +365,7 @@ ffplay -f v4l2 -input_format nv12 -video_size 960x544 \
 ffplay -nodisp -f alsa -fflags nobuffer hw:CARD=PSVita,DEV=0   # the sound, in another terminal
 ```
 
-Any size from the table works (`864x488` for a full 60 frames/s). The Vita
+Any size from the table works. The Vita
 keeps playing its own sound too. In VLC: Media > Open Capture Device, video
 `/dev/videoN`, audio `hw:CARD=PSVita,DEV=0`, size 960x544, format NV12. If
 the colours look wrong in a program, set full range and BT.601. Input

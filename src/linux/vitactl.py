@@ -2637,10 +2637,13 @@ def ds4_report(pad, motion, counter, ts=None):
             gx = gy = gz = 0
         else:
             ts = ds4_ts(us)
-        # The Vita's axes are the DS4's held the same way: x right, y up
-        # the screen, z out of it.
+        # The Vita's axes: x right, y up the screen, z out of it. The DS4's:
+        # x right, y out of its face (+1 g lying flat), z towards the
+        # player. So its y is our z, and its z our -y, as SDL does for the
+        # Steam Deck; unchanged, Steam showed turning as rolling and back
+        # (2026-12-12). At most 32767 either way (the app clamps).
         # Byte 12, between the timestamp and the gyro, is the temperature.
-        struct.pack_into("<Hx6h", r, 10, ts, gx, gy, gz, ax, ay, az)
+        struct.pack_into("<Hx6h", r, 10, ts, gx, gz, -gy, ax, az, -ay)
     elif ts is not None:
         struct.pack_into("<H", r, 10, ts)
     r[30] = 0x1B                                        # on the cable, battery full

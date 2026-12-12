@@ -138,16 +138,6 @@ and wheel. Still to do:
   feels further behind. The Vita's decoder accounts for only 2 to 3
   frames (33-50 ms) of the picture's lag in a cast (the app's log, "live
   decoder", 2026-12-10): the rest is capture, encoding, USB and display.
-- **The PC's mouse pointer is hidden after the plugin connects.** After a
-  reboot + henlo (test B3, 2026-12-08, build 162), the pointer was
-  invisible though nothing was sent (no X event from the Vita's devices,
-  only DeviceChanged on ids 16 and 17 as they appeared); it still worked
-  (hover highlights) and came back only when the cursor was reset (opening
-  Cinnamon's menu). Floating the touchscreen didn't bring it back;
-  reattaching it afterwards didn't hide it again. So it's the devices
-  appearing (the absolute "SONY PSVita" or the touchscreen), not their
-  use, unlike what the README says. Check which device triggers it, and
-  whether Cinnamon (muffin) hides the cursor on a touch device added.
 - **After a drop, the picture waits for the next keyframe** (one per second,
   `-g` = the frame rate): up to 1 s frozen. A keyframe request back to the
   PC (e.g. in the app's counters, read every 0.5 s) would need an encoder
@@ -292,6 +282,14 @@ interface with the gamepad, both mice and the keyboard, all bound to
   interrupt endpoint; EP1-7 are taken, so check that the Vita has one
   left). Device names may change. Pinching then only works in apps that
   handle touch gestures.
+
+### An option to hide the cursor
+
+Asked for on 2026-12-12, for later. What it should cover is open: only the
+cast's picture (`-draw_mouse 0` in `cast_ffmpeg_cmd`, always 1 today), the
+PC's own screen too while a cast runs (an X client that keeps
+`XFixesHideCursor`), or leaving the pointer hidden after the plugin connects
+(a setting kept on the Vita: no PC software runs then).
 
 ### VAAPI with a bitrate (HuC firmware)
 

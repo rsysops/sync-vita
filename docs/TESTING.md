@@ -180,15 +180,23 @@ d5cfe4e (mouse; the pointer gets its own device).
   touchscreen; not the mouse, which is relative).
 - **Record:** the names.
 
-### B3. The pointer stays put at connect (semi)
+### B3. The pointer stays put, and visible, at connect (semi)
 
 Commits: 7cea219.
 
 - **Do:** the user leaves the PC's mouse pointer somewhere in the middle of
-  the screen, restarts the Vita and runs henlo.
-- **Pass:** when the plugin comes up, the pointer hasn't moved (nothing is
-  sent to the touchscreen, the pointer or the mouse until they're used).
-- **Record:** what the user saw.
+  the screen, restarts the Vita and runs henlo, then goes on with the same
+  touchpad or mouse as before. Again with the plugin coming back after
+  VitaShell's USB transfer closes.
+- **Pass:** when the plugin comes up, the pointer hasn't moved (1 px at
+  most), and it is visible about 5 s later. In Cinnamon it disappears for
+  about 3 s first: muffin hides it when a touchscreen appears, and the
+  plugin's mouse then moves right and back by one, which shows it again.
+  Nothing else is sent to the touchscreen, the pointer or the mouse until
+  they're used.
+- **Record:** what the user saw. In Cinnamon, the visibility can be read:
+  `gdbus call --session --dest org.Cinnamon --object-path /org/Cinnamon
+  --method org.Cinnamon.Eval "imports.gi.Meta.CursorTracker.get_for_display(global.display).get_pointer_visible()"`.
 
 ### B4. The plugin's version (auto)
 

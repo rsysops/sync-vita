@@ -22,6 +22,14 @@ void cast_fini(void);
  * and hooks. */
 void cast_set_online(int online);
 
+/* The PC's HID driver is setting our devices up (main.c: it just set the
+ * wheel's multiplier, as Linux does each time it makes them). A few seconds
+ * later the relative mouse moves right and back by one, once: Cinnamon
+ * (muffin) hides the PC's pointer when a touchscreen appears, and shows it
+ * again only when another device than the last one is used, so whoever kept
+ * to the same mouse or touchpad had no pointer. Safe in USB callbacks. */
+void cast_pc_probed(void);
+
 /* Fill *out (for the control requests). Safe in USB callbacks. */
 void cast_get_stats(struct cast_stats *out);
 void cast_get_version(struct cast_version *out);

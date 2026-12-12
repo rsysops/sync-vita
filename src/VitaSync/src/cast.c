@@ -360,6 +360,17 @@ static unsigned int in_next;	/* the report looked at first: each gets its turn *
 static struct cast_hid_motion motion_latest;
 static volatile int motion_pending;
 
+/* The move that shows the PC's pointer again after a connection
+ * (cast_pc_probed, cast.h). USB callbacks only set NUDGE_NONE and
+ * NUDGE_PROBED; cast_input_tick and the sending take it on from there, by
+ * compare and swap, so a detach meanwhile isn't undone. Not through rel_dx:
+ * cast_input_tick empties that while no app is there, and a lost half would
+ * leave the pointer off by one. */
+#define NUDGE_US	(3 * 1000 * 1000)	/* X adds the devices within 0.1 s */
+enum { NUDGE_NONE, NUDGE_PROBED, NUDGE_WAIT, NUDGE_RIGHT, NUDGE_LEFT };
+static volatile int nudge;
+static SceUInt64 nudge_at;	/* NUDGE_WAIT: when to start (cast_input_tick only) */
+
 /* Everything released. The touch and the mouse keep the position the PC
  * last got: a release at 0,0 moves the PC's pointer to the top left
  * corner (build 150). */
@@ -390,7 +401,7 @@ static const struct {
 	{offsetof(struct vsc_input, rel), sizeof(struct cast_hid_relmouse)},
 };
 #define IN_REPORTS	(sizeof(in_reports) / sizeof(in_reports[0]))
-#define IN_SLOTS	(IN_REPORTS + 1)	/* then the motion */
+#define IN_SLOTS	(IN_REPORTS + 2)	/* then the motion, and the nudge */
 
 static int clamp8(int v)
 {
@@ -440,6 +451,19 @@ static void input_send_changes(const struct vsc_input *want)
 					continue;
 				if (cast_hid_send(&motion_latest, sizeof(motion_latest)) == 0)
 					motion_pending = 0;
+			} else if (i == IN_REPORTS + 1) {
+				struct cast_hid_relmouse_report r;
+				int step = nudge;
+
+				if (step != NUDGE_RIGHT && step != NUDGE_LEFT)
+					continue;
+				memset(&r, 0, sizeof(r));
+				r.id = CAST_HID_RELMOUSE_ID;
+				r.buttons = in_sent.rel.buttons;
+				r.x = step == NUDGE_RIGHT ? 1 : -1;
+				if (cast_hid_send(&r, sizeof(r)) == 0)
+					__sync_val_compare_and_swap(&nudge, step,
+						step == NUDGE_RIGHT ? NUDGE_LEFT : NUDGE_NONE);
 			} else if (in_reports[i].off == offsetof(struct vsc_input, rel)) {
 				struct cast_hid_relmouse_report r;
 				int fine = cast_hid_wheel_fine();
@@ -484,6 +508,13 @@ void cast_input_tick(void)
 	memset(&pad, 0, sizeof(pad));
 	ps_down = ksceCtrlPeekBufferPositive(0, &pad, 1) >= 0 &&
 		  (pad.buttons & SCE_CTRL_PSBUTTON);
+
+	if (nudge == NUDGE_PROBED) {
+		nudge_at = ksceKernelGetSystemTimeWide() + NUDGE_US;
+		__sync_val_compare_and_swap(&nudge, NUDGE_PROBED, NUDGE_WAIT);
+	} else if (nudge == NUDGE_WAIT && ksceKernelGetSystemTimeWide() >= nudge_at) {
+		__sync_val_compare_and_swap(&nudge, NUDGE_WAIT, NUDGE_RIGHT);
+	}
 
 	if (in_last_call &&
 	    ksceKernelGetSystemTimeWide() - in_last_call < INPUT_GONE_US)
@@ -558,6 +589,11 @@ int vsc_motion(const struct cast_hid_motion *um)
 	return ret;
 }
 
+void cast_pc_probed(void)
+{
+	nudge = NUDGE_PROBED;
+}
+
 void cast_set_online(int on)
 {
 	if (ev_id < 0)
@@ -565,7 +601,9 @@ void cast_set_online(int on)
 	/* A new connection: the PC's devices start blank. The gamepad gets a
 	 * centred report (its sticks would read 0, full left and up); the
 	 * touchscreen, the mice and the keyboard nothing until they're used
-	 * (a mouse report would move the pointer). */
+	 * (a mouse report would move the pointer), but for the relative
+	 * mouse's nudge (cast_pc_probed). Only a detach stops that one: the
+	 * attach callback may run after the PC's SET_REPORT. */
 	memset(&in_sent, 0, sizeof(in_sent));
 	in_sent.touch.id = CAST_HID_TOUCH_ID;
 	in_sent.mouse.id = CAST_HID_MOUSE_ID;
@@ -573,6 +611,8 @@ void cast_set_online(int on)
 	in_sent.rel.id = CAST_HID_RELMOUSE_ID;
 	rel_dx = rel_dy = rel_wheel = rel_pan = 0;
 	motion_pending = 0;
+	if (!on)
+		nudge = NUDGE_NONE;
 	if (!on && online)
 		ksceUdcdReqCancelAll(ep_out);
 	online = on ? 1 : 0;

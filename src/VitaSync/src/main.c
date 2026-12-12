@@ -1356,8 +1356,11 @@ void usb_ep0_req_recv_on_complete(SceUdcdDeviceRequest *req)
 		if (pending_recv.ep0_req.bRequest == HID_SET_REPORT &&
 		    pending_recv.ep0_req.wValue == HID_FEATURE_WHEEL_RES &&
 		    req->transmitted >= 2) {
-			if (pending_recv.buffer[0] == CAST_HID_WHEEL_RES_ID)
+			if (pending_recv.buffer[0] == CAST_HID_WHEEL_RES_ID) {
 				hid_wheel_res_on = pending_recv.buffer[1] & 1;
+				if (hid_wheel_res_on)
+					cast_pc_probed();
+			}
 		} else if (pending_recv.ep0_req.bRequest == HID_SET_REPORT &&
 		    req->transmitted >= 7) {
 			if (pc_hid_recv_ok < 0xFFFF)

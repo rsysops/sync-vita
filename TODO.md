@@ -245,9 +245,8 @@ out:
   could fill it (two fingers), but its corners are L2, R2, L3 and R3 today,
   and the plugin would have to send the positions.
 - **The generic gamepad stays listed.** "SONY PSVita" is grabbed and sends
-  nothing, but a game that takes the first controller may take that one.
-  Its collection is part of the plugin's HID descriptor, read once when the
-  Vita connects.
+  nothing, but a game that takes the first controller may take that one:
+  see "One controller, made by the PC" below.
 - **No gyroscope with SDL 2.30.0** (Ubuntu 24.04's; checked 2026-12-12).
   Its hidapi drops a USB hidraw device without a USB parent, and its evdev
   path doesn't offer the "Motion Sensors" device, even readable by the
@@ -256,6 +255,31 @@ out:
 - **125 samples a second:** `sceMotionGetState` has a new one every 8 ms; a
   real DualShock 4 on USB sends 250. `sceMotionGetSensorState` gives raw
   samples and may have more.
+
+### One controller, made by the PC
+
+With `GYRO = PAD` the PC lists two controllers: the DualShock 4 and the
+silent "SONY PSVita". The second can't go away while the Vita stays
+connected: it's a collection of the plugin's HID descriptor, read once at
+connection. Unbinding `hid-generic` would take the mouse, the keyboard and
+the touchscreen with it, and connecting again with another descriptor would
+cut the cast.
+
+The way to do it: the plugin sends the gamepad's state as a vendor report,
+as it does for the motion (report 9), and `vitactl.py cast` makes the
+controller through `/dev/uhid`, generic or DualShock 4. Games would see one
+controller during a cast, and none when the Vita is only plugged in. An
+Xbox 360 identity (above) might then be made on the PC too, without
+touching the USB descriptors (not looked into).
+
+The cost: a new cast protocol, `/dev/uhid` (the udev rule) needed even for
+the plain gamepad, no gamepad with an older `vitactl.py`, and changes to
+`map learn` and to tests B2 and C4, which look for "SONY PSVita".
+
+Worth it if a game takes the wrong controller. Until then, SDL can be told
+to skip it: `SDL_GAMECONTROLLER_IGNORE_DEVICES=0x054c/0x1337` (checked
+2026-12-12 with SDL 3.4.18 and 2.30.0: no longer listed). In Steam that
+would be a game's launch option, followed by `%command%` (not tried).
 
 ### Two fingers in a cast
 

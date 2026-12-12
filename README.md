@@ -465,8 +465,8 @@ Open problems are listed in [TODO.md](TODO.md).
 - [BUILD.md](BUILD.md): build the plugin and the app with Docker, and
   install your builds.
 - `./build-vita.sh DEBUG=1` adds a log in `ur0:data/VitaSync_log.txt`;
-  `./build-vita.sh PROBE=1` logs every USB call to
-  `ur0:data/VitaSync_probe.txt`. All flavours write the same
+  `./build-vita.sh PROBE=1` logs every USB call and the last control
+  requests to `ur0:data/VitaSync_probe.txt` (added to at each start). All flavours write the same
   `src/VitaSync/VitaSync.skprx`.
 - [src/VitaSync/README.md](src/VitaSync/README.md): what the plugin exposes over USB.
   The file transfer protocol is in `src/VitaSync/include/files.h`, the input

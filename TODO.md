@@ -89,23 +89,6 @@ investigated: if it comes back, look at whether the Vita slept between
 the takeover and the activation (`ksceUdcdActivate`), or try a `PROBE=1`
 build.
 
-## The Vita froze at `watch start` during a cast
-
-Once on 2026-12-11 (plugin build 200, Cast app 2.0.0-dev with the
-multi-line keyboard being tried): a cast had been running for about 15
-minutes (x264 8 Mbit/s, 60 frames/s). During it, the app had been closed,
-its `eboot.bin` replaced and the app started again, twice, and the Vita's
-keyboard opened and closed several times; the app's log also had one
-`decode = 0x8062000D`. Then `watch start`: the UVC probe timed out
-(`uvcvideo: Failed to query (GET_CUR) UVC probe control : -110`) and the
-Vita froze. It stayed on USB as `054c:1337`, but control requests timed out
-(`status`: "control request failed: [Errno 110]"), no heartbeat came, and
-the cast stopped. Not investigated. To check: whether `watch start` during a
-cast is enough on its own (the C tests run both, but start the video
-first), or whether it takes the app restarts or the keyboard (its GXM
-display queue) beforehand; then a `PROBE=1` build. The same probe timeout
-came before a freeze in File transfer below (2026-12-06).
-
 ## Debug log
 
 `./build-vita.sh DEBUG=1`: the log goes quiet ~25-60 s after the PC
@@ -121,7 +104,8 @@ probe flavour writes its lines directly instead.
   file every few seconds during it): then `pull`, `stat` and `ls` gave "no answer from the
   plugin" or "USB: timed out" while video and input still worked. The
   first time `watch stop`/`watch start` followed (the UVC probe failed,
-  then the Vita left USB); the second time nothing was sent, and 15 s later
+  then the Vita left USB: maybe the `watch start` freeze fixed on
+  2026-12-12, test V5); the second time nothing was sent, and 15 s later
   the video and the heartbeat had stopped too. A reboot fixed both. Lead:
   the file thread blocked in a bulk transfer while the video stream runs.
   **Not reproduced** on 2026-12-06 with build 135 (= 132 + the file

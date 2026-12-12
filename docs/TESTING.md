@@ -42,6 +42,7 @@ The last run each test passed in, filled in after each run (see
 | V2 | 2026-12-10 | c2ffc2b | 200 |
 | V3 | 2026-12-10 | c2ffc2b | 200 |
 | V4 | 2026-12-10 | e10407a | 200 |
+| V5 | — | — | — |
 | A1 | 2026-12-10 | cb65ecb | 200 |
 | A2 | 2026-12-10 | e10407a | 200 |
 | A3 | 2026-12-10 | e10407a | 200 |
@@ -130,7 +131,7 @@ The last run each test passed in, filled in after each run (see
   ```bash
   VITACTL=src/linux/vitactl.py
   DEST=/tmp/sync-vita-tests-$(date +%Y%m%d-%H%M); mkdir -p "$DEST"
-  testing/run-auto.py --dest "$DEST"            # every auto test, about 12 minutes
+  testing/run-auto.py --dest "$DEST"            # every auto test, about 14 minutes
   testing/run-auto.py --quick --dest "$DEST"    # the quick pass
   testing/run-auto.py --only C6,C7              # some tests
   ```
@@ -244,6 +245,24 @@ Commits: 2ca6af3.
   Vita locked itself when the screen went off, so it shows the lock
   screen with the current time, not the app's idle screen.
 - **Record:** what the user sees, the build `status` gives.
+
+### V5. Control requests back to back (auto, whole run only)
+
+`watch start` froze the Vita now and then (kernel log: `Failed to query
+(GET_CUR) UVC probe control : -110`): the Vita's USB driver, SceUdcd, can
+wait forever, interrupts off, for data that came right behind its request.
+The plugin works around it (`uvc_udcd_process_request`, `ep0_wait_data` in
+`main.c`). Before that, the probes froze the Vita within 12, every time.
+
+- **Do:** `watch stop`, then `testing/probe_stress.py`:
+  - `--stats --input --count 10000`, three times: the probes `watch start`
+    sends, without the video, with other requests and input meanwhile;
+  - `--reports --count 30000`: input reports over the control endpoint;
+  - `--start --count 10`: real `watch start` / `watch stop`.
+- **Pass:** every run says "passed". At the first failure the script stops
+  and says what still answers; the Vita is then probably frozen (hold the
+  power button, then henlo).
+- **Record:** the counts and the slowest request.
 
 ## A: the Vita's sound
 
@@ -923,7 +942,7 @@ the same mapping code.
 
 | changed | tests |
 |---|---|
-| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V4, I1 to I3, I5, Y4, the quick pass |
+| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V5, I1 to I3, I5, Y4, the quick pass |
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |

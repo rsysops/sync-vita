@@ -296,6 +296,25 @@ def t_v3(ctx):
     return (PASS if "L" in seen.split() else FAIL), f"console sees: {seen}"
 
 
+@test("V5", "Control requests back to back", full=True)
+def t_v5(ctx):
+    vc("watch", "stop")
+    time.sleep(1.5)
+    notes = []
+    for args in (*[("--stats", "--input", "--count", "10000")] * 3,
+                 ("--reports", "--count", "30000"), ("--start", "--count", "10")):
+        r = subprocess.run([sys.executable, os.path.join(HERE, "probe_stress.py"), *args],
+                           capture_output=True, text=True, timeout=300, stdin=subprocess.DEVNULL)
+        out = (r.stdout + r.stderr).strip()
+        if r.returncode:
+            m = re.search(r"^(FAILED|probe_stress:).*", out, re.M)
+            return FAIL, f"{' '.join(args)}: {m.group(0) if m else out[-200:]}"
+        m = re.search(r"^(\d+ \w+) passed(?:.*slowest ([\d.]+ ms))?", out, re.M)
+        notes.append(m.group(1) + (f" (slowest {m.group(2)})" if m.group(2) else ""))
+    ensure_watch(ctx)
+    return PASS, ", ".join(notes)
+
+
 # ---- A: the Vita's sound ----
 
 @test("A1", "The Vita's sound in watch, record and analyze")
@@ -390,7 +409,8 @@ def t_i5(ctx):
     n_reads = int(reads.group(1)) if reads else 0
     ok = (seen and "L" in seen.group(1).split()
           and down and down.group(1) == "down" and n_reads > 0
-          and received(after) > before
+          # The plugin's count stops at 65535, which V5 reaches.
+          and (received(after) > before or before == 65535)
           and held and held.group(1) == "none" and held.groups()[1:] == ("up", "up"))
     return (PASS if ok else FAIL), (
         f"L: {seen.group(0) if seen else '?'}; front touch {down.group(1) if down else '?'}, "

@@ -1048,9 +1048,83 @@ static void probe_write(const char *file, const char *buf, int len, int truncate
 static int prev_brightness;
 #endif
 
+/* The USB controller's registers (bus 2), from SceUdcd's data segment: set by
+ * udcd_regs_find when SceUdcd is the one read on 2026-12-12, else NULL.
+ * SceUdcd fills in the address itself when it starts. */
+#define UDCD_NID		0x7C44A78Bu
+#define UDCD_REGS_OFF		0x165C
+static volatile unsigned int *volatile *udcd_regs;
+#define REG_INTR	(0x24 / 4)	/* bit 0 setup, 1 status stage, 5 data */
+#define REG_EP0_CTL	(0x230 / 4)
+#define REG_EP0_STAGE	(0x234 / 4)
+#define REG_EP0_COUNT	(0x238 / 4)	/* bytes in EP0's FIFO */
+
+/* In the stub, not the header (as in sceaudio.c). */
+int module_get_offset(SceUID pid, SceUID modid, int segidx, size_t offset,
+		      uintptr_t *addr);
+
+static void udcd_regs_find(const tai_module_info_t *udcd)
+{
+	uintptr_t p;
+
+	if (udcd->module_nid == UDCD_NID &&
+	    module_get_offset(KERNEL_PID, udcd->modid, 1, UDCD_REGS_OFF, &p) >= 0)
+		udcd_regs = (volatile unsigned int *volatile *)p;
+}
+
+#ifdef USB_PROBE
+/* EP0 events for the probe flavour, in RAM: no file IO in USB callbacks.
+ * probe_ep0_thread writes them once EP0 has been quiet. */
+struct ep0_ev {
+	unsigned int us;
+	char what;		/* S setup, s send, r receive queued, d its data is
+				 * there (ret: us waited), c receive done */
+	unsigned char type, req;
+	unsigned short value, index, length;
+	int ret;
+	/* The controller's EP0 registers then. */
+	unsigned int intr, stage, count, ctl;
+};
+#define EP0_EV_RING	64
+static struct ep0_ev ep0_ev_ring[EP0_EV_RING];
+static volatile unsigned int ep0_ev_head;
+static volatile unsigned int probe_uvc_loops, probe_watchdog_loops;
+/* Receives queued with the last request's status stage not handled yet, the
+ * longest wait for the data, and the waits given up. */
+static volatile unsigned int ep0_late_status, ep0_wait_max, ep0_wait_fail;
+
+static void ep0_ev(char what, const SceUdcdEP0DeviceRequest *r, int ret)
+{
+	struct ep0_ev *e = &ep0_ev_ring[__sync_fetch_and_add(&ep0_ev_head, 1) %
+					EP0_EV_RING];
+
+	e->us = (unsigned int)ksceKernelGetSystemTimeWide();
+	e->what = what;
+	e->type = r ? r->bmRequestType : 0;
+	e->req = r ? r->bRequest : 0;
+	e->value = r ? r->wValue : 0;
+	e->index = r ? r->wIndex : 0;
+	e->length = r ? r->wLength : 0;
+	e->ret = ret;
+	if (udcd_regs && *udcd_regs) {
+		volatile unsigned int *regs = *udcd_regs;
+
+		e->intr = regs[REG_INTR];
+		e->stage = regs[REG_EP0_STAGE];
+		e->count = regs[REG_EP0_COUNT];
+		e->ctl = regs[REG_EP0_CTL];
+	}
+}
+
+#define EP0_EV(what, r, ret)	ep0_ev(what, r, ret)
+#else
+#define EP0_EV(what, r, ret)	((void)0)
+#endif
+
 static int usb_ep0_req_send(const void *data, unsigned int size)
 {
 	static SceUdcdDeviceRequest req;
+	int ret;
 
 	req = (SceUdcdDeviceRequest){
 		.endpoint = &endpoints[0],
@@ -1068,14 +1142,52 @@ static int usb_ep0_req_send(const void *data, unsigned int size)
 
 	ksceKernelDcacheCleanRange(data, size);
 
-	return ksceUdcdReqSend(&req);
+	ret = ksceUdcdReqSend(&req);
+	EP0_EV('s', NULL, ret);
+	return ret;
 }
 
 static void usb_ep0_req_recv_on_complete(SceUdcdDeviceRequest *req);
 
+#define EP0_DATA_WAIT_US	500
+
+/*
+ * Waits for the data of the receive just queued on EP0. The PC sends it right
+ * after the request, some 20 us later. SceUdcd handles the interrupts it finds
+ * together in a fixed order: when the end of the last request (its status
+ * stage) comes with or just after this one, it would take it for this one's
+ * and end it before its data, with the same freeze as in
+ * uvc_udcd_process_request. It doesn't when EP0's FIFO has something.
+ */
+static void ep0_wait_data(void)
+{
+	volatile unsigned int *regs;
+	SceInt64 t0;
+	unsigned int us = 0;
+
+	if (!udcd_regs || !*udcd_regs)
+		return;
+	regs = *udcd_regs;
+#ifdef USB_PROBE
+	if (regs[REG_INTR] & 2)
+		ep0_late_status++;
+#endif
+	t0 = ksceKernelGetSystemTimeWide();
+	while (!regs[REG_EP0_COUNT] && us < EP0_DATA_WAIT_US)
+		us = (unsigned int)(ksceKernelGetSystemTimeWide() - t0);
+#ifdef USB_PROBE
+	if (us > ep0_wait_max)
+		ep0_wait_max = us;
+	if (us >= EP0_DATA_WAIT_US)
+		ep0_wait_fail++;
+#endif
+	EP0_EV('d', NULL, us);
+}
+
 static int usb_ep0_enqueue_recv_for_req(const SceUdcdEP0DeviceRequest *ep0_req)
 {
 	static SceUdcdDeviceRequest req;
+	int ret;
 	unsigned int size;
 
 	pending_recv.ep0_req = *ep0_req;
@@ -1100,7 +1212,11 @@ static int usb_ep0_enqueue_recv_for_req(const SceUdcdEP0DeviceRequest *ep0_req)
 
 	ksceKernelDcacheCleanInvalidateRange(pending_recv.buffer, size);
 
-	return ksceUdcdReqRecv(&req);
+	ret = ksceUdcdReqRecv(&req);
+	EP0_EV('r', NULL, ret);
+	if (ret >= 0 && size)
+		ep0_wait_data();
+	return ret;
 }
 
 static int uvc_frame_req_init(void)
@@ -1227,6 +1343,7 @@ static void uvc_handle_video_streaming_req_recv(const SceUdcdEP0DeviceRequest *r
  * data pushed over the control endpoint instead of the interrupt OUT one). */
 void usb_ep0_req_recv_on_complete(SceUdcdDeviceRequest *req)
 {
+	EP0_EV('c', &pending_recv.ep0_req, req->returnCode);
 	switch (pending_recv.ep0_req.wIndex & 0xFF) {
 	case STREAM_INTERFACE:
 		uvc_handle_video_streaming_req_recv(&pending_recv.ep0_req);
@@ -1363,6 +1480,7 @@ static int uvc_udcd_process_request(int recipient, int arg, SceUdcdEP0DeviceRequ
 	 * waited 10 s before mounting (usbmon, 2026-11-25). */
 	if (usb_yielded || !usb_driver_running)
 		return -1;
+	EP0_EV('S', req, arg);
 
 #ifdef DEBUG
 	{
@@ -1511,6 +1629,22 @@ static int uvc_udcd_process_request(int recipient, int arg, SceUdcdEP0DeviceRequ
 	default:
 		break;
 	}
+
+	/*
+	 * SceUdcd looks at bRequest again once we return, without looking at
+	 * the request's type: 1, 3, 5, 9 and 11 are standard requests without
+	 * data to it, and it lets the controller end the transfer at once.
+	 * UVC's SET_CUR is 1 too, and HID's SET_REPORT 9, with data: when the
+	 * data came that early (requests sent back to back), the PC saw the
+	 * request succeed while SceUdcd was still reading the FIFO, which then
+	 * emptied, and SceUdcd waits for the missing bytes with interrupts off
+	 * and no time limit. That froze the Vita at `watch start` ("Failed to
+	 * query (GET_CUR) UVC probe control : -110", 2026-11-21 to 12-11).
+	 * req is SceUdcd's own copy: hide the number from it. pending_recv has
+	 * the real one. Test V5.
+	 */
+	if (req->bmRequestType & USB_CTRLTYPE_TYPE_MASK)
+		req->bRequest = 0;
 
 	return 0;
 }
@@ -2865,7 +2999,67 @@ PROBE_HOOK_FN(0) PROBE_HOOK_FN(1) PROBE_HOOK_FN(2) PROBE_HOOK_FN(3)
 PROBE_HOOK_FN(4) PROBE_HOOK_FN(5) PROBE_HOOK_FN(6) PROBE_HOOK_FN(7)
 PROBE_HOOK_FN(8)
 
-static void probe_install(void)
+/* Writes the EP0 events after each burst. On another core than the
+ * plugin's other threads (all on core 0): if core 0 hangs, this may still
+ * run, and the loop counts tell. */
+static volatile int probe_ep0_run;
+static SceUID probe_ep0_id = -1;
+
+static void probe_write_ev(const struct ep0_ev *e)
+{
+	char buf[200];
+	int n = snprintf(buf, sizeof(buf),
+			 "  %10u %c %02X %02X value %04X index %04X len %u ret 0x%08X | "
+			 "intr %08X stage %04X count %u ctl %04X\n",
+			 e->us, e->what, e->type, e->req, e->value, e->index, e->length,
+			 e->ret, e->intr, e->stage, e->count, e->ctl);
+
+	probe_write(PROBE_FILE, buf, n, 0);
+}
+
+static int probe_ep0_thread(SceSize args, void *argp)
+{
+	static char buf[200];
+	unsigned int written = 0, seen = 0, quiet = 0, loops = 0, stuck = 0;
+
+	(void)args;
+	(void)argp;
+	while (probe_ep0_run) {
+		unsigned int head = ep0_ev_head;
+		int n;
+
+		ksceKernelDelayThread(100 * 1000);
+		if (going_down)
+			continue;
+		/* uvc_thread loops every 8 ms at most. */
+		if (probe_uvc_loops == loops && loops) {
+			if (++stuck == 10)
+				PROBE("uvc_thread hasn't looped for 1 s (%u), watchdog loops %u",
+				      loops, probe_watchdog_loops);
+		} else {
+			stuck = 0;
+		}
+		loops = probe_uvc_loops;
+		if (head != seen) {
+			seen = head;
+			quiet = 0;
+			continue;
+		}
+		if (head == written || ++quiet < 5)
+			continue;
+		n = snprintf(buf, sizeof(buf), "%8u EP0: %u events, %u receives with a late status stage, "
+			     "waits: max %u us, %u given up; the last events (us):\n",
+			     (unsigned int)(ksceKernelGetSystemTimeWide() / 1000), head,
+			     ep0_late_status, ep0_wait_max, ep0_wait_fail);
+		probe_write(PROBE_FILE, buf, n, 0);
+		written = head - written > 24 ? head - 24 : written;
+		for (; written != head; written++)
+			probe_write_ev(&ep0_ev_ring[written % EP0_EV_RING]);
+	}
+	return 0;
+}
+
+static void probe_install(const tai_module_info_t *udcd)
 {
 	static const probe_fn fns[] = {
 		probe_hook_0, probe_hook_1, probe_hook_2, probe_hook_3,
@@ -2878,9 +3072,17 @@ static void probe_install(void)
 
 	_Static_assert(sizeof(fns) / sizeof(fns[0]) == PROBE_HOOKS,
 		       "one hook function per probe_hooks entry");
-	n = snprintf(line, sizeof(line), "%8u probe build 130\n",
-		     (unsigned int)(ksceKernelGetSystemTimeWide() / 1000));
-	probe_write(PROBE_FILE, line, n, 1);
+	/* Appended: the log of a freeze must survive the restart after it. */
+	n = snprintf(line, sizeof(line), "\n==== %8u probe " VITASYNC_VERSION " " __TIME__
+		     ", SceUdcd 0x%08X%s\n",
+		     (unsigned int)(ksceKernelGetSystemTimeWide() / 1000),
+		     (unsigned int)udcd->module_nid, udcd_regs ? "" : " (unknown)");
+	probe_write(PROBE_FILE, line, n, 0);
+	probe_ep0_run = 1;
+	probe_ep0_id = ksceKernelCreateThread("vitasync_probe", probe_ep0_thread,
+					      0x3B, 0x2000, 0, 0x20000, 0);
+	if (probe_ep0_id >= 0)
+		ksceKernelStartThread(probe_ep0_id, 0, NULL);
 	for (i = 0; i < PROBE_HOOKS; i++) {
 		probe_hook_uid[i] = taiHookFunctionExportForKernel(KERNEL_PID,
 			&probe_ref[i], probe_hooks[i].module, probe_hooks[i].lib,
@@ -2895,6 +3097,12 @@ static void probe_remove(void)
 {
 	unsigned int i;
 
+	if (probe_ep0_id >= 0) {
+		probe_ep0_run = 0;
+		ksceKernelWaitThreadEnd(probe_ep0_id, NULL, NULL);
+		ksceKernelDeleteThread(probe_ep0_id);
+		probe_ep0_id = -1;
+	}
 	for (i = 0; i < PROBE_HOOKS; i++)
 		if (probe_hook_uid[i] > 0)
 			taiHookReleaseForKernel(probe_hook_uid[i], probe_ref[i]);
@@ -3006,6 +3214,9 @@ static int uvc_watchdog_thread(SceSize args, void *argp)
 	(void)argp;
 	while (uvc_watchdog_run) {
 		ksceKernelDelayThread(UVC_WATCHDOG_TICK_US);
+#ifdef USB_PROBE
+		probe_watchdog_loops++;
+#endif
 		if (!stream || !uvc_frame_pending || usb_yielded || going_down)
 			continue;
 		if ((unsigned int)(ksceKernelGetSystemTimeWide() / 1000) -
@@ -3114,6 +3325,9 @@ static int uvc_thread(SceSize args, void *argp)
 		unsigned int out_bits;
 
 		BC(bc_uvc_where, 1);
+#ifdef USB_PROBE
+		probe_uvc_loops++;
+#endif
 		int ret = ksceKernelWaitEventFlagCB(uvc_event_flag_id, 1,
 			SCE_EVENT_WAITOR | SCE_EVENT_WAITCLEAR_PAT,
 			&out_bits, (SceUInt32[]){8000});
@@ -3609,6 +3823,11 @@ int module_start(SceSize argc, const void *args)
 	SceUdcd_modinfo.size = sizeof(SceUdcd_modinfo);
 	DCALL(taiGetModuleInfoForKernel(KERNEL_PID, "SceUdcd", &SceUdcd_modinfo));
 
+	udcd_regs_find(&SceUdcd_modinfo);
+#ifdef USB_PROBE
+	probe_install(&SceUdcd_modinfo);
+#endif
+
 	SceUdcd_sub_01E1128C_hook_uid = DCALL(taiHookFunctionOffsetForKernel(KERNEL_PID,
 		&SceUdcd_sub_01E1128C_ref, SceUdcd_modinfo.modid, 0,
 		0x01E1128C - 0x01E10000, 1, SceUdcd_sub_01E1128C_hook_func));
@@ -3618,9 +3837,6 @@ int module_start(SceSize argc, const void *args)
 	udcd_stop_current_hook_uid = DCALL(taiHookFunctionExportForKernel(KERNEL_PID,
 		&udcd_stop_current_ref, "SceUdcd", 0xBC05A8FB, 0x0F3595AE,
 		udcd_stop_current_hook));
-#ifdef USB_PROBE
-	probe_install();
-#endif
 
 	/* Touch hooks are installed lazily once the PC app talks to us,
 	 * and fully removed again when it goes silent (watchdog below). */

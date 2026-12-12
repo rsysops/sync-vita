@@ -73,6 +73,10 @@ int vsc_input(const struct vsc_input *in);
  * it just before) or cast_input_tick. Returns 0, or < 0. */
 int vsc_motion(const struct cast_hid_motion *m);
 
+/* The plugin's version and what it's doing (struct vsc_status:
+ * cast_proto.h). Needs no vsc_open. Returns 0, or < 0. */
+int vsc_status(struct vsc_status *out);
+
 /* uvc_thread, every loop: retries reports EP2 was too busy for, and
  * releases everything when the app stopped calling vsc_input, and reads
  * the PS button for vsc_input (build 168+). */
@@ -85,5 +89,8 @@ int cast_hid_send(const void *report, unsigned int len);
 /* main.c: 1 once the PC set the relative mouse's resolution multiplier
  * (wheel units are then 1/120 notch), 0 before. */
 int cast_hid_wheel_fine(void);
+
+/* main.c: VSC_ST_USB and VSC_ST_VIDEO, as they are now. */
+uint32_t cast_usb_state(void);
 
 #endif

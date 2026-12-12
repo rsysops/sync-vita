@@ -1791,6 +1791,12 @@ static int uvc_driver_stop(int size, void *p, void *user_data)
 	return 0;
 }
 
+uint32_t cast_usb_state(void)
+{
+	return (usb_driver_running && !usb_yielded ? VSC_ST_USB : 0) |
+	       (stream ? VSC_ST_VIDEO : 0);
+}
+
 static SceUdcdDriver uvc_udcd_driver = {
 	.driverName			= UVC_DRIVER_NAME,
 	.numEndpoints			= 8,

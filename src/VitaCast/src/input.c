@@ -690,7 +690,8 @@ static void gyro_motion(int active)
 		motion_off = 0;
 		motion_logged = 0;
 	}
-	if (!motion_ok || motion_off || sceMotionGetState(&st) < 0)
+	if (!motion_ok || motion_off || !vsc_present(vsc_motion) ||
+	    sceMotionGetState(&st) < 0)
 		return;
 	/* A new sample comes every 8 ms, two ticks: each is sent once. */
 	if (st.hostTimestamp == motion_last_ts)

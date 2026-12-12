@@ -88,6 +88,7 @@ The last run each test passed in, filled in after each run (see
 | C23 | 2026-12-11 | ec46533 | 200 |
 | C24 | 2026-12-12 | b62c2a4 | 200 |
 | C25 | 2026-12-12 | 2524d14 | 200 |
+| C26 | — | — | — |
 
 ## How to use it
 
@@ -124,8 +125,8 @@ The last run each test passed in, filled in after each run (see
   40 s after henlo's menu), VitaShell's USB transfer closed. For B, V, A, I
   and F, LiveArea in front. For C, **VitaSync Cast** installed
   (`ux0:app/VSCT00001`), and opened when asked; its version must match the
-  plugin's cast protocol (the app says "No cast in the VitaSync plugin",
-  on dark blue, otherwise).
+  plugin's cast protocol (a yellow screen says which is too old, or that
+  the plugin isn't loaded, otherwise).
 - **The PC:** the udev rule installed (`src/linux/70-vitasync.rules`),
   ffmpeg, an X11 session (`xinput`), PulseAudio or PipeWire (`pactl`).
 - **The setup:**
@@ -552,8 +553,8 @@ Commits: 06a4098, 31971b9, ac3b73c.
 Commits: 31971b9.
 
 - **Do:** `cast stop`, 3 s, a shot; `cast start --test` again, a shot.
-- **Pass:** the stopped shot is the app's idle screen, dark on the whole
-  (every channel of the mean colour under 70);
+- **Pass:** the stopped shot is the app's idle screen, dark blue on the
+  whole (no channel of the mean colour over 90, blue the highest);
   the app reads the new cast and the picture changes.
 - **Record:** both colours.
 
@@ -785,8 +786,9 @@ Commits: 911cb35, 2e906ad.
   STOP: `P=$(cat /run/user/$(id -u)/vitactl/cast.pid); K=$(pgrep -P $P);
   kill -9 $P` (not `pgrep -f "cast _run"`: it also matches the shell
   running it), 3.5 s, a shot, then `kill $K` (its ffmpeg, which `cast
-  stop` no longer finds). Then `watch stop` and leave the app untouched
-  until the screen is off.
+  stop` no longer finds). Then `watch stop`: the user reads the bottom row,
+  unplugs the cable, reads it, plugs it back in, reads it. Then leave the
+  app untouched until the screen is off.
 - **Pass:** the first shots show "VitaSync Cast", "Waiting for the PC",
   the four `vitactl.py cast` commands and the footer with the app's
   version; they differ only in the spinner under the state line. After
@@ -794,7 +796,14 @@ Commits: 911cb35, 2e906ad.
   log (up to 01.03's first build, STOP was taken for a timeout: "No
   picture for 2 s" and "no stream for 2 s" instead). After the kill: "No
   picture for 2 s".
-  The spinner turns on all of them. Without `watch`, the screen still
+  The spinner turns on all of them. Above the footer, the plugin's version
+  (green dot), "PC connected" (green) and "Video capture on: it can slow a
+  cast" (amber); "Video capture off" within a second of `watch stop`. Cable
+  out: "No PC on the USB cable", and "Connect the Vita to the PC with its
+  USB cable." under the spinner; back in: "PC connected" again. Opened right
+  after henlo, before the plugin takes USB (about 40 s): "USB used by the
+  system" (amber), then "PC connected" by itself. The log has
+  "plugin <version> (build N), state 0x…". Without `watch`, the screen still
   dims and goes off as in C15 (the spinner doesn't count as a cast): the
   app's log has no "stream: screen kept on" between the casts.
 - **Record:** the shots, the app's version on screen.
@@ -952,6 +961,23 @@ Commits: 2524d14.
 - **Record:** the delays. The app's log has its side: "gap: seq N after N",
   then "picture back after N ms, N skipped".
 
+### C26. No plugin (by hand)
+
+Needs no `test.h264` in `ux0:data/VitaSyncCast/`: the app would play it.
+
+- **Do:** restart the Vita and hold **L** when leaving henlo's menu (no
+  plugins), then open the app. Then quit, restart normally, and read the
+  app's log before opening it again.
+- **Pass:** a yellow screen, "The VitaSync plugin isn't loaded", with the
+  line `config.txt` needs, and no status row; START + SELECT quits; no
+  C2-12828-1 error (calling a syscall the plugin doesn't have crashes the
+  app: `vsc.h`). The log has "no plugin cast", and its "stubs:" line shows
+  `E3A0F000` second for both calls (`EF000000` when the plugin has them).
+- **Also, after adding a syscall:** the new app with the plugin from before
+  it: the app opens, "Plugin older than the app" at the bottom, and
+  `cast start --test` works.
+- **Record:** the "stubs:" line.
+
 ## Normal, not failures
 
 - **Video:** about 60 frames/s at every size; at 960x544 with the system's
@@ -993,8 +1019,8 @@ Commits: 2524d14.
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
-| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19, C24, C25 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C25 |
+| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 to C19, C24 to C26 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C26 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |

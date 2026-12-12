@@ -180,8 +180,9 @@ versions: `vitactl.py`'s, the plugin's and the app's.
 
 ### Casting
 
-Open **VitaSync Cast** on the Vita (it waits, with these commands on its
-screen), then:
+Open **VitaSync Cast** on the Vita. While it waits, its screen shows these
+commands and, at the bottom, the plugin's version, whether the PC is
+connected, and whether `watch` is capturing. Then:
 
 ```bash
 ./src/linux/vitactl.py cast start                # the whole X11 screen
@@ -452,9 +453,15 @@ is one command.
 - **The Vita stays awake while the video or sound streams**, on purpose: a
   short press on the power button does nothing then. `watch stop` first to
   put it to sleep.
-- **VitaSync Cast says "No cast in the VitaSync plugin"** (dark blue): it
-  found no cast in the plugin, and no test file to play instead. `status`
-  must show plugin build 153 or newer.
+- **VitaSync Cast shows a yellow screen:** there's no cast in the plugin,
+  and no test file to play instead. "The VitaSync plugin isn't loaded": run
+  henlo without holding L, and check that `ur0:tai/config.txt` has
+  `ur0:tai/VitaSync.skprx` under `*KERNEL` (a plugin older than build 144
+  gives this screen too). "Too old": install the plugin and the app from the
+  same release (the plugin must be build 162 or newer).
+- **VitaSync Cast says "USB used by the system":** the plugin hasn't taken
+  USB yet (it does about 40 s after henlo), or VitaShell's USB transfer has
+  it.
 - **The cast picture freezes for up to a second** after the app was in the
   background: it waits for the next keyframe. With ffmpeg 6.1 or newer on the
   PC, the app asks for one and gets it in about 0.2 s; with an older one they

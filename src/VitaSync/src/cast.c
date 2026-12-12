@@ -640,13 +640,19 @@ void cast_get_stats(struct cast_stats *out)
 	out->app = app_stats;
 }
 
+/* out: zeroed, size bytes. */
+static void copy_version(char *out, unsigned int size)
+{
+	/* A literal: its size counts the NUL. */
+	memcpy(out, VITASYNC_VERSION, sizeof(VITASYNC_VERSION) < size ?
+	       sizeof(VITASYNC_VERSION) : size - 1);
+}
+
 void cast_get_version(struct cast_version *out)
 {
 	memset(out, 0, sizeof(*out));
 	out->plugin_build = VITASYNC_BUILD;
-	/* A literal: its size counts the NUL. */
-	memcpy(out->plugin, VITASYNC_VERSION, sizeof(VITASYNC_VERSION) < sizeof(out->plugin) ?
-	       sizeof(VITASYNC_VERSION) : sizeof(out->plugin) - 1);
+	copy_version(out->plugin, sizeof(out->plugin));
 	memcpy(out->app, app_version, sizeof(out->app));
 	out->app[sizeof(out->app) - 1] = 0;
 }
@@ -785,4 +791,21 @@ int vsc_close(void)
 	app_open = 0;
 	EXIT_SYSCALL(state);
 	return 0;
+}
+
+int vsc_status(struct vsc_status *uout)
+{
+	struct vsc_status s;
+	uint32_t state;
+	int ret = 0;
+
+	ENTER_SYSCALL(state);
+	memset(&s, 0, sizeof(s));
+	s.flags = cast_usb_state() | (online ? VSC_ST_PC : 0);
+	s.plugin_build = VITASYNC_BUILD;
+	copy_version(s.plugin, sizeof(s.plugin));
+	if (ksceKernelCopyToUser(uout, &s, sizeof(s)) < 0)
+		ret = VSC_E_FAULT;
+	EXIT_SYSCALL(state);
+	return ret;
 }

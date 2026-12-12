@@ -15,3 +15,4 @@ modules:
           vsc_close: 0xc8e0d88e
           vsc_input: 0xd2a9c8fb
           vsc_motion: 0x1e8141ea
+          vsc_status: 0xc22ae07b

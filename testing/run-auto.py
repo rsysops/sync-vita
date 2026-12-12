@@ -615,14 +615,14 @@ def t_c3(ctx):
     ensure_watch(ctx)
     vc_ok("cast", "stop")
     time.sleep(3)
-    grey = mean_rgb(shot(ctx, "c3-stopped"))
+    idle = mean_rgb(shot(ctx, "c3-stopped"))
     st = start_cast(ctx, "--test", "--map", ctx["default_map"])
     time.sleep(2)
     back = mean_rgb(shot(ctx, "c3-again"))
-    # The app's idle screen: dark grey text and spinner on a dark gradient.
-    is_grey = grey and max(grey) < 70
-    ok = is_grey and st and back and max(abs(a - b) for a, b in zip(back, grey)) > 20
-    return (PASS if ok else FAIL), f"stopped: mean colour {grey} (dark grey); started again: " \
+    # The app's idle screen: text and spinner on a dark blue gradient.
+    is_blue = idle and max(idle) < 90 and idle[2] > idle[1] + 15 and idle[2] > idle[0] + 30
+    ok = is_blue and st and back and max(abs(a - b) for a, b in zip(back, idle)) > 20
+    return (PASS if ok else FAIL), f"stopped: mean colour {idle} (dark blue expected); started again: " \
         f"app {'reading' if st else 'NOT reading'}, mean colour {back}"
 
 

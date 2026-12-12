@@ -322,6 +322,21 @@ struct cast_keymap {
 	struct cast_keymap_entry entry[];
 } __attribute__((packed));
 
+/* The plugin's state, for the app's idle screen (vsc_status, plugin
+ * 2.0.0-dev): only the app sees it, so both protocol numbers stayed. With
+ * an older plugin the call fails. */
+#define VSC_ST_USB		0x1	/* the Vita's USB is the plugin's */
+#define VSC_ST_PC		0x2	/* a PC is connected to it */
+#define VSC_ST_VIDEO		0x4	/* the PC captures the Vita's screen */
+
+struct vsc_status {
+	uint32_t flags;			/* VSC_ST_* */
+	uint16_t plugin_build;
+	uint16_t reserved0;
+	char plugin[28];		/* as in struct cast_version; never empty */
+	uint8_t reserved[28];
+} __attribute__((packed));
+
 #define CAST_ST_ONLINE		0x1
 #define CAST_ST_APP		0x2	/* an app reads the stream */
 
@@ -362,6 +377,7 @@ struct cast_version {
 
 _Static_assert(sizeof(struct cast_msg_hdr) == CAST_HDR_SIZE, "cast_msg_hdr size");
 _Static_assert(sizeof(struct cast_version) == 64, "cast_version size");
+_Static_assert(sizeof(struct vsc_status) == 64, "vsc_status size");
 _Static_assert(sizeof(struct cast_config) == 32, "cast_config size");
 _Static_assert(sizeof(struct vsc_info) == 32, "vsc_info size");
 _Static_assert(sizeof(struct vsc_app_stats) == 64, "vsc_app_stats size");

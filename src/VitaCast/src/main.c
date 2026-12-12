@@ -8,8 +8,9 @@
  * the next keyframe. With no stream coming, the idle screen (screen.c) says
  * so and how to start a cast.
  *
- * Without the plugin (vsc_open fails), the app plays TEST_FILE in a loop
- * instead, as in phase 2.
+ * Without the plugin (no vsc_open), the app plays TEST_FILE in a loop
+ * instead, as in phase 2; with no such file, a screen says why there's no
+ * cast (show_no_cast).
  *
  * A control mapped to KEYBOARD opens the Vita's own keyboard (kbd.c): its
  * text is typed on the PC. KEYBOARD_LINES opens it over several lines.
@@ -267,6 +268,22 @@ static void play_live(void)
 	log_decoder();
 }
 
+/* Why there's no cast: ret is what vsc_open returned, loaded whether the
+ * plugin has it. */
+static void show_no_cast(int ret, int loaded)
+{
+	char detail[64];
+
+	if (ret >= 0) {		/* another protocol */
+		screen_set(ret < VSC_PROTOCOL ? SCREEN_OLD_PLUGIN : SCREEN_OLD_APP, NULL);
+	} else if (loaded) {	/* it has the call, but couldn't start (memory) */
+		snprintf(detail, sizeof(detail), "vsc_open = 0x%08X", ret);
+		screen_set(SCREEN_FAILED, detail);
+	} else {
+		screen_set(SCREEN_NO_PLUGIN, NULL);
+	}
+}
+
 /* With the idle screen's spinner turning. */
 static void wait_quit(void)
 {
@@ -281,7 +298,8 @@ int main(void)
 	const char *what = "";
 	unsigned char *data = NULL;
 	SceUID file_uid = -1;
-	int ret, size;
+	struct vsc_status st;
+	int ret, size, loaded;
 
 	sceIoMkdir(DATA_DIR, 0777);
 	log_fd = sceIoOpen(LOG_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
@@ -304,7 +322,25 @@ int main(void)
 	log_line("decoder ready: %dx%d, %d reference frame(s)",
 		 VIDEO_WIDTH, VIDEO_HEIGHT, REF_FRAMES);
 
-	ret = vsc_open(VSC_OPEN_MAGIC, APP_VERSION);
+	ret = screen_plugin_status(&st);
+	if (ret == 0)
+		log_line("plugin %s (build %u), state 0x%X", st.plugin,
+			 (unsigned int)st.plugin_build, (unsigned int)st.flags);
+	else
+		log_line("no plugin state: vsc_status = 0x%08X", ret);
+
+	/* Without the plugin, vsc_open must not be called (vsc.h). Its stub is
+	 * logged: the app takes the plugin for missing if it looks unusual. */
+	loaded = vsc_present(vsc_open);
+	{
+		const volatile uint32_t *o = (const void *)vsc_open;
+		const volatile uint32_t *s = (const void *)vsc_status;
+
+		log_line("stubs: vsc_open %08X %08X %08X, vsc_status %08X %08X %08X",
+			 (unsigned int)o[0], (unsigned int)o[1], (unsigned int)o[2],
+			 (unsigned int)s[0], (unsigned int)s[1], (unsigned int)s[2]);
+	}
+	ret = loaded ? vsc_open(VSC_OPEN_MAGIC, APP_VERSION) : -1;
 	if (ret == VSC_PROTOCOL) {
 		log_line("live: plugin protocol %d", ret);
 		play_live();
@@ -316,7 +352,7 @@ int main(void)
 	size = load_file(TEST_FILE, &file_uid, &data);
 	if (size <= 0) {
 		log_line("no test file: %s (0x%08X)", TEST_FILE, size);
-		screen_set(SCREEN_NO_PLUGIN, NULL);
+		show_no_cast(ret, loaded);
 		wait_quit();
 		goto done;
 	}

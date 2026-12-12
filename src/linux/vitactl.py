@@ -52,9 +52,10 @@ running):
                                        --default-sink makes it the default until
                                        cast stop. --also-local: the PC's own
                                        output instead, which keeps playing on
-                                       the PC (the Vita ~0.2 s later).
+                                       the PC (the Vita ~0.1 s later).
                                        --av-offset: sound held back
-                                       on the Vita (default 180 ms; less
+                                       on the Vita (default 80 ms, 160 for
+                                       a file or the test pattern; less
                                        with a Bluetooth headset, which
                                        adds its own delay). --kbd-layout:
                                        the PC's layout, for the text typed
@@ -2269,10 +2270,14 @@ AU_QUIET_S = 0.003      # no more bytes for this long: the access unit is comple
 CAST_BENCH_BLOCK = CAST_MSG_MAX - 1
 CAST_RATE, CAST_CHANNELS = 48000, 2
 CAST_AUDIO_BYTES = CAST_RATE // 50 * CAST_CHANNELS * 2     # 20 ms
-# Measured 2026-12-08 (docs/TESTING.md, C10): with 100 the Vita played the
-# sound about 90 ms before the picture; 180 measured -25 to +23 ms and
-# sounded in step on the speaker.
-CAST_AV_OFFSET_MS = 180
+# How long the Vita holds the sound back. The screen's, measured 2026-12-12
+# with a video played on the desktop (docs/TESTING.md, C27): with 85 the Vita played the sound 3 ms before to 40 ms after the
+# picture, from one cast to the next. It was 180 until the picture's lag
+# went from about 230 to 130 ms.
+CAST_AV_OFFSET_MS = 80
+# A file's or the test pattern's: one ffmpeg makes both the picture and the
+# sound, and the picture takes longer (C10: 80 gave the sound 78 ms early).
+CAST_AV_OFFSET_FILE_MS = 160
 CAST_SINK = "psvita_cast"
 APP_STATS_V1 = ("decoded", "shown", "errors", "dropped", "last_error",
                 "decode_avg_us", "decode_max_us", "audio_xruns")
@@ -2407,6 +2412,17 @@ def has_audio_stream(path):
     return bool(out.strip())
 
 
+def has_frame_rate(path, fps):
+    """The file's pictures come at exactly fps, evenly."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                              "stream=r_frame_rate,avg_frame_rate", "-of", "csv=p=0", path],
+                             capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return re.split(r"[,\s]+", out.strip()) == [f"{fps}/1"] * 2
+
+
 # A keyframe on request. ffmpeg has no command for it, but it takes filter
 # commands on its stdin: KeyframeAsker shifts the pictures' timestamps by
 # KEY_SHIFT_S (the setpts filter named "key"), and -force_key_frames makes a
@@ -2429,16 +2445,15 @@ def ffmpeg_takes_key_requests():
     return bool(re.search(r"^\s+expr\s+<string>\s+\S*T", out, re.M))
 
 
-def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, also_local=False,
-                    key_requests=False):
+def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_requests=False):
     """ffmpeg reading source (test, a file, or an X11 area 'WxH+X+Y' / None for
     the whole screen) and writing Annex B H.264 with AUDs to stdout. x264 aims
     at bitrate; VAAPI uses constant QP (this PC's Intel driver offers no other
     rate control for H.264). With audio_fd, the sound (beeps for the test, the
-    file's own, for the screen the PSVita sink's monitor, or with also_local
-    the default output's, which keeps playing on the PC) goes to that file
-    descriptor as 48 kHz stereo s16le; a file without sound gets none. With
-    key_requests, keyframes can be asked for on its stdin (KeyframeAsker)."""
+    file's own) goes to that file descriptor as 48 kHz stereo s16le; a file
+    without sound gets none. The screen's sound isn't made here: it takes a
+    process of its own (cast_sound_cmd). With key_requests, keyframes can be
+    asked for on its stdin (KeyframeAsker)."""
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning"]
     if not key_requests:
         cmd += ["-nostdin"]
@@ -2470,15 +2485,19 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, also_lo
             # A 1 kHz beep at the start of every second.
             cmd += ["-f", "lavfi", "-i", f"sine=frequency=1000:beep_factor=4:sample_rate={CAST_RATE}"]
             audio_in = ("1:a:0", "arealtime")
-        elif paced:
-            if has_audio_stream(source):
-                audio_in = ("0:a:0", "arealtime")
-        else:
-            cmd += ["-thread_queue_size", "64", "-f", "pulse", "-fragment_size", "1920",
-                    "-i", "@DEFAULT_MONITOR@" if also_local else f"{CAST_SINK}.monitor"]
-            audio_in = ("1:a:0", "anull")
+        elif paced and has_audio_stream(source):
+            audio_in = ("0:a:0", "arealtime")
+    # The fps filter holds each picture until the next one (16 ms at 60
+    # pictures/s, measured 2026-12-12), so only a file at another rate gets
+    # it. The others come at the right rate already: numbering them is
+    # enough, and keeps the timestamps even, which -force_key_frames needs
+    # (below; the grab's own jitter would look like requests).
+    if paced and source != "test" and not has_frame_rate(source, fps):
+        pace = f"fps={fps}"
+    else:
+        pace = f"setpts=N/({fps}*TB)"
     vf = (("realtime," if paced else "") +
-          f"fps={fps},scale={CAST_W}:{CAST_H}:force_original_aspect_ratio=decrease,"
+          f"{pace},scale={CAST_W}:{CAST_H}:force_original_aspect_ratio=decrease,"
           f"pad={CAST_W}:{CAST_H}:(ow-iw)/2:(oh-ih)/2,setsar=1")
     x264_params = "aud=1"
     if key_requests:
@@ -2510,6 +2529,19 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, also_lo
                 "-ac", str(CAST_CHANNELS), "-c:a", "pcm_s16le", "-flush_packets", "1",
                 "-f", "s16le", f"pipe:{audio_fd}"]
     return cmd
+
+
+def cast_sound_cmd(also_local):
+    """ffmpeg writing the screen's sound to stdout as 48 kHz stereo s16le:
+    the PSVita sink's monitor, or with also_local the default output's, which
+    keeps playing on the PC. Not in the picture's ffmpeg: that one holds the
+    pictures back to keep their timestamps level with the sound's (80 to
+    150 ms, measured 2026-12-12)."""
+    return ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin",
+            "-f", "pulse", "-fragment_size", "1920",
+            "-i", "@DEFAULT_MONITOR@" if also_local else f"{CAST_SINK}.monitor",
+            "-ar", str(CAST_RATE), "-ac", str(CAST_CHANNELS), "-c:a", "pcm_s16le",
+            "-flush_packets", "1", "-f", "s16le", "pipe:1"]
 
 
 def pactl(*args):
@@ -3010,16 +3042,21 @@ def cast_run(opts):
         afd_r, afd_w = os.pipe()
     also_local = bool(opts.get("also_local"))
     key_requests = ffmpeg_takes_key_requests()
-    cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, afd_w, also_local, key_requests)
-    sound = afd_w is not None and f"pipe:{afd_w}" in cmd
+    screen = source != "test" and not (source and os.path.exists(source))
+    cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, None if screen else afd_w,
+                          key_requests)
+    sound_cmd = cast_sound_cmd(also_local) if screen and opts["sound"] else None
+    sound = bool(sound_cmd) or (afd_w is not None and f"pipe:{afd_w}" in cmd)
     if not sound and afd_w is not None:
         os.close(afd_r)
         os.close(afd_w)
         afd_r = afd_w = None
-    print("ffmpeg: " + " ".join(shlex.quote(a) for a in cmd), flush=True)
-    proc = None
+    for c in (cmd, sound_cmd):
+        if c:
+            print("ffmpeg: " + " ".join(shlex.quote(a) for a in c), flush=True)
+    proc = sound_proc = None
     try:
-        if sound and f"{CAST_SINK}.monitor" in cmd:
+        if sound_cmd and not also_local:
             cast_sink_unload_stale()
             sink_module = pactl("load-module", "module-null-sink", f"sink_name={CAST_SINK}",
                                 "sink_properties=device.description=PSVita")
@@ -3029,8 +3066,7 @@ def cast_run(opts):
                 pactl("set-default-sink", CAST_SINK)
         elif sound and also_local:
             print("sound: the PC's default output (also playing on the PC)", flush=True)
-        touch = source != "test" and not (source and os.path.exists(source))
-        if touch:
+        if screen:
             cast_touch_map(cast_touch_matrix(source))
             print(f"touchscreen and mouse: {', '.join(cast_pointer_ids()) or 'not found'}",
                   flush=True)
@@ -3038,7 +3074,10 @@ def cast_run(opts):
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=flog,
                                     stdin=(subprocess.PIPE if key_requests else
                                            subprocess.DEVNULL),
-                                    pass_fds=(afd_w,) if sound else ())
+                                    pass_fds=(afd_w,) if sound and not sound_cmd else ())
+            if sound_cmd:
+                sound_proc = subprocess.Popen(sound_cmd, stdout=afd_w, stderr=flog,
+                                              stdin=subprocess.DEVNULL)
             if sound:
                 os.close(afd_w)
                 afd_w = None
@@ -3087,6 +3126,8 @@ def cast_run(opts):
                         chunk = os.read(afd_r, 1 << 16)
                         if not chunk:
                             fds.remove(afd_r)
+                            if sound_cmd:
+                                print("the sound's ffmpeg ended: no more sound", flush=True)
                         abuf += chunk
                         while len(abuf) >= CAST_AUDIO_BYTES:
                             c.send_msg(MSG_AUDIO, bytes(abuf[:CAST_AUDIO_BYTES]))
@@ -3161,12 +3202,15 @@ def cast_run(opts):
                 except VitaError:
                     pass
     finally:
-        if proc:
-            proc.terminate()
-            try:
-                proc.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                proc.kill()
+        for p in (proc, sound_proc):
+            if p:
+                p.terminate()
+        for p in (proc, sound_proc):
+            if p:
+                try:
+                    p.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    p.kill()
         for fd in (afd_r, afd_w):
             if fd is not None:
                 os.close(fd)
@@ -3217,7 +3261,7 @@ def cast_pid():
 def cmd_cast_start(args):
     opts = {"source": None, "fps": 60, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
             "sound": True, "default_sink": False, "also_local": False,
-            "av_offset": CAST_AV_OFFSET_MS}
+            "av_offset": None}
     map_spec = kbd_layout = None
     it = iter(args)
     for a in it:
@@ -3240,7 +3284,7 @@ def cmd_cast_start(args):
         elif a == "--also-local":
             opts["also_local"] = True
         elif a == "--av-offset":
-            opts["av_offset"] = int(next(it, str(CAST_AV_OFFSET_MS)))
+            opts["av_offset"] = int(next(it, "0"))
             if not 20 <= opts["av_offset"] <= 500:
                 raise VitaError("--av-offset: 20 to 500 ms")
         elif a == "--map":
@@ -3257,6 +3301,9 @@ def cmd_cast_start(args):
             opts["source"] = a
     source, fps, bitrate, encoder, qp = (opts[k] for k in
                                          ("source", "fps", "bitrate", "encoder", "qp"))
+    if opts["av_offset"] is None:
+        screen = source != "test" and not (source and os.path.exists(source))
+        opts["av_offset"] = CAST_AV_OFFSET_MS if screen else CAST_AV_OFFSET_FILE_MS
     if opts["also_local"]:
         if opts["default_sink"]:
             raise VitaError("--also-local and --default-sink: one or the other (the PC's own "

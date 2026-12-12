@@ -37,6 +37,12 @@ endif()
 set(VITA_VERSION  "${VSC_MAJOR}.${VSC_MINOR}")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -O2 -std=gnu11")
+# Test only (build-cast.sh TIMING=1): where each picture's time goes, in the
+# app's log (src/timing.h).
+if(TIMING)
+  set(VSC_VERSION "${VSC_VERSION}+timing")
+  add_compile_definitions(TIMING_PROBE)
+endif()
 add_compile_definitions(APP_VERSION="${VSC_VERSION}")
 
 # The plugin's cast syscalls: a stub library made from its export table
@@ -62,6 +68,7 @@ add_executable(VitaSyncCast
   src/screen.c
   src/draw.c
   src/font_data.c
+  src/timing.c
 )
 add_dependencies(VitaSyncCast vsc_stubs)
 target_include_directories(VitaSyncCast PRIVATE ../VitaSync/include)

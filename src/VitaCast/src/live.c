@@ -7,6 +7,7 @@
 #include "live.h"
 #include "log.h"
 #include "screen.h"
+#include "timing.h"
 #include "video.h"
 
 #define AU_SLOTS	8
@@ -171,6 +172,8 @@ static int reader(SceSize args, void *argp)
 				if (skipping) {
 					count_drop();
 					waiting_key = 1;
+				} else {
+					timing_arrived(au_tail % AU_SLOTS, info.queued);
 				}
 			}
 			if (!skipping) {
@@ -241,6 +244,7 @@ static int decoder(SceSize args, void *argp)
 		}
 		streaming = 1;
 		waiting = au_tail - au_head - 1;
+		timing_taken(au_head % AU_SLOTS, pts, waiting);
 		r = video_decode(au_slot(au_head), len, pts++, waiting <= LAG_MAX);
 		__sync_synchronize();
 		au_head++;	/* the slot is free once decoded */

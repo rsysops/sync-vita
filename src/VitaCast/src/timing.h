@@ -1,0 +1,55 @@
+#ifndef TIMING_H
+#define TIMING_H
+
+#include <stdint.h>
+
+/* Where a cast picture's time goes, from its message's arrival in the app
+ * to the vblank that shows it: one line every 10 s in the log. Only in a
+ * build with ./build-cast.sh TIMING=1 (testing/cast_latency.py has the PC's
+ * part); otherwise these calls are empty. */
+
+#ifdef TIMING_PROBE
+
+/* Reader: the first piece of an access unit, for queue slot slot; queued:
+ * messages still waiting in the plugin. */
+void timing_arrived(unsigned int slot, unsigned int queued);
+
+/* Decoder thread: the unit in slot is taken, and gets this pts; waiting:
+ * units behind it. */
+void timing_taken(unsigned int slot, uint64_t pts, unsigned int waiting);
+
+/* The same thread: its decode ran from t0 (process time) to now. */
+void timing_decoded(uint64_t pts, uint64_t t0);
+
+/* The same thread: the picture of the unit pts was just set to be shown at
+ * the next vblank. */
+void timing_shown(uint64_t pts);
+
+#else
+
+static inline void timing_arrived(unsigned int slot, unsigned int queued)
+{
+	(void)slot;
+	(void)queued;
+}
+
+static inline void timing_taken(unsigned int slot, uint64_t pts, unsigned int waiting)
+{
+	(void)slot;
+	(void)pts;
+	(void)waiting;
+}
+
+static inline void timing_decoded(uint64_t pts, uint64_t t0)
+{
+	(void)pts;
+	(void)t0;
+}
+
+static inline void timing_shown(uint64_t pts)
+{
+	(void)pts;
+}
+
+#endif
+#endif

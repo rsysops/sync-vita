@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""How late a cast's picture is (test C27 in docs/TESTING.md).
+
+pc [--encoder vaapi] [--no-sound] [--count N]
+                  the PC's part, without the Vita: a window goes from black
+                  to noise at known times while the cast's own ffmpeg
+                  command grabs the screen; from each of these moments to
+                  the access unit that shows it, complete and ready to send.
+counter DIR       writes DIR/counter.html: a millisecond counter to cast.
+                  Photograph the PC's screen and the Vita together; the
+                  difference between the two is the whole delay.
+
+The Vita's part, from the message's arrival to the screen: the app built
+with `./build-cast.sh TIMING=1`, in ux0:data/VitaSyncCast/log.txt.
+
+`pc` leaves out sending the access unit over USB (1 to 2 ms), and counts
+from the drawing, so it includes the PC's compositor.
+"""
+import ctypes
+import os
+import random
+import select
+import statistics
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "linux"))
+import vitactl  # noqa: E402
+
+WIN_W, WIN_H = 800, 450
+NOISE_S = 0.15          # how long the noise stays
+BLACK_S = (0.45, 0.75)  # then black, for a random time: under 2 flashes a second
+FOUND_S = 0.4           # later than this, the access unit isn't the flash's
+FPS, BITRATE = 60, 8_000_000
+
+COUNTER = """<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Cast latency</title><style>
+html, body { margin: 0; height: 100%; background: #000; color: #fff; overflow: hidden; }
+body { display: flex; align-items: center; justify-content: center; }
+#n { font: bold 24vw/1 monospace; font-variant-numeric: tabular-nums; }
+</style></head><body><div id="n"></div><script>
+// Seconds and milliseconds, 0.000 to 99.999, at each refresh of the screen.
+const n = document.getElementById("n");
+function tick(t) {
+  const ms = Math.floor(t) % 100000;
+  n.textContent = String(Math.floor(ms / 1000)).padStart(2, "0") + "." +
+                  String(ms % 1000).padStart(3, "0");
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script></body></html>
+"""
+
+
+class Flasher:
+    """A black window in the middle of the screen, filled with noise on
+    flash() and black again on clear(). One thread only."""
+
+    def __init__(self):
+        x = self.x = ctypes.CDLL("libX11.so.6")
+        ptr, ulong, uint, num = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_uint, ctypes.c_int
+        for name, res, args in (
+                ("XOpenDisplay", ptr, [ctypes.c_char_p]),
+                ("XDefaultScreen", num, [ptr]),
+                ("XDisplayWidth", num, [ptr, num]),
+                ("XDisplayHeight", num, [ptr, num]),
+                ("XDefaultDepth", num, [ptr, num]),
+                ("XDefaultVisual", ptr, [ptr, num]),
+                ("XDefaultRootWindow", ulong, [ptr]),
+                ("XCreateSimpleWindow", ulong,
+                 [ptr, ulong, num, num, uint, uint, uint, ulong, ulong]),
+                ("XChangeWindowAttributes", num, [ptr, ulong, ulong, ptr]),
+                ("XCreateGC", ptr, [ptr, ulong, ulong, ptr]),
+                ("XCreatePixmap", ulong, [ptr, ulong, uint, uint, uint]),
+                ("XCreateImage", ptr,
+                 [ptr, ptr, uint, num, num, ptr, uint, uint, num, num]),
+                ("XPutImage", num,
+                 [ptr, ulong, ptr, ptr, num, num, num, num, uint, uint]),
+                ("XCopyArea", num,
+                 [ptr, ulong, ulong, ptr, num, num, uint, uint, num, num]),
+                ("XMapRaised", num, [ptr, ulong]),
+                ("XClearWindow", num, [ptr, ulong]),
+                ("XSync", num, [ptr, num]),
+                ("XCloseDisplay", num, [ptr])):
+            f = getattr(x, name)
+            f.restype, f.argtypes = res, args
+        self.d = d = x.XOpenDisplay(None)
+        if not d:
+            raise SystemExit("no X11 display")
+        s = x.XDefaultScreen(d)
+        depth = x.XDefaultDepth(d, s)
+        self.win = x.XCreateSimpleWindow(
+            d, x.XDefaultRootWindow(d), (x.XDisplayWidth(d, s) - WIN_W) // 2,
+            (x.XDisplayHeight(d, s) - WIN_H) // 2, WIN_W, WIN_H, 0, 0, 0)
+
+        class Attributes(ctypes.Structure):     # XSetWindowAttributes
+            _fields_ = [("background_pixmap", ulong), ("background_pixel", ulong),
+                        ("border_pixmap", ulong), ("border_pixel", ulong),
+                        ("bit_gravity", num), ("win_gravity", num), ("backing_store", num),
+                        ("backing_planes", ulong), ("backing_pixel", ulong),
+                        ("save_under", num), ("event_mask", ctypes.c_long),
+                        ("do_not_propagate_mask", ctypes.c_long),
+                        ("override_redirect", num), ("colormap", ulong), ("cursor", ulong)]
+        # No frame, no focus taken: the window manager leaves it alone.
+        a = Attributes(override_redirect=1)
+        x.XChangeWindowAttributes(d, self.win, 1 << 9, ctypes.byref(a))
+        self.gc = x.XCreateGC(d, self.win, 0, None)
+        self.pixels = ctypes.create_string_buffer(random.Random(1).randbytes(WIN_W * WIN_H * 4))
+        img = x.XCreateImage(d, x.XDefaultVisual(d, s), depth, 2, 0, self.pixels,
+                             WIN_W, WIN_H, 32, 0)       # 2: ZPixmap
+        self.noise = x.XCreatePixmap(d, self.win, WIN_W, WIN_H, depth)
+        x.XPutImage(d, self.noise, self.gc, img, 0, 0, 0, 0, WIN_W, WIN_H)
+        x.XMapRaised(d, self.win)
+        x.XSync(d, 0)
+
+    def flash(self):
+        t = time.monotonic()
+        self.x.XCopyArea(self.d, self.noise, self.win, self.gc, 0, 0, WIN_W, WIN_H, 0, 0)
+        self.x.XSync(self.d, 0)
+        return t
+
+    def clear(self):
+        self.x.XClearWindow(self.d, self.win)
+        self.x.XSync(self.d, 0)
+
+    def close(self):
+        self.x.XCloseDisplay(self.d)
+
+
+def read_units(vfd, afd, stop, units):
+    """(time complete, bytes, keyframe) of each access unit, cut as cast_run
+    does; the sound is read and dropped."""
+    buf, aud = bytearray(), vitactl.AUD
+    fds = [vfd] + ([afd] if afd is not None else [])
+
+    def add(au):
+        units.append((time.monotonic(), len(au), vitactl.is_keyframe(au)))
+
+    while not stop.is_set():
+        ready, _, _ = select.select(fds, [], [], vitactl.AU_QUIET_S if buf else 0.25)
+        if afd in ready and not os.read(afd, 1 << 16):
+            fds.remove(afd)
+        if vfd in ready:
+            chunk = os.read(vfd, 1 << 20)
+            if not chunk:
+                return
+            buf += chunk
+            starts, i = [], buf.find(aud)
+            while i >= 0:
+                starts.append(i)
+                i = buf.find(aud, i + len(aud))
+            for a, b in zip(starts, starts[1:]):
+                add(bytes(buf[a:b]))
+            if starts:
+                del buf[:starts[-1]]
+        elif not ready and buf:
+            add(bytes(buf))
+            buf.clear()
+
+
+def match(flashes, units):
+    """The delay (s) of each flash found. A flash is the first access unit
+    much larger than those just before it; one that falls on a keyframe
+    (large anyway) is left out."""
+    out = []
+    for t in flashes:
+        before = [n for at, n, key in units if t - 0.25 <= at < t and not key]
+        if not before:
+            continue
+        limit = max(3000, 4 * statistics.median(before))
+        for at, n, key in units:
+            if at < t:
+                continue
+            if at > t + FOUND_S or (key and n > limit):
+                break
+            if n > limit:
+                out.append(at - t)
+                break
+    return out
+
+
+def measure_pc(encoder="x264", sound=True, count=60):
+    """{delays_ms, flashes, units_per_s, units}: the sound is the PC's own
+    output (--also-local), so no output is made or switched."""
+    cmd = vitactl.cast_ffmpeg_cmd(None, FPS, BITRATE, encoder,
+                                  key_requests=vitactl.ffmpeg_takes_key_requests())
+    flasher = Flasher()
+    stop, units, flashes = threading.Event(), [], []
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL)
+    sound_proc = subprocess.Popen(vitactl.cast_sound_cmd(True), stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL) if sound else None
+    reader = threading.Thread(target=read_units, args=(
+        proc.stdout.fileno(), sound_proc.stdout.fileno() if sound else None, stop, units))
+    reader.start()
+    try:
+        time.sleep(2)
+        t0, n0 = time.monotonic(), len(units)
+        for _ in range(count):
+            flashes.append(flasher.flash())
+            time.sleep(NOISE_S)
+            flasher.clear()
+            time.sleep(random.uniform(*BLACK_S))
+        rate = (len(units) - n0) / (time.monotonic() - t0)
+    finally:
+        stop.set()
+        reader.join()
+        for p in (proc, sound_proc):
+            if p:
+                p.kill()
+                p.wait()
+        flasher.close()
+    return {"delays_ms": [d * 1000 for d in match(flashes, units)], "flashes": count,
+            "units_per_s": rate, "units": units}
+
+
+def spread(values):
+    v = sorted(values)
+    return (f"median {statistics.median(v):.1f} ms, 5% under {v[len(v) // 20]:.1f}, "
+            f"5% over {v[-1 - len(v) // 20]:.1f}")
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "counter":
+        path = os.path.join(args[1], "counter.html")
+        with open(path, "w") as f:
+            f.write(COUNTER)
+        print(f"wrote {path}")
+        return 0
+    if not args or args[0] != "pc":
+        print(__doc__.strip())
+        return 2
+    encoder = args[args.index("--encoder") + 1] if "--encoder" in args else "x264"
+    count = int(args[args.index("--count") + 1]) if "--count" in args else 60
+    r = measure_pc(encoder, "--no-sound" not in args, count)
+    d = r["delays_ms"]
+    print(f"{len(d)} of {r['flashes']} flashes found, {r['units_per_s']:.1f} pictures/s")
+    if len(d) < r["flashes"] / 2:
+        print("too few to conclude: is something else moving on the screen?")
+        return 1
+    print(f"drawn to ready to send: {spread(d)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

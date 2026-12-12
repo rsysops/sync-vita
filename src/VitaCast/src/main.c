@@ -174,8 +174,9 @@ static void log_decoder(void)
 	struct video_stats vs;
 
 	video_get_stats(&vs);
-	log_line("live decoder: picture delay %d AUs now, %d to %d since the start",
-		 vs.delay_last, vs.delay_min, vs.delay_max);
+	log_line("live decoder: picture delay %d AUs now, %d to %d since the start; "
+		 "%u drained",
+		 vs.delay_last, vs.delay_min, vs.delay_max, vs.drained);
 }
 
 /* Until the next report, passing on at once what the PC should know sooner.

@@ -4,9 +4,20 @@
 # (install it with VitaShell) and build/eboot.bin (to replace an installed
 # copy's ux0:app/VSCT00001/eboot.bin). The app gets the VERSION file's
 # version, with "-dev" unless RELEASE=1 (release.sh).
+#
+#   ./build-cast.sh TIMING=1   test only: logs where each picture's time goes
+#                              (src/VitaCast/src/timing.h)
 set -euo pipefail
 
 cd "$(dirname "$0")"
+
+TIMING=0
+for arg in "$@"; do
+    case "$arg" in
+        TIMING=0 | TIMING=1) TIMING=${arg#TIMING=} ;;
+        *) echo "usage: $0 [TIMING=1]" >&2; exit 2 ;;
+    esac
+done
 
 VERSION=$(./version.sh)
 
@@ -15,13 +26,14 @@ IMAGE="vitasdk/vitasdk:2026.08"
 docker run --rm \
     -v "$PWD/src:/src" \
     -e VERSION="$VERSION" \
+    -e TIMING="$TIMING" \
     -w /src/VitaCast \
     --user "$(id -u):0" \
     "$IMAGE" \
     bash -c '
         set -e
         rm -rf build
-        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVSC_VERSION="$VERSION" >/dev/null
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVSC_VERSION="$VERSION" -DTIMING="$TIMING" >/dev/null
         make -C build
     '
 

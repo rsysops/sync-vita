@@ -91,6 +91,7 @@ The last run each test passed in, filled in after each run (see
 | C24 | 2026-12-12 | b62c2a4 | 200 |
 | C25 | 2026-12-12 | bd4ee8c | 200 |
 | C26 | — | — | — |
+| C27 | — | — | — |
 
 ## How to use it
 
@@ -664,12 +665,11 @@ Commits: ac3b73c.
   beep together at each second), `cast start` it, `record 8` with sound,
   `testing/av_offset.py measure` the recording.
 - **Pass:** at least 4 flashes paired with beeps; sound after picture
-  within ±80 ms (the cast holds the sound back by `--av-offset`, 180 ms by
-  default). On 2026-12-08: 100 gave −89 ms twice, 220 gave +45 and +51,
-  180 gave −25 and +23 (each cast start skews the file's picture and sound
-  by up to about ±25 ms); 180 also sounded in step on the speaker.
+  within ±80 ms (the cast holds the sound back by `--av-offset`, 160 ms by
+  default for a file; the desktop's 80 is C27's). Each cast start skews a
+  file's picture and sound by up to about ±25 ms.
 - **Record:** the median and the spread. If it is far from 0 over several
-  starts, change `CAST_AV_OFFSET_MS` in `vitactl.py` by that much.
+  starts, change `CAST_AV_OFFSET_FILE_MS` in `vitactl.py` by that much.
 
 ### C11. The desktop for a minute (auto, whole run only)
 
@@ -866,7 +866,7 @@ Commits: dac8c66.
   unmutes it; then switches the PC's default output (headphones, a
   Bluetooth headset, HDMI) during the cast, and back.
 - **Pass:** the sound plays on the PC and on the Vita, the Vita's about
-  0.2 s behind, in step with the Vita's picture; the cast goes on through
+  0.1 s behind, in step with the Vita's picture; the cast goes on through
   the switches (`status`: the app reading, sound messages going up).
 - **Record:** whether the PC's volume and mute change the Vita's sound,
   and whether the Vita keeps the sound after a switch of output (or falls
@@ -1006,6 +1006,40 @@ Needs no `test.h264` in `ux0:data/VitaSyncCast/`: the app would play it.
   `cast start --test` works.
 - **Record:** the "stubs:" line.
 
+### C27. The picture's lag, measured (semi)
+
+Commits: this test's own.
+
+- **Do:** three parts.
+  - **The PC's:** `testing/cast_latency.py pc`, without a cast, the desktop
+    otherwise still. A small window flashes about twice a second.
+  - **The Vita's:** with the app built by `./build-cast.sh TIMING=1`, cast
+    the screen for a minute with something moving on it, then pull the app's
+    log and read its "timing:" lines.
+  - **The whole, by photo:** `testing/cast_latency.py counter DIR`, open
+    `DIR/counter.html` in a browser, cast the screen, and photograph the
+    PC's screen and the Vita together about 12 times. The lag is the PC's
+    number minus the Vita's.
+- **Pass:** the PC's part under 70 ms (median); on the Vita, the decoder
+  back to 2 pictures within seconds of taking more, the total under 90 ms
+  on average, at least 58 pictures a second.
+- **Record:** the three figures. If the lag moved by more than 20 ms, check
+  `CAST_AV_OFFSET_MS` too, with a video played on the desktop (C10 casts a
+  file, which takes another path through ffmpeg).
+
+On 2026-12-12, before and after the sound got its own ffmpeg, the `fps`
+filter went, and the decoder was kept at 2 pictures:
+
+| ms | before | after |
+|---|---|---|
+| drawn on the PC to ready to send (17 of it the desktop's compositor) | 114 to 148 | 50 to 61 |
+| sent over USB (estimated) | 1 to 2 | 1 to 2 |
+| on the Vita: waiting for the decoder | 23 | 23 |
+| decoding | 6 | 6 |
+| held by the decoder | 50 to 67 | 35 |
+| waiting for the display | 11 | 11 |
+| **whole lag** | **about 230** | **about 130** |
+
 ## Normal, not failures
 
 - **Video:** about 60 frames/s at every size; at 960x544 with the system's
@@ -1045,12 +1079,12 @@ Needs no `test.h264` in `ux0:data/VitaSyncCast/`: the app would play it.
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 to C19, C24 to C26 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C26 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C27 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, I6, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
-| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25 |
+| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25, C27 |
 | `src/linux/70-vitasync.rules` | B2, F1, C24 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |

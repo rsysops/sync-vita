@@ -830,7 +830,7 @@ def t_c10(ctx):
     return (PASS if ok else FAIL), (f"{r['flashes']} flashes, {r['beeps']} beeps; sound after "
                                     f"picture: {med if med is not None else '?'} ms (median of "
                                     f"{r['offsets_ms']}; --av-offset "
-                                    f"{vitactl.CAST_AV_OFFSET_MS} ms)")
+                                    f"{vitactl.CAST_AV_OFFSET_FILE_MS} ms)")
 
 
 C25_LOSSES = 8

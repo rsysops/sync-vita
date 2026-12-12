@@ -164,15 +164,19 @@ controls map and the long-press right-click, build 162 the sticks as mouse
 and wheel. Still to do:
 
 - **The A/V offset with a Bluetooth headset.** `--av-offset` defaults to
-  180 ms since 2026-12-08: measured with a flash-and-beep clip (test C10:
-  100 gave the sound about 90 ms early, 180 gave -25 to +23 ms) and in step
-  by ear on the speaker. A headset adds its own delay; a per-output
-  setting, or a hint in `status`, could help. Against the PC's own screen,
-  the Vita's sound now comes 80 ms later than with 100 (noticed by ear on
-  2026-12-08, C13): in step with the Vita's picture, but the whole cast
-  feels further behind. The Vita's decoder accounts for only 2 to 3
-  frames (33-50 ms) of the picture's lag in a cast (the app's log, "live
-  decoder", 2026-12-10): the rest is capture, encoding, USB and display.
+  80 ms since 2026-12-12, 160 for a file (measured on the speaker, tests
+  C27 and C10). A headset adds its own delay; a per-output
+  setting, or a hint in `status`, could help.
+- **What's left of the picture's lag**, about 130 ms since 2026-12-12 (230
+  before; test C27 has the split). The largest parts:
+  - Waiting for the decoder, 23 ms: more than a frame, since the pictures
+    reach the Vita unevenly. Skipping one when all of the last second's
+    came a frame late didn't help (tried 2026-12-12).
+  - Held by the decoder, 35 ms: it doesn't stay under 2 pictures.
+  - The PC's grab, about 30 ms with the encoding, besides the desktop's
+    compositor (17).
+  - Not measured: a button or a touch on the Vita to the PC. And the whole
+    lag by photo, to check the sum.
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.

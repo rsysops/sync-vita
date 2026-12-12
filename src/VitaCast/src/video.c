@@ -5,6 +5,7 @@
 #include <psp2/sysmodule.h>
 #include <psp2/videodec.h>
 #include <string.h>
+#include "timing.h"
 #include "video.h"
 
 #define NUM_FB		3
@@ -33,6 +34,7 @@ static int lib_ready, dec_ready, module_loaded;
 int module_load_result;
 
 static struct video_stats stats;
+static unsigned int since_drain;	/* pictures out since the last try */
 
 static SceUID alloc(const char *name, SceKernelMemBlockType type,
 		    unsigned int size, unsigned int align, void **base)
@@ -213,16 +215,41 @@ const void *video_freeze(int on)
 	return p;
 }
 
-/* The decoder hands each picture back some access units after its own:
- * 2 in a live cast, 5 when playing the test file (measured 2026-12-10),
- * whatever the stream says (no reordering, one frame buffered). Tried
- * against it that day: an empty access unit (es NULL, size 0) after a
- * decode makes the decoder hand over a held picture (about 7 ms each;
- * the file then held 1-2, the live cast still 2, with more jitter);
- * sceAvcdecSetDecodeMode(type, 0x80) before sceVideodecInitLibrary took
- * one off the file and nothing more; sceAvcdecDecodeStop after each unit
- * loses the P frames until the next keyframe;
- * sceAvcdecSetLowDelayModeNongameapp(type, 1) crashed the app. */
+#define HELD_MIN	2	/* pictures the decoder is left holding */
+#define DRAIN_EVERY	60	/* pictures between two tries */
+
+/* Takes one of the pictures the decoder holds out of it, with an empty
+ * access unit: 1 if one came out, into the array's buffer. */
+static int drain(SceAvcdecArrayPicture *array)
+{
+	SceAvcdecAu au;
+
+	memset(&au, 0, sizeof(au));
+	au.pts.upper = au.pts.lower = 0xFFFFFFFF;	/* none */
+	au.dts.upper = au.dts.lower = 0xFFFFFFFF;
+	array->numOfOutput = 0;
+	return sceAvcdecDecode(&dec, &au, array) >= 0 && array->numOfOutput > 0;
+}
+
+static uint64_t picture_pts(const SceAvcdecPicture *p)
+{
+	return ((uint64_t)p->info.pts.upper << 32) | p->info.pts.lower;
+}
+
+/* The decoder hands each picture back some access units after its own,
+ * whatever the stream says (no reordering, one frame buffered): 2 to 4 in a
+ * live cast, 5 when playing the test file. The count is set when the app
+ * starts, grows when a decode gives nothing, and never shrinks by itself;
+ * each picture is 17 ms of lag. So past HELD_MIN, an empty access unit (es
+ * NULL, size 0) follows a decode once a second. Its picture goes over the
+ * one just decoded, which is never shown. Measured 2026-12-12: about half
+ * of them give nothing (a try costs about 7 ms); one after every unit left
+ * 4 to 8 pictures a second; taken down to 1, the decoder goes back to 2
+ * every few seconds, a repeated picture each time.
+ * Tried on 2026-12-10 without success: sceAvcdecSetDecodeMode(type, 0x80)
+ * before sceVideodecInitLibrary took one off the file and nothing more;
+ * sceAvcdecDecodeStop after each unit loses the P frames until the next
+ * keyframe; sceAvcdecSetLowDelayModeNongameapp(type, 1) crashed the app. */
 int video_decode(const void *au_data, unsigned int size, uint64_t pts, int display)
 {
 	SceAvcdecAu au;
@@ -264,6 +291,7 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts, int displ
 	t0 = sceKernelGetProcessTimeWide();
 	ret = sceAvcdecDecode(&dec, &au, &array);
 	us = (unsigned int)(sceKernelGetProcessTimeWide() - t0);
+	timing_decoded(pts, t0);
 
 	stats.decoded++;
 	stats.decode_us += us;
@@ -276,10 +304,18 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts, int displ
 		return ret;
 	}
 	if (array.numOfOutput > 0) {
-		uint64_t out_pts = ((uint64_t)picture.info.pts.upper << 32) |
-				   picture.info.pts.lower;
-		int delay = (int)(pts - out_pts);
+		uint64_t out_pts = picture_pts(&picture);
+		int delay;
 
+		since_drain++;
+		if (pts - out_pts > HELD_MIN && since_drain >= DRAIN_EVERY) {
+			since_drain = 0;
+			if (drain(&array)) {
+				out_pts = picture_pts(&picture);
+				stats.drained++;
+			}
+		}
+		delay = (int)(pts - out_pts);
 		if (stats.shown == 0) {
 			stats.first_out = stats.decoded;
 			stats.delay_min = stats.delay_max = delay;
@@ -291,6 +327,7 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts, int displ
 		stats.delay_last = delay;
 		if (display) {
 			show(fb_next);
+			timing_shown(out_pts);
 			fb_next = (fb_next + 1) % NUM_FB;
 			stats.shown++;
 		} else {

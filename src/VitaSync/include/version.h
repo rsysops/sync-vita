@@ -12,7 +12,7 @@
  * every plugin change, test-only flavours included; from 2.0.0 it follows
  * the version: MAJOR*100 + MINOR*10 + PATCH (make BUILD=...: version.sh
  * --build), so 2.0.0 is build 200. Test-only flavours keep the number and
- * add "+probe" or "+planes" to the version. The PC reads it with
+ * add "+probe", "+planes", "+timing" or "+boot" to the version. The PC reads it with
  * CAST_REQ_VERSION, and in the heartbeat's byte 63 (VITASYNC_HB_BUILD, at
  * most 255: vitactl.py's feature checks all ask for less). Build ids:
  * 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita

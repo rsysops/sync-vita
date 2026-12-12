@@ -52,6 +52,7 @@
 #include "speaker.h"
 #include "sceaudio.h"
 #include "wake.h"
+#include "bootlog.h"
 
 /* ---- USB side ---- */
 #define REQ_PACKETS	8			/* packets per request (8 ms) */
@@ -331,6 +332,7 @@ static int usb_thread(SceSize args, void *argp)
 			resend = 0;
 			wait_since = 0;
 			streaming = 1;
+			BOOT_EV("sound: stream starts", 0);
 			/* Lights a screen that had gone dim or dark, so the
 			 * capture isn't of a sleeping Vita. */
 			screen_wake();
@@ -529,17 +531,22 @@ static void capture_stream(void)
 		return;		/* the USB thread streams silence */
 	}
 	watch_avconfig();
+	BOOT_EV("sound: SceAVConfig hook", avconfig_hook_uid);
 	if (take_route() < 0) {
+		BOOT_EV("sound: route not taken", route);
 		if (route == AUDIO_ROUTE_FREE || route == AUDIO_ROUTE_UNCHECKED)
 			goto failed;	/* set_readback failed */
 		return;		/* someone else's route: silence, look again later */
 	}
 
 restart:
+	BOOT_EV("sound: route taken", route);
 	speaker_start();	/* on failure the speaker stays muted, capture goes on */
+	BOOT_EV("sound: speaker", speaker_state());
 	cur = 0;
 	discard = SETTLE_BLOCKS;
 	ret = guarded_read(cur);
+	BOOT_EV("sound: first read", ret);
 	if (ret != 0)
 		goto read_failed;
 	started = 1;
@@ -599,6 +606,7 @@ stop:
 	speaker_stop();		/* before the normal route comes back */
 	__atomic_fetch_and(&state, ~ST_CAPTURING, __ATOMIC_RELAXED);
 	give_back_route(started);
+	BOOT_EV("sound: route given back", started);
 }
 
 /* The route was someone else's: whether to try again now. */
@@ -756,6 +764,7 @@ void audio_fini(void)
 
 void audio_set_streaming(int on)
 {
+	BOOT_EV("sound: the PC opens (1) or closes (0)", on);
 	wanted = on ? 1 : 0;
 	if (ev_id >= 0)
 		ksceKernelSetEventFlag(ev_id, EV_WAKE);

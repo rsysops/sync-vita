@@ -79,13 +79,50 @@ udcd exports are never called: hook the public ones.
 
 ## The plugin leaves USB a few seconds after it came up
 
-Just after henlo, `054c:1337` appears, leaves 1 to 5 s later, and the stock
-device comes back 8 or 9 s after that, as when the Vita restarts. henlo has
-to be run again, and the next start usually holds. The PC's kernel log has
-about 20 of these since 2026-11-21, so it is as old as the plugin; three on
-2026-12-12 (10:32, 13:46 and 16:26). Some may be restarts by hand. At 16:26
-no video had been started, and no crash file was left in `ux0:data/`. Not
-investigated.
+After henlo, `054c:1337` appears, leaves 1 to 2 s later, the Vita restarts
+(stock device back 8 s after that), and henlo has to be run again. Whether
+it crashes or these are restarts by hand isn't known yet. A build that tells
+is in use since 2026-12-12 (below).
+
+**The PC's side** (`testing/usb_starts.py`, from the kernel log): 13 of the
+265 starts from 2026-11-21 to 12-12 ended that way, 12 of them 1.36 to 1.99 s
+after the PC found the device. Other short sessions are spread evenly between
+3 and 30 s. Nothing shows in the PC's log before the drop. It is as old as
+the plugin: before sound, file transfer and cast.
+
+- For a crash: that regularity; and after a known kernel panic (`kill`,
+  2026-12-05) USB also stayed up 1.5 to 1.8 s. The panic would come 0 to 0.3 s
+  after the PC finds the device: around the first heartbeat.
+- Also for a crash: a restart asked for on the Vita says "going down", and
+  USB leaves 3.7 s later (measured twice with the log below, 2026-12-12). To
+  leave that trace by hand, it has to be asked for 1.7 to 2.3 s before the
+  plugin connects, 12 times.
+- Against: the user remembers no restart there that wasn't their own (not
+  sure for 18:01:47 on 2026-12-12).
+
+**The Vita's side:** `./build-vita.sh BOOT=1` logs each step from the
+plugin's load to 10 s after it took USB, in `ur0:data/VitaSync_boot.txt`
+(`include/bootlog.h`). It's kept on the Vita day to day, in place of the
+release build. After a start that didn't hold, run henlo again, then:
+
+```bash
+src/linux/vitactl.py pull ur0:data/VitaSync_boot.txt DEST/
+testing/usb_starts.py DEST/VitaSync_boot.txt
+```
+
+| how that start ended | what it was | next |
+|---|---|---|
+| `going down`, before USB was taken | a restart by hand, under way when the plugin took USB | `uvc_start` shouldn't take USB while `going_down` (`usb_retake` already doesn't) |
+| `going down`, after | an ordinary restart | nothing to fix |
+| cut off | a crash, or a forced power-off | its last events say where |
+
+Seen in normal starts, to compare with: from 0.04 to 0.3 s after the attach,
+the PC opens and closes the sound device four times, and the plugin takes the
+sound route and gives it back two or three times. A crash would fall right
+there, but sound can't explain the three cases of 2026-11-21 (it came on
+2026-11-22).
+
+If some 60 starts go by without a case, close this item.
 
 ## Debug log
 

@@ -16,6 +16,7 @@
 #include <psp2kern/udcd.h>
 #include <string.h>
 #include "files.h"
+#include "bootlog.h"
 
 #define EV_OUT		1	/* EP6 receive completed */
 #define EV_IN		2	/* EP5 send completed */
@@ -178,6 +179,7 @@ static int queue_out(unsigned char *buf, unsigned int size)
 	out_owned = 1;
 	at(FS_UDCD_RECV);
 	ret = ksceUdcdReqRecv(&out_req);
+	BOOT_EV("files: receive queued", ret);
 	if (ret < 0)
 		out_owned = 0;
 	return ret;

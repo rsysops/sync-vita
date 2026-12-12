@@ -19,12 +19,14 @@
 #include "speaker.h"
 #include "wake.h"
 #include "version.h"
+#include "bootlog.h"
 
 /* Debug log (make DEBUG=1): lines are buffered and written to
  * ux0:dump/VitaSync_log.txt by DFLUSH(), or by DFLUSH_SAFE() once VitaShell's
  * USB transfer may be open (see dbg_flush_if_safe). Only call these from
  * module_start and uvc_thread, never from USB or hook callbacks. DCALL(expr) evaluates
- * expr, logs its return code and yields it; without DEBUG it is just expr. */
+ * expr, logs its return code and yields it; without DEBUG it is just expr.
+ * With BOOT=1 the result also goes to the start-up log (bootlog.h). */
 #ifdef DEBUG
 #include "log.h"
 #define DLOG(...)	LOG_TO_FILE(__VA_ARGS__)
@@ -34,7 +36,8 @@
 #define DFLUSH()	((void)0)
 #endif
 #define DCALL(expr)	({ int r__ = (int)(expr); \
-			   DLOG(#expr " = 0x%08X\n", r__); r__; })
+			   DLOG(#expr " = 0x%08X\n", r__); \
+			   BOOT_EV(#expr, r__); r__; })
 
 /* Heartbeat (report ID 1 to the PC every ~500 ms), read by vitactl.py
  * status. Build 93 turned it off to test whether it caused the USB transfer
@@ -662,6 +665,7 @@ static void pc_hid_report_received(const unsigned char *report)
 
 static void pc_hid_recv_on_complete(SceUdcdDeviceRequest *req)
 {
+	BOOT_EV("EP3 received", req->returnCode);
 	BC(bc_ep3_done_n, bc_ep3_done_n + 1);
 	BC(bc_ep3_last_rc, req->returnCode);
 	if (req->returnCode < 0) {
@@ -742,6 +746,7 @@ static volatile int ep2_busy;
 static void ep2_on_complete(SceUdcdDeviceRequest *req)
 {
 	(void)req;
+	BOOT_EV("EP2 sent", req->returnCode);
 	ep2_busy = 0;
 }
 
@@ -872,7 +877,9 @@ static int sysevent_handler(int resume, int eventid, void *args, void *opt)
 	(void)opt;
 	if (resume) {
 		going_down = 0;
+		BOOT_EV("resume event", eventid);
 	} else {
+		bootlog_going_down(eventid);
 		going_down = 1;		/* uvc_thread sends no more frames */
 		/* No file transfer either: file IO blocks a shutdown. */
 		files_set_online(0);
@@ -1487,6 +1494,9 @@ static int uvc_udcd_process_request(int recipient, int arg, SceUdcdEP0DeviceRequ
 	if (usb_yielded || !usb_driver_running)
 		return -1;
 	EP0_EV('S', req, arg);
+	BOOT_EV("EP0 request (type, request, value)",
+		(unsigned int)req->bmRequestType << 24 |
+		(unsigned int)req->bRequest << 16 | req->wValue);
 
 #ifdef DEBUG
 	{
@@ -1657,6 +1667,7 @@ static int uvc_udcd_process_request(int recipient, int arg, SceUdcdEP0DeviceRequ
 
 static int uvc_udcd_change_setting(int interfaceNumber, int alternateSetting, int bus)
 {
+	BOOT_EV("setting (interface, alternate)", interfaceNumber << 8 | alternateSetting);
 	/* The PC opens (alternate 1) or closes (alternate 0) the audio device.
 	 * Also seen as SET_INTERFACE in uvc_handle_set_interface; both are
 	 * harmless together. */
@@ -1681,6 +1692,7 @@ static int uvc_udcd_attach(int usb_version, void *user_data)
 	dbg_attach_n++;
 #endif
 	BC(bc_attach_step, 1);
+	BOOT_EV("attach", usb_version);
 
 	ksceUdcdClearFIFO(&endpoints[1]);
 	ksceUdcdClearFIFO(&endpoints[2]);
@@ -1690,8 +1702,10 @@ static int uvc_udcd_attach(int usb_version, void *user_data)
 	BC(bc_attach_step, 4);
 	pc_hid_start_receive();
 	BC(bc_attach_step, 9);
+	BOOT_EV("attach: receive queued", 0);
 	files_set_online(1);
 	cast_set_online(1);
+	BOOT_EV("attach done", 0);
 
 #if defined(DISPLAY_OFF_OLED)
 	prev_brightness = ksceOledGetBrightness();
@@ -1713,6 +1727,7 @@ static void uvc_udcd_detach(void *user_data)
 	dbg_detach_n++;
 #endif
 	BC(bc_detach_step, 1);
+	BOOT_EV("detach", 0);
 	hid_wheel_res_on = 0;
 	audio_set_streaming(0);
 	files_set_online(0);
@@ -1723,6 +1738,7 @@ static void uvc_udcd_detach(void *user_data)
 	BC(bc_detach_step, 3);
 	pc_control_release();
 	BC(bc_detach_step, 9);
+	BOOT_EV("detach done", 0);
 
 #if defined(DISPLAY_OFF_OLED)
 	ksceOledDisplayOn();
@@ -1747,6 +1763,7 @@ static volatile unsigned int dbg_drv_start_n, dbg_drv_stop_n;
 
 static int uvc_driver_start(int size, void *p, void *user_data)
 {
+	BOOT_EV("our driver starts", 0);
 	usb_driver_running = 1;
 #ifdef USB_PROBE
 	probe_drv_start_n++;
@@ -1759,6 +1776,7 @@ static int uvc_driver_start(int size, void *p, void *user_data)
 
 static int uvc_driver_stop(int size, void *p, void *user_data)
 {
+	BOOT_EV("our driver stops", 0);
 	usb_driver_running = 0;
 #ifdef USB_PROBE
 	probe_drv_stop_n++;
@@ -3382,6 +3400,7 @@ static int udcd_stop_current_hook(int bus)
 #endif
 
 	PROBE("> StopCurrentInternal(bus %d)", bus);
+	BOOT_EV("StopCurrentInternal(bus)", bus);
 	usb_yield();
 	/* TAI_CONTINUE by hand: its (int (*)()) cast means "no arguments"
 	 * to this compiler (same as the descriptor hook). */
@@ -3511,6 +3530,7 @@ static int uvc_thread(SceSize args, void *argp)
 
 	stream = 0;
 	DLOG("uvc_thread: started\n");
+	BOOT_EV("uvc_thread starts", 0);
 	/* For the heartbeat's sticks: in SceCtrl's default digital mode they
 	 * always read 128. */
 	DCALL(ksceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE));
@@ -3518,7 +3538,9 @@ static int uvc_thread(SceSize args, void *argp)
 	 * the reference states could be read. */
 	if (DCALL(uvc_start()) == 0)
 		usb_record_states();
+	BOOT_EV("driver states read", usb_states_known);
 	rear_panel_info_read();
+	BOOT_EV("rear panel read", 0);
 	DLOG("rear panel: X %d-%d, Y %d-%d, force %u-%u\n",
 	     rear_panel_info.minAaX, rear_panel_info.maxAaX,
 	     rear_panel_info.minAaY, rear_panel_info.maxAaY,
@@ -3540,7 +3562,7 @@ static int uvc_thread(SceSize args, void *argp)
 	display_vblank_cb_uid = ksceKernelCreateCallback("uvc_display_vblank", 0,
 							 display_vblank_cb_func, NULL);
 
-	ksceDisplayRegisterVblankStartCallback(display_vblank_cb_uid);
+	DCALL(ksceDisplayRegisterVblankStartCallback(display_vblank_cb_uid));
 
 	SceUInt64 last_hb = ksceKernelGetSystemTimeWide();
 	unsigned int seen_rx = rx_sequence;
@@ -3548,6 +3570,7 @@ static int uvc_thread(SceSize args, void *argp)
 	SceUInt64 next_power_tick = 0;
 	SceUInt64 last_stream = last_hb;
 	int was_streaming = 0;	/* stream as last seen, for the wake at start */
+	BOOT_EV("uvc_thread loops", 0);
 
 	while (uvc_thread_run) {
 		unsigned int out_bits;
@@ -3573,6 +3596,8 @@ static int uvc_thread(SceSize args, void *argp)
 		{
 			int streaming = stream;
 
+			if (streaming != was_streaming)
+				BOOT_EV("video stream", streaming);
 			if (streaming && !was_streaming && !going_down) {
 				screen_wake();
 				next_power_tick = 0;
@@ -3603,6 +3628,7 @@ static int uvc_thread(SceSize args, void *argp)
 		/* (Re)install touch interceptors once PC reports flow. */
 		if (touch_hooks_wanted && !touch_hooks_installed) {
 			touch_hooks_install();
+			BOOT_EV("touch hooks installed", 0);
 			touch_hooks_wanted = 0;
 		}
 
@@ -3616,8 +3642,11 @@ static int uvc_thread(SceSize args, void *argp)
 			/* uvc_busy before the check pairs with usb_yield. */
 			uvc_busy = 1;
 			__sync_synchronize();
-			if (!usb_yielded)
+			if (!usb_yielded) {
+				BOOT_EV("heartbeat", 0);
 				pc_hid_send_input_heartbeat();
+				BOOT_EV("heartbeat queued", ep2_busy);
+			}
 			uvc_busy = 0;
 #endif
 		}
@@ -3925,6 +3954,7 @@ int uvc_start(void)
 
 	ksceKernelDelayThreadCB(15 * 1000 * 1000);
 	DLOG("uvc_start: 15 s delay over\n");
+	BOOT_EV("uvc_start: 15 s over, going_down", going_down);
 
 	/* All that can fail without USB goes first. */
 	ret = DCALL(uvc_frame_req_init());
@@ -3941,8 +3971,10 @@ int uvc_start(void)
 		 * reboot. */
 		usb_yielded = 1;
 		usb_restore_mtp();
+		bootlog_usb_taken();
 		return ret;
 	}
+	bootlog_usb_taken();
 
 	/* Early, before the first frame. Without memory for it, USB stays up
 	 * all the same (input, files, cast) and send_frame tries again. */
@@ -4069,6 +4101,7 @@ int module_start(SceSize argc, const void *args)
 #ifdef DEBUG
 	log_reset();
 #endif
+	bootlog_start();
 	DLOG("VitaSync debug build " __DATE__ " " __TIME__ "\n");
 #ifdef DEBUG
 	dbg_logger_run = 1;
@@ -4102,6 +4135,7 @@ int module_start(SceSize argc, const void *args)
 	 * and fully removed again when it goes silent (watchdog below). */
 	touch_hooks_install();
 	touch_hooks_wanted = 1;
+	BOOT_EV("touch hooks", touch_peek_hook_uid);
 	DLOG("touch hooks: 0x%08X 0x%08X 0x%08X 0x%08X 0x%08X 0x%08X\n",
 	     touch_peek_hook_uid, touch_peek_region_hook_uid,
 	     touch_read_hook_uid, touch_read_region_hook_uid,
@@ -4138,6 +4172,7 @@ int module_start(SceSize argc, const void *args)
 	/* Last line before uvc_thread runs: from here on only that thread
 	 * writes to the log buffer. */
 	DLOG("module_start: starting uvc_thread\n");
+	BOOT_EV("module_start: starting uvc_thread", 0);
 	uvc_thread_run = 1;
 	ret = ksceKernelStartThread(uvc_thread_id, 0, NULL);
 	if (ret < 0) {
@@ -4173,6 +4208,7 @@ int module_stop(SceSize argc, const void *args)
 		ksceKernelUnregisterSysEventHandler(sysevent_uid);
 		sysevent_uid = -1;
 	}
+	bootlog_stop();
 #ifdef DEBUG
 	if (dbg_logger_id >= 0) {
 		dbg_logger_run = 0;

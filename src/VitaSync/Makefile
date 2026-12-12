@@ -25,6 +25,9 @@ endif
 ifeq ($(TIMING), 1)
 	override VERSION := $(VERSION)+timing
 endif
+ifeq ($(BOOT), 1)
+	override VERSION := $(VERSION)+boot
+endif
 CFLAGS	+= -DVITASYNC_VERSION=\"$(VERSION)\"
 
 ifeq ($(DEBUG), 1)
@@ -48,6 +51,13 @@ endif
 # one line a second to ur0:data/VitaSync_timing.txt (see TIMING_PROBE).
 ifeq ($(TIMING), 1)
 	CFLAGS	+= -DTIMING_PROBE
+endif
+
+# Test only: what the plugin does from its load until 10 s after it took
+# USB, to ur0:data/VitaSync_boot.txt (see include/bootlog.h).
+ifeq ($(BOOT), 1)
+	OBJS	+= src/bootlog.o
+	CFLAGS	+= -DBOOT_LOG
 endif
 
 ifeq ($(DISPLAY_OFF_OLED), 1)

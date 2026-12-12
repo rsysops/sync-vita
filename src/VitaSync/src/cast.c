@@ -31,6 +31,7 @@
 #include <string.h>
 #include "cast.h"
 #include "version.h"
+#include "bootlog.h"
 
 #define EV_DONE		1	/* the receive completed */
 #define EV_WAKE		2	/* online state changed, or exiting */
@@ -171,6 +172,7 @@ static int queue_recv(unsigned char *buf)
 	};
 	owned = 1;
 	ret = ksceUdcdReqRecv(&req);
+	BOOT_EV("cast: receive queued", ret);
 	if (ret < 0)
 		owned = 0;
 	return ret;

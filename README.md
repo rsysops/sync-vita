@@ -164,7 +164,7 @@ Download the new release, then:
 ```
 
 and restart the Vita. For the app, install the new `VitaSyncCast.vpk` as the
-first time. Always use the plugin, the app and `vitactl.py` of the same
+first time. If `70-vitasync.rules` changed, install it again too. Always use the plugin, the app and `vitactl.py` of the same
 release: `./vitactl.py version` shows the three versions (one release
 version for all, from 2.0.0) and warns when they differ.
 
@@ -291,7 +291,7 @@ screen), then:
   brought back without moving the pointer; one mapped to `GYRO_PAUSE`
   stops it while held. Either can be a button, a rear touchpad corner or
   PS, and the PC sees nothing of it. The example's `gyro` profile aims
-  while L is held and clicks with R:
+  while L is held and clicks with R. To add it to the `desktop` profile:
 
   ```ini
   [desktop]
@@ -300,6 +300,23 @@ screen), then:
   GYRO_SPEED_X = 10
   GYRO_SPEED_Y = 5
   ```
+- **The gyroscope in games that use a controller's:** `GYRO = PAD` (the
+  example's `ds4` profile) makes the PC see a wired **DualShock 4** with
+  the Vita's buttons, sticks, gyroscope and accelerometer. Steam lists it
+  as "PS4 Controller", and games show PlayStation buttons. `GYRO_HOLD` and
+  `GYRO_PAUSE` work here too (the gyroscope then reads 0). It needs the
+  plugin, the app and the udev rule of 2.0.0-dev: install the rule again
+  if yours is older (step 3 of [Cast the PC to the
+  Vita](#cast-the-pc-to-the-vita)), then run `sudo modprobe uhid` once or
+  restart the PC. `vitactl.py status` says if the DualShock 4 is there, or
+  why not. Limits:
+  - the usual "SONY PSVita" gamepad stays in the list but sends nothing
+    meanwhile; if a game takes it as the first controller, choose the PS4
+    one;
+  - no touchpad, rumble or light bar, and L2 and R2 are all or nothing;
+  - a game that uses an old SDL of the system (2.30.0, Ubuntu 24.04's)
+    gets the buttons but no gyroscope. Steam and the SDL it gives its games
+    (SDL 3.4, checked) get both.
 - **On the Vita:** hold START + SELECT for 1 s to quit the app (the PC sees
   those presses too, unless the map turns them off). While pictures come,
   the PS button goes to the PC only (`MODE` by default, Steam's guide

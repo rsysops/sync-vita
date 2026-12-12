@@ -356,6 +356,9 @@ static volatile int rel_dx, rel_dy, rel_wheel, rel_pan;
 #define WHEEL_UNITS	120	/* per notch */
 #define WHEEL_CAP	(20 * WHEEL_UNITS)
 static unsigned int in_next;	/* the report looked at first: each gets its turn */
+/* The motion (vsc_motion, protocol 8): sent once, the latest sample. */
+static struct cast_hid_motion motion_latest;
+static volatile int motion_pending;
 
 /* Everything released. The touch and the mouse keep the position the PC
  * last got: a release at 0,0 moves the PC's pointer to the top left
@@ -387,6 +390,7 @@ static const struct {
 	{offsetof(struct vsc_input, rel), sizeof(struct cast_hid_relmouse)},
 };
 #define IN_REPORTS	(sizeof(in_reports) / sizeof(in_reports[0]))
+#define IN_SLOTS	(IN_REPORTS + 1)	/* then the motion */
 
 static int clamp8(int v)
 {
@@ -429,9 +433,14 @@ static void input_send_changes(const struct vsc_input *want)
 	if (__sync_val_compare_and_swap(&in_lock, 0, 1) != 0)
 		return;
 	if (online) {
-		for (k = 0; k < IN_REPORTS; k++) {
-			i = (in_next + k) % IN_REPORTS;
-			if (in_reports[i].off == offsetof(struct vsc_input, rel)) {
+		for (k = 0; k < IN_SLOTS; k++) {
+			i = (in_next + k) % IN_SLOTS;
+			if (i == IN_REPORTS) {
+				if (!motion_pending)
+					continue;
+				if (cast_hid_send(&motion_latest, sizeof(motion_latest)) == 0)
+					motion_pending = 0;
+			} else if (in_reports[i].off == offsetof(struct vsc_input, rel)) {
 				struct cast_hid_relmouse_report r;
 				int fine = cast_hid_wheel_fine();
 				int per = fine ? 1 : WHEEL_UNITS;
@@ -482,6 +491,7 @@ void cast_input_tick(void)
 	else {
 		input_neutral(&want);	/* also the first report after a connect */
 		rel_dx = rel_dy = rel_wheel = rel_pan = 0;
+		motion_pending = 0;
 	}
 	input_send_changes(&want);
 }
@@ -526,6 +536,28 @@ int vsc_input(const struct vsc_input *uin)
 	return ret;
 }
 
+int vsc_motion(const struct cast_hid_motion *um)
+{
+	struct cast_hid_motion m;
+	uint32_t state;
+	int ret = 0;
+
+	ENTER_SYSCALL(state);
+	if (ksceKernelCopyFromUser(&m, um, sizeof(m)) < 0) {
+		ret = VSC_E_FAULT;
+	} else {
+		/* Kept until a send has a turn: the app's vsc_input right
+		 * after, or uvc_thread's tick. A send copies the report, so
+		 * it never sees half a sample... unless this lands while it
+		 * copies: then a torn sample, and the next one comes in 4 ms. */
+		m.id = CAST_HID_MOTION_ID;
+		motion_latest = m;
+		motion_pending = 1;
+	}
+	EXIT_SYSCALL(state);
+	return ret;
+}
+
 void cast_set_online(int on)
 {
 	if (ev_id < 0)
@@ -540,6 +572,7 @@ void cast_set_online(int on)
 	in_sent.keyboard.id = CAST_HID_KEYBOARD_ID;
 	in_sent.rel.id = CAST_HID_RELMOUSE_ID;
 	rel_dx = rel_dy = rel_wheel = rel_pan = 0;
+	motion_pending = 0;
 	if (!on && online)
 		ksceUdcdReqCancelAll(ep_out);
 	online = on ? 1 : 0;

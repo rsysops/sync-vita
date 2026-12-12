@@ -46,11 +46,12 @@
 
 #include <stdint.h>
 
-#define CAST_PROTOCOL		7	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
+#define CAST_PROTOCOL		8	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
 				 * 4: mouse and keyboard reports, INPUT_MAP (build 156),
 				 * 5: relative mouse, sticks as pointer or wheel (build 159, 162),
 				 * 6: CAST_REQ_VERSION, the app's version (build 200),
-				 * 7: 16-bit wheel, horizontal wheel, resolution multiplier */
+				 * 7: 16-bit wheel, horizontal wheel, resolution multiplier,
+				 * 8: vsc_motion, the motion report (ID 9) */
 #define VSC_PROTOCOL		5	/* vsc_open()'s return: unchanged since protocol 5 */
 #define CAST_MSG_MAGIC		0x31435356u	/* "VSC1" */
 #define CAST_MSG_MAX		(64 * 1024)	/* header included */
@@ -222,6 +223,21 @@ struct vsc_input {
 	uint8_t reserved[1];
 } __attribute__((packed));
 
+/* Protocol 8: the Vita's motion, for vitactl.py's virtual DualShock 4
+ * (GYRO = PAD). The app hands it over with vsc_motion() every tick; the
+ * plugin sends it as an input report of the vendor collection, so only
+ * hidraw readers get it. Axes are the Vita's: x to the right, y towards
+ * the top of the screen, z out of it. */
+#define CAST_HID_MOTION_ID	9
+
+struct cast_hid_motion {
+	uint8_t  id;		/* CAST_HID_MOTION_ID */
+	uint32_t timestamp_us;	/* when the sample was taken (sceMotion's host time) */
+	int16_t  gyro[3];	/* angular velocity, 1/16 degree a second */
+	int16_t  accel[3];	/* acceleration, 1/8192 g; at rest, +1 g on the axis
+				 * pointing up (sceMotion's, negated) */
+} __attribute__((packed));
+
 /* vsc_input's return value (plugin build 168+; it kept protocol 5: an
  * older app ignores it, and an older plugin returns 0). The PS button
  * goes to the PC through the plugin, since an app can't read it. */
@@ -241,8 +257,10 @@ enum cast_src {
 	CAST_SRC_LSTICK, CAST_SRC_RSTICK,	/* ON, NONE, POINTER or SCROLL */
 	CAST_SRC_TOUCH,				/* ON or NONE */
 	CAST_SRC_PS,		/* plugin build 168+, app 01.02+ */
-	CAST_SRC_GYRO,		/* turning the Vita: NONE or POINTER, code and mods the
-				 * speed across and up and down (app 2.0.0-dev) */
+	CAST_SRC_GYRO,		/* turning the Vita (app 2.0.0-dev): NONE; POINTER,
+				 * code and mods the speed across and up and down;
+				 * or ON, the motion itself (vsc_motion, protocol 8),
+				 * for a virtual DualShock 4 on the PC */
 	CAST_SRC_COUNT
 };
 
@@ -252,7 +270,7 @@ enum cast_target_kind {
 	CAST_T_HAT	= 2,	/* code: 0 up, 1 right, 2 down, 3 left */
 	CAST_T_KEY	= 3,	/* code: HID usage (page 7), mods: as the keyboard report */
 	CAST_T_MOUSE	= 4,	/* code: CAST_MOUSE_* */
-	CAST_T_ON	= 5,	/* sticks and front touch: as themselves */
+	CAST_T_ON	= 5,	/* sticks, front touch and the gyro: as themselves */
 	CAST_T_POINTER	= 6,	/* a stick or the gyro moves the relative mouse; code:
 				 * speed 1-100 */
 	CAST_T_SCROLL	= 7,	/* a stick's up/down turns the wheel; code: speed 1-100 */
@@ -353,6 +371,7 @@ _Static_assert(sizeof(struct cast_hid_relmouse) == 5, "cast_hid_relmouse size");
 _Static_assert(sizeof(struct cast_hid_relmouse_report) == 8, "cast_hid_relmouse_report size");
 _Static_assert(sizeof(struct cast_hid_mouse) == 7, "cast_hid_mouse size");
 _Static_assert(sizeof(struct cast_hid_keyboard) == 9, "cast_hid_keyboard size");
+_Static_assert(sizeof(struct cast_hid_motion) == 17, "cast_hid_motion size");
 _Static_assert(sizeof(struct cast_input_map) == 136, "cast_input_map size");
 _Static_assert(sizeof(struct cast_keymap_entry) == 8, "cast_keymap_entry size");
 _Static_assert(sizeof(struct cast_keymap) + CAST_KEYMAP_MAX * 8 <= CAST_PAYLOAD_MAX,

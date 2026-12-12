@@ -12,3 +12,9 @@ SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="054c", ATTR{idPro
 # Keep the Vita's USB awake: when Linux suspends the idle device, the plugin
 # sees a detach and releases all input.
 ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="054c", ATTR{idProduct}=="1337", TEST=="power/control", ATTR{power/control}="on"
+
+# GYRO = PAD in a cast map: vitactl.py makes a virtual DualShock 4 through
+# /dev/uhid (loaded on first open, hence static_node), and games read it
+# through its hidraw node (Steam's own rules give that one too).
+KERNEL=="uhid", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uhid"
+SUBSYSTEM=="hidraw", KERNELS=="*054C:05C4*", MODE="0660", TAG+="uaccess"

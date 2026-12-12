@@ -16,5 +16,6 @@ int vsc_next(struct vsc_info *info, void *buf, unsigned int max,
 int vsc_report(const struct vsc_app_stats *stats);
 int vsc_close(void);
 int vsc_input(const struct vsc_input *in);
+int vsc_motion(const struct cast_hid_motion *m);	/* protocol 8 */
 
 #endif

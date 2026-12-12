@@ -69,6 +69,8 @@ static void default_map(struct cast_input_map *m)
 	memcpy(m->entry, def, sizeof(def));
 }
 
+static volatile unsigned int map_gen;	/* counts the maps that came */
+
 void input_set_map(const struct cast_input_map *in, unsigned int len)
 {
 	int next = !map_cur;
@@ -93,6 +95,7 @@ void input_set_map(const struct cast_input_map *in, unsigned int len)
 	m->move_threshold = in->move_threshold ? in->move_threshold : 40;
 	__sync_synchronize();
 	map_cur = next;
+	map_gen++;
 	log_line("input map: %u entries, long press %u ms, move %u", n,
 		 m->longpress_ms, m->move_threshold);
 }
@@ -644,6 +647,78 @@ static void gyro(const struct cast_map_entry *e)
 		gyro_log(now);
 }
 
+/* ---- The gyroscope as itself, for the PC's virtual DualShock 4 ---- */
+
+#define MOTION_GYRO_PER_DPS	16	/* struct cast_hid_motion's units */
+#define MOTION_ACCEL_PER_G	8192
+
+static unsigned int motion_gen = ~0u;	/* the map motion_off is about */
+static int motion_off;		/* the plugin refused vsc_motion (older than protocol 8) */
+static int motion_logged;
+static int motion_deadband = 1;	/* as input_start sets it */
+static SceULong64 motion_last_ts;	/* the last sample sent */
+
+/* The system's dead band zeroes slow turns: right for the mouse (a Vita
+ * at rest doesn't creep), wrong for a gamepad's gyro, whose games and
+ * Steam have their own dead zone and need the slow turns to aim finely
+ * (2026-12-11: about half the samples of a held Vita read 0). */
+static void motion_set_deadband(int on)
+{
+	if (!motion_ok || on == motion_deadband)
+		return;
+	log_line("input: motion dead band %s (0x%08X)", on ? "on" : "off",
+		 sceMotionSetDeadband(on));
+	motion_deadband = on;
+}
+
+static int16_t motion_s16(float v)
+{
+	return (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+}
+
+/* GYRO = ON: the motion goes to the plugin every tick, before vsc_input
+ * (which sends it). Held by GYRO_HOLD or GYRO_PAUSE, the gyro reads 0 and
+ * the acceleration still goes. */
+static void gyro_motion(int active)
+{
+	struct cast_hid_motion m;
+	SceMotionState st;
+	int ret;
+
+	if (motion_gen != map_gen) {	/* a new map: try again */
+		motion_gen = map_gen;
+		motion_off = 0;
+		motion_logged = 0;
+	}
+	if (!motion_ok || motion_off || sceMotionGetState(&st) < 0)
+		return;
+	/* A new sample comes every 8 ms, two ticks: each is sent once. */
+	if (st.hostTimestamp == motion_last_ts)
+		return;
+	motion_last_ts = st.hostTimestamp;
+	memset(&m, 0, sizeof(m));
+	m.id = CAST_HID_MOTION_ID;
+	m.timestamp_us = (uint32_t)st.hostTimestamp;
+	if (active) {
+		m.gyro[0] = motion_s16(st.angularVelocity.x * GYRO_DEG_PER_UNIT * MOTION_GYRO_PER_DPS);
+		m.gyro[1] = motion_s16(st.angularVelocity.y * GYRO_DEG_PER_UNIT * MOTION_GYRO_PER_DPS);
+		m.gyro[2] = motion_s16(st.angularVelocity.z * GYRO_DEG_PER_UNIT * MOTION_GYRO_PER_DPS);
+	}
+	/* sceMotion gives gravity's direction (lying screen up: z -1); a
+	 * gamepad gives the force holding it up (z +1, SDL's convention). */
+	m.accel[0] = motion_s16(-st.acceleration.x * MOTION_ACCEL_PER_G);
+	m.accel[1] = motion_s16(-st.acceleration.y * MOTION_ACCEL_PER_G);
+	m.accel[2] = motion_s16(-st.acceleration.z * MOTION_ACCEL_PER_G);
+	ret = vsc_motion(&m);
+	if (!motion_logged) {
+		log_line("input: motion to the PC 0x%08X (gyro %d %d %d, accel %d %d %d)",
+			 ret, m.gyro[0], m.gyro[1], m.gyro[2], m.accel[0], m.accel[1], m.accel[2]);
+		motion_logged = 1;
+	}
+	if (ret < 0)
+		motion_off = 1;
+}
+
 static void neutral(struct vsc_input *in)
 {
 	memset(in, 0, sizeof(*in));
@@ -712,6 +787,9 @@ static void read_controls(struct vsc_input *in)
 		on |= 1u << CAST_SRC_PS;
 	press_sources(&b, m, on);
 	gyro(&m->entry[CAST_SRC_GYRO]);
+	motion_set_deadband(m->entry[CAST_SRC_GYRO].kind != CAST_T_ON);
+	if (m->entry[CAST_SRC_GYRO].kind == CAST_T_ON)
+		gyro_motion((!gyro_has_hold || gyro_hold_down) && !gyro_pause_down);
 	/* Buttons mapped to the mouse click where the pointer is: the
 	 * relative mouse. The long press clicks where the finger is: the
 	 * absolute one. */
@@ -877,6 +955,7 @@ int input_start(void)
 		motion_ok = ret >= 0;
 		log_line("input: motion sampling 0x%08X, dead band 0x%08X, bias correction 0x%08X",
 			 ret, sceMotionSetDeadband(1), sceMotionSetGyroBiasCorrection(1));
+		motion_deadband = 1;	/* GYRO = PAD turns it off */
 	}
 	sceShellUtilInitEvents(0);	/* before sceShellUtilLock (as VitaShell) */
 	quit = 0;

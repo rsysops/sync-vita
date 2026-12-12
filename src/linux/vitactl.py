@@ -79,7 +79,10 @@ running):
   SCROLL: the wheel, up/down and left/right, smooth with plugin and app
   2.0.0-dev of protocol 7; plugin build 159+), TOUCH (on or none), PS (plugin
   build 168+: during a cast the Vita's shell doesn't get it), GYRO (turning
-  the Vita: none or MOUSE, which moves the pointer; app 2.0.0-dev). Targets: none;
+  the Vita, app 2.0.0-dev: none; MOUSE, which moves the pointer; or PAD, a
+  virtual DualShock 4 on the PC, with the gamepad's buttons and sticks and
+  the motion, for games that read a controller's gyro: plugin 2.0.0-dev of
+  protocol 8, and the udev rule's /dev/uhid line). Targets: none;
   gamepad SOUTH EAST NORTH WEST TL TR TL2 TR2 SELECT START MODE THUMBL THUMBR
   HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
   Linux key names, KEY_ESC or KEY_LEFTALT+KEY_TAB (US key positions: on
@@ -92,8 +95,8 @@ running):
   press, the finger touches at once), MOVE_THRESHOLD (front panel units,
   1920 across), STICK_SPEED (1-100, default 20: 1000 pixels/s, 15 wheel
   notches/s at full tilt), GYRO_SPEED_X and GYRO_SPEED_Y (1-100, default
-  20: pixels per degree turned, across and up and down). Mouse buttons click where the pointer is; the long press,
-  where the finger is.
+  20: pixels per degree turned, across and up and down). Mouse buttons click
+  where the pointer is; the long press, where the finger is.
 
 Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
   vitactl.py ls [PATH]                 list a folder (default ux0:)
@@ -142,6 +145,7 @@ import signal
 import struct
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 from datetime import datetime, timezone
@@ -2530,6 +2534,361 @@ def cast_touch_map(matrix):
                         *(f"{v:.6f}" for v in matrix)], capture_output=True, timeout=5)
 
 
+# ---- the gyro as a gamepad: a virtual DualShock 4 (GYRO = PAD) ----
+#
+# With GYRO = PAD in the map (app 2.0.0-dev, plugin protocol 8), the app
+# sends the Vita's motion, which the plugin passes on as vendor input
+# report 9 (struct cast_hid_motion: 1/16 degree a second, 1/8192 g). The
+# cast then makes a wired DualShock 4 (054c:05c4) through /dev/uhid, which
+# hid-playstation, SDL and Steam know, gyro included, and feeds it the
+# generic gamepad's report 3 plus the motion. The generic "SONY PSVita"
+# gamepad is grabbed meanwhile, so games don't get every press twice.
+
+UHID_PATH = "/dev/uhid"
+UHID_EVENT_SIZE = 4 + 4372      # struct uhid_event: type, then the largest request
+(UHID_DESTROY, UHID_START, UHID_STOP, UHID_OPEN, UHID_CLOSE, UHID_OUTPUT) = range(1, 7)
+UHID_GET_REPORT, UHID_GET_REPORT_REPLY, UHID_CREATE2, UHID_INPUT2 = 9, 10, 11, 12
+UHID_SET_REPORT, UHID_SET_REPORT_REPLY = 13, 14
+BUS_USB = 3
+EVIOCGRAB = 0x40044590
+CAST_PROTOCOL_MOTION = 8
+HID_GAMEPAD_ID, HID_MOTION_ID = 3, 9
+DS4_NAME = b"PS Vita (VitaSync) as DualShock 4"
+# Locally administered, so it can't be a real controller's (hid-playstation
+# refuses a MAC it already has).
+DS4_MAC = bytes((0x02, 0x56, 0x53, 0x50, 0x56, 0x01))
+
+# A wired DualShock 4's reports, with their real IDs and sizes: input 1
+# (sticks, hat and 14 buttons, a counter, L2/R2, then 54 bytes: motion,
+# status, touch), output 5, features 2 (calibration), 0x12 (pairing),
+# 0xa3 (firmware). hid-playstation and SDL read the bytes, not the usages.
+DS4_DESCRIPTOR = bytes((
+    0x05, 0x01, 0x09, 0x05, 0xA1, 0x01,                 # Gamepad
+    0x85, 0x01,
+    0x09, 0x30, 0x09, 0x31, 0x09, 0x32, 0x09, 0x35,     # X Y Z Rz: the sticks
+    0x15, 0x00, 0x26, 0xFF, 0x00, 0x75, 0x08, 0x95, 0x04, 0x81, 0x02,
+    0x09, 0x39, 0x15, 0x00, 0x25, 0x07, 0x35, 0x00, 0x46, 0x3B, 0x01,
+    0x65, 0x14, 0x75, 0x04, 0x95, 0x01, 0x81, 0x42,     # hat, 8 = none
+    0x65, 0x00,
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x0E, 0x15, 0x00, 0x25, 0x01,
+    0x75, 0x01, 0x95, 0x0E, 0x81, 0x02,                 # 14 buttons
+    0x06, 0x00, 0xFF, 0x09, 0x20, 0x75, 0x06, 0x95, 0x01, 0x15, 0x00,
+    0x25, 0x3F, 0x81, 0x02,                             # report counter
+    0x05, 0x01, 0x09, 0x33, 0x09, 0x34, 0x15, 0x00, 0x26, 0xFF, 0x00,
+    0x75, 0x08, 0x95, 0x02, 0x81, 0x02,                 # Rx Ry: L2 R2
+    0x06, 0x00, 0xFF, 0x09, 0x21, 0x95, 0x36, 0x81, 0x02,  # 54 bytes
+    0x85, 0x05, 0x09, 0x22, 0x95, 0x1F, 0x91, 0x02,     # output 5: 31 bytes
+    0x85, 0x02, 0x09, 0x24, 0x95, 0x24, 0xB1, 0x02,     # feature 2: 36
+    0x85, 0x12, 0x09, 0x25, 0x95, 0x0F, 0xB1, 0x02,     # feature 0x12: 15
+    0x85, 0xA3, 0x09, 0x26, 0x95, 0x30, 0xB1, 0x02,     # feature 0xa3: 48
+    0xC0,
+))
+
+
+def ds4_feature(rnum):
+    """A feature report's bytes, report ID first, or None."""
+    if rnum == 0x02:
+        # Gyro: bias 0, +-8640 at +-540 degrees/s, so a unit is 1/16
+        # degree/s; accel: +-8192 at +-1 g. The Vita's report 9 units.
+        return struct.pack("<B3h6h2h6h2x", 0x02, 0, 0, 0,
+                           8640, -8640, 8640, -8640, 8640, -8640, 540, 540,
+                           8192, -8192, 8192, -8192, 8192, -8192)
+    if rnum == 0x12:
+        return bytes((0x12,)) + DS4_MAC[::-1] + bytes(9)
+    if rnum == 0xA3:
+        r = bytearray(49)
+        r[0] = 0xA3
+        r[1:12] = b"Dec 11 2026"
+        struct.pack_into("<H", r, 35, 0x0100)           # hardware
+        struct.pack_into("<H", r, 41, 0x0100)           # firmware
+        return bytes(r)
+    return None
+
+
+# The generic gamepad's buttons (bit = Linux code - BTN_SOUTH) on the
+# DualShock 4: (report byte, bit).
+DS4_BUTTONS = {
+    0: (5, 5), 1: (5, 6), 3: (5, 7), 4: (5, 4),         # SOUTH EAST NORTH WEST: X O /\ []
+    6: (6, 0), 7: (6, 1), 8: (6, 2), 9: (6, 3),         # TL TR TL2 TR2: L1 R1 L2 R2
+    10: (6, 4), 11: (6, 5), 13: (6, 6), 14: (6, 7),     # SELECT START THUMBL THUMBR
+    12: (7, 0),                                         # MODE: PS
+}
+
+
+def ds4_report(pad, motion, counter, ts=None):
+    """DS4 input report 1 (64 bytes) from the Vita's report 3 (pad) and
+    report 9 (motion), either None until it came. ts: the DS4 timestamp
+    (5.33 us units) for a report without a new sample: then the gyro reads
+    0 and the acceleration is the last one."""
+    r = bytearray(64)
+    r[0] = 0x01
+    r[1:5] = pad[4:8] if pad else b"\x80\x80\x80\x80"
+    r[5] = (pad[3] & 0x0F) if pad else 8
+    buttons = struct.unpack_from("<H", pad, 1)[0] if pad else 0
+    for bit, (i, b) in DS4_BUTTONS.items():
+        if buttons & (1 << bit):
+            r[i] |= 1 << b
+    r[7] |= (counter & 0x3F) << 2
+    r[8] = 255 if buttons & (1 << 8) else 0             # L2, R2: all or nothing
+    r[9] = 255 if buttons & (1 << 9) else 0
+    if motion:
+        us, gx, gy, gz, ax, ay, az = struct.unpack_from("<I6h", motion, 1)
+        if ts is not None:
+            gx = gy = gz = 0
+        else:
+            ts = ds4_ts(us)
+        # The Vita's axes are the DS4's held the same way: x right, y up
+        # the screen, z out of it.
+        # Byte 12, between the timestamp and the gyro, is the temperature.
+        struct.pack_into("<Hx6h", r, 10, ts, gx, gy, gz, ax, ay, az)
+    elif ts is not None:
+        struct.pack_into("<H", r, 10, ts)
+    r[30] = 0x1B                                        # on the cable, battery full
+    r[33] = 1                                           # one touch report:
+    r[35] = r[39] = 0x80                                # no finger
+    return bytes(r)
+
+
+def ds4_ts(us):
+    """A DS4 timestamp (5.33 us units, 16 bits) from microseconds."""
+    return (us * 3 // 16) & 0xFFFF
+
+
+# Motion older than this: the app stopped sending it (its keyboard is up),
+# so button changes go out at once instead of with the next sample.
+DS4_MOTION_STALE_S = 0.05
+
+
+def find_vita_pad_event():
+    """The generic SONY PSVita gamepad's /dev/input/event*, or None."""
+    for js in sorted(glob.glob("/sys/class/input/js*")):
+        dev = os.path.realpath(js + "/device")
+        if read_sysfs(dev + "/name") != "SONY PSVita" or "054C:1337" not in dev.upper():
+            continue
+        for ev in sorted(glob.glob(dev + "/event*")):
+            return "/dev/input/" + os.path.basename(ev)
+    return None
+
+
+class VirtualDS4:
+    """A DualShock 4 on /dev/uhid, fed from the Vita's hidraw in a thread."""
+
+    def __init__(self):
+        self.uhid = self.hid = self.grab = None
+        self.thread = None
+        self.stopping = False
+        self.reports = 0
+        self.motions = 0
+        self.asked = set()      # (event, report number): logged once each
+
+    def _write(self, etype, payload):
+        ev = bytearray(UHID_EVENT_SIZE)
+        struct.pack_into("<I", ev, 0, etype)
+        ev[4:4 + len(payload)] = payload
+        os.write(self.uhid, ev)
+
+    def start(self):
+        try:
+            self.uhid = os.open(UHID_PATH, os.O_RDWR | os.O_CLOEXEC)
+        except PermissionError:
+            raise VitaError(f"GYRO = PAD: no permission on {UHID_PATH}; {UDEV_HINT} "
+                            "(the rule gives /dev/uhid to the logged-in user)")
+        except FileNotFoundError:
+            raise VitaError(f"GYRO = PAD: no {UHID_PATH} (modprobe uhid)")
+        create = bytearray(4372)
+        create[0:len(DS4_NAME)] = DS4_NAME
+        phys = b"vitasync/ds4"
+        create[128:128 + len(phys)] = phys
+        uniq = ":".join(f"{b:02x}" for b in DS4_MAC).encode()
+        create[192:192 + len(uniq)] = uniq
+        struct.pack_into("<HHIIII", create, 256, len(DS4_DESCRIPTOR), BUS_USB,
+                         0x054C, 0x05C4, 0x0100, 0)
+        create[276:276 + len(DS4_DESCRIPTOR)] = DS4_DESCRIPTOR
+        try:
+            self._write(UHID_CREATE2, create)
+        except OSError:
+            os.close(self.uhid)
+            self.uhid = None
+            raise
+        self.stopping = False
+        self.thread = threading.Thread(target=self._run, name="ds4", daemon=True)
+        self.thread.start()
+
+    def _grab(self):
+        path = find_vita_pad_event()
+        if not path:
+            return
+        fd = None
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+            fcntl.ioctl(fd, EVIOCGRAB, 1)
+            self.grab = fd
+            print(f"virtual DS4: {path} (the generic gamepad) grabbed", flush=True)
+        except OSError as e:
+            print(f"virtual DS4: can't grab {path}: {e.strerror}", flush=True)
+            if fd is not None:
+                os.close(fd)
+
+    def _close_vita(self):
+        for name in ("hid", "grab"):
+            fd = getattr(self, name)
+            if fd is not None:
+                try:
+                    os.close(fd)        # closing ends the grab
+                except OSError:
+                    pass
+                setattr(self, name, None)
+
+    def _note(self, what, rnum, text):
+        if (what, rnum) not in self.asked:
+            self.asked.add((what, rnum))
+            print(f"virtual DS4: {text}", flush=True)
+
+    def _uhid_event(self):
+        ev = os.read(self.uhid, UHID_EVENT_SIZE)
+        etype = struct.unpack_from("<I", ev)[0]
+        if etype == UHID_GET_REPORT:
+            rid, rnum, rtype = struct.unpack_from("<IBB", ev, 4)
+            data = ds4_feature(rnum) if rtype == 0 else None
+            self._note("get", (rnum, rtype), f"report 0x{rnum:02x} (type {rtype}) asked: "
+                       + (f"{len(data)} bytes" if data else "refused"))
+            reply = struct.pack("<IHH", rid, 0 if data else errno.EIO, len(data or b""))
+            self._write(UHID_GET_REPORT_REPLY, reply + (data or b""))
+        elif etype == UHID_SET_REPORT:
+            rid, rnum, rtype, size = struct.unpack_from("<IBBH", ev, 4)
+            self._note("set", (rnum, rtype), f"report 0x{rnum:02x} (type {rtype}) set: "
+                       + ev[12:12 + min(size, 16)].hex())
+            self._write(UHID_SET_REPORT_REPLY, struct.pack("<IH", rid, 0))
+        elif etype == UHID_OUTPUT:
+            size, rtype = struct.unpack_from("<HB", ev, 4 + 4096)
+            self._note("out", ev[4], f"output report 0x{ev[4]:02x}, {size} bytes: "
+                       + ev[4:4 + min(size, 12)].hex())
+        # START, OPEN, CLOSE: nothing to do.
+
+    def _run(self):
+        # Every report gets a new timestamp, as from a real controller: games
+        # integrate the gyro over it. While motion comes (a sample every 8 ms),
+        # a report goes out with each new sample, and a button change waits
+        # for it; without motion, a button change goes out at once, its
+        # timestamp moved on by the time elapsed.
+        pad = motion = None
+        motion_at = sent_at = 0.0
+        ts_out = 0
+        counter = 0
+        next_try = 0
+        while not self.stopping:
+            now = time.monotonic()
+            if self.hid is None and now >= next_try:
+                next_try = now + 1
+                dev = find_hidraw()
+                if dev:
+                    try:
+                        self.hid = os.open(dev, os.O_RDONLY | os.O_CLOEXEC)
+                        self._grab()
+                    except OSError:
+                        self._close_vita()
+            fds = [self.uhid] + ([self.hid] if self.hid is not None else [])
+            try:
+                ready, _, _ = select.select(fds, [], [], 0.25)
+            except OSError:
+                break
+            try:
+                if self.uhid in ready:
+                    self._uhid_event()
+                if self.hid is not None and self.hid in ready:
+                    try:
+                        data = os.read(self.hid, 64)
+                    except OSError:
+                        data = b""
+                    if not data:                    # the Vita went away
+                        self._close_vita()
+                        pad = motion = None
+                        continue
+                    now = time.monotonic()
+                    if data[0] == HID_GAMEPAD_ID and len(data) >= 8:
+                        if data[:8] == pad:
+                            continue
+                        pad = bytes(data[:8])
+                        if motion and now - motion_at < DS4_MOTION_STALE_S:
+                            continue            # goes with the next sample
+                        ts_out = (ts_out + max(1, ds4_ts(int((now - sent_at) * 1e6)))) & 0xFFFF
+                        report = ds4_report(pad, motion, counter + 1, ts_out)
+                    elif data[0] == HID_MOTION_ID and len(data) >= 17:
+                        if motion and data[1:5] == motion[1:5]:
+                            continue            # the same sample again
+                        motion = bytes(data[:17])
+                        motion_at = now
+                        self.motions += 1
+                        ts_out = ds4_ts(struct.unpack_from("<I", motion, 1)[0])
+                        report = ds4_report(pad, motion, counter + 1)
+                    else:
+                        continue
+                    counter += 1
+                    sent_at = now
+                    self._write(UHID_INPUT2, struct.pack("<H", 64) + report)
+                    self.reports += 1
+            except OSError as e:
+                if self.stopping:
+                    break
+                print(f"virtual DS4: {e}", flush=True)
+                time.sleep(0.25)
+
+    def stop(self):
+        self.stopping = True
+        if self.thread:
+            self.thread.join(timeout=2)
+            self.thread = None
+        self._close_vita()
+        if self.uhid is not None:
+            try:
+                self._write(UHID_DESTROY, b"")
+            except OSError:
+                pass
+            os.close(self.uhid)
+            self.uhid = None
+
+
+class Ds4Sync:
+    """Keeps the virtual DS4 in step with the cast's map."""
+
+    def __init__(self):
+        self.ds4 = None
+        self.error = None       # why GYRO = PAD has no DS4 (status shows it)
+
+    def sync(self, m, protocol):
+        want = m["entries"][MAP_SOURCES.index(MAP_GYRO)][0] == T_ON
+        self.error = None
+        if want and (protocol or 0) < CAST_PROTOCOL_MOTION:
+            self.error = (f"GYRO = PAD needs the plugin of cast protocol "
+                          f"{CAST_PROTOCOL_MOTION} (2.0.0-dev; this one speaks {protocol})")
+            print(self.error, flush=True)
+            want = False
+        if want and not self.ds4:
+            ds4 = VirtualDS4()
+            try:
+                ds4.start()
+            except (VitaError, OSError) as e:
+                self.error = str(e)
+                print(e, flush=True)
+                return
+            self.ds4 = ds4
+            print("virtual DS4: on", flush=True)
+        elif not want and self.ds4:
+            self.stop()
+
+    def stop(self):
+        if self.ds4:
+            self.ds4.stop()
+            self.ds4 = None
+            print("virtual DS4: off", flush=True)
+
+    def state(self):
+        if not self.ds4:
+            return {"error": self.error} if self.error else None
+        return {"reports": self.ds4.reports, "motions": self.ds4.motions,
+                "grabbed": self.ds4.grab is not None}
+
+
 def cast_run(opts):
     """The background sender (cast start runs it). opts: see cmd_cast_start."""
     source, fps, bitrate = opts["source"], opts["fps"], opts["bitrate"]
@@ -2584,6 +2943,8 @@ def cast_run(opts):
             c.send_msg(MSG_KEYMAP, keymap_pack(kbd_layout))
             print(f"map: {cur_map['name']}; keyboard: {kbd_layout}", flush=True)
             versions = c.version()
+            ds4 = Ds4Sync()
+            ds4.sync(cur_map, c.stats()["protocol"])
             app_was = True
             buf, abuf = bytearray(), bytearray()
             aus = keys = sent_bytes = audio_msgs = 0
@@ -2637,6 +2998,7 @@ def cast_run(opts):
                             print(f"map: {cur_map['name']}", flush=True)
                         except (OSError, ValueError, KeyError) as e:
                             print(f"map request: {e}", flush=True)
+                        ds4.sync(cur_map, c.protocol)
                     if now >= next_stats:
                         next_stats = now + 0.5
                         st = c.stats()
@@ -2656,12 +3018,14 @@ def cast_run(opts):
                                    "av_offset": opts["av_offset"],
                                    "sink": bool(sink_module),
                                    "also_local": sound and also_local, "elapsed": now - t0,
-                                   "map": cur_map, "versions": versions})
+                                   "map": cur_map, "versions": versions,
+                                   "ds4": ds4.state()})
                         tmp = state_file("cast.json.tmp")
                         with open(tmp, "w") as f:
                             json.dump(st, f)
                         os.replace(tmp, state_file("cast.json"))
             finally:
+                ds4.stop()
                 try:
                     c.send_msg(MSG_STOP)
                 except VitaError:
@@ -2864,6 +3228,13 @@ def print_cast_state():
         print("        sound: none")
     if st.get("map"):
         print(f"        controls: map {st['map']['name']} (vitactl.py cast map --show)")
+    if st.get("ds4"):
+        d = st["ds4"]
+        if d.get("error"):
+            print(f"        virtual DS4: none: {d['error']}")
+        else:
+            print(f"        virtual DS4: {d['reports']} reports, {d['motions']} with motion; "
+                  f"generic gamepad {'grabbed' if d['grabbed'] else 'NOT grabbed'}")
 
 
 # ---- cast controls map (plugin build 156+, protocol 4) ----
@@ -2902,8 +3273,9 @@ MAP_SOURCES = list(MAP_DEFAULTS)
 MAP_ON_OFF = ("LSTICK", "RSTICK", "TOUCH")     # on or none; the sticks also MOUSE, SCROLL
 MAP_STICKS = ("LSTICK", "RSTICK")
 STICK_TARGETS = {"MOUSE": T_POINTER, "SCROLL": T_SCROLL}
-MAP_GYRO = "GYRO"                               # none or MOUSE
-GYRO_TARGETS = {"MOUSE": T_POINTER}
+MAP_GYRO = "GYRO"                               # none, MOUSE or PAD
+# PAD: the motion itself, to a virtual DualShock 4 (plugin protocol 8).
+GYRO_TARGETS = {"MOUSE": T_POINTER, "PAD": T_ON}
 # Button targets that steer the gyro (any control but the sticks, TOUCH,
 # LONGPRESS and GYRO itself); the control sends nothing to the PC.
 GYRO_BUTTON_TARGETS = {"GYRO_PAUSE": T_GYRO_PAUSE, "GYRO_HOLD": T_GYRO_HOLD}
@@ -2977,7 +3349,7 @@ def map_target(source, text):
     if source == MAP_GYRO:
         if t in GYRO_TARGETS:
             return (GYRO_TARGETS[t], 0, 0)      # map_build sets the speed
-        raise ValueError("GYRO is none or MOUSE")
+        raise ValueError("GYRO is none, MOUSE or PAD")
     if source in MAP_ON_OFF:
         if t == "ON":
             return (T_ON, 0, 0)
@@ -3014,10 +3386,10 @@ def map_target(source, text):
     raise ValueError(f"unknown target {text.strip()!r}")
 
 
-def map_target_name(kind, code, mods):
-    """The canonical text of an entry."""
+def map_target_name(kind, code, mods, source=None):
+    """The canonical text of SOURCE's entry."""
     if kind == T_ON:
-        return "on"
+        return "PAD" if source == MAP_GYRO else "on"
     if kind == T_KEYBOARD:
         return "KEYBOARD_LINES" if code == KEYBOARD_LINES else "KEYBOARD"
     for name, k in GYRO_BUTTON_TARGETS.items():
@@ -3096,7 +3468,7 @@ def map_build(sections, profile, path=None, label=None):
         elif entry[0] in (T_POINTER, T_SCROLL):
             entry = (entry[0], numbers["STICK_SPEED"], 0)
         entries.append(entry)
-        text[key] = map_target_name(*entry)
+        text[key] = map_target_name(*entry, source=key)
     return {"name": label or profile, "profile": profile, "entries": entries, "text": text,
             "longpress_ms": numbers["LONGPRESS_MS"], "move": numbers["MOVE_THRESHOLD"],
             "stick_speed": numbers["STICK_SPEED"], "gyro_speed_x": numbers["GYRO_SPEED_X"],
@@ -3373,7 +3745,7 @@ def learn_map():
         else:
             entries.append((T_NONE, 0, 0))   # sticks and touch quiet while learning
     return {"name": "learn", "profile": "learn", "spec": "learn", "entries": entries,
-            "text": {k: map_target_name(*e) for k, e in zip(MAP_SOURCES, entries)},
+            "text": {k: map_target_name(*e, source=k) for k, e in zip(MAP_SOURCES, entries)},
             "longpress_ms": MAP_NUMBERS["LONGPRESS_MS"][0], "move": MAP_NUMBERS["MOVE_THRESHOLD"][0],
             "stick_speed": MAP_NUMBERS["STICK_SPEED"][0],
             "gyro_speed_x": MAP_NUMBERS["GYRO_SPEED_X"][0],

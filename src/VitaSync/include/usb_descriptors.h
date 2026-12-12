@@ -240,6 +240,17 @@ static unsigned char hid_report_descriptor[] __attribute__((aligned(64))) = {
 	0x95, 0x3F,
 	0x91, 0x02,             /* Output: 63 data bytes */
 
+	/* Cast protocol 8: the Vita's motion (struct cast_hid_motion), for
+	 * vitactl.py's virtual DualShock 4. A vendor usage: no input device
+	 * on the PC, only hidraw. */
+	0x85, CAST_HID_MOTION_ID,
+	0x09, 0x04,
+	0x15, 0x00,
+	0x26, 0xFF, 0x00,
+	0x75, 0x08,
+	0x95, 0x10,
+	0x81, 0x02,             /* Input: 16 data bytes */
+
 	0xC0,
 
 	/* Cast (build 150+): the Vita's controls as a gamepad and a single-

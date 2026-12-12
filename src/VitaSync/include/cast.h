@@ -60,6 +60,11 @@ int vsc_close(void);
  * protocol 7), or < 0. */
 int vsc_input(const struct vsc_input *in);
 
+/* The Vita's motion (struct cast_hid_motion, report ID forced; protocol
+ * 8): sent once to the PC's hidraw readers, by the next vsc_input (call
+ * it just before) or cast_input_tick. Returns 0, or < 0. */
+int vsc_motion(const struct cast_hid_motion *m);
+
 /* uvc_thread, every loop: retries reports EP2 was too busy for, and
  * releases everything when the app stopped calling vsc_input, and reads
  * the PS button for vsc_input (build 168+). */

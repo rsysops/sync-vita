@@ -16,3 +16,4 @@ VitaSync:
         - vsc_report
         - vsc_close
         - vsc_input
+        - vsc_motion

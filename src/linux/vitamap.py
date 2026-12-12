@@ -181,7 +181,7 @@ class MapWindow(Gtk.Window):
         for key, combo in self.rows.items():
             text = combo.get_child().get_text()
             try:
-                values[key] = v.map_target_name(*v.map_target(key, text))
+                values[key] = v.map_target_name(*v.map_target(key, text), source=key)
             except ValueError as e:
                 self.error(f"{v.MAP_LABELS[key]} ({key}): {e}")
                 return None

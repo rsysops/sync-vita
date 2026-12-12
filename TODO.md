@@ -235,20 +235,27 @@ of the same device a control presses.
   two touch panels to fill them). In return: PlayStation prompts, and
   touchpad and gyro in the games that use them.
 
-### The gyroscope as the gamepad's, in a cast
+### The virtual DualShock 4: what it doesn't do
 
-Since app 2.0.0-dev, `GYRO = MOUSE` aims with the relative mouse, with
-`GYRO_HOLD`/`GYRO_PAUSE` to hold the aim (README, test C23). Games that
-read a controller's own gyro need a controller they know, so the second
-step is a virtual DualShock 4 made by `vitactl.py cast` through
-`/dev/uhid` (`054c:05c4`), fed by the gamepad report plus a new motion
-report from the plugin (a `vsc_motion` syscall from the app, report ID 9).
-`hid-playstation` asks for feature reports at probe (calibration 0x02,
-pairing info, firmware), which vitactl would answer. `/dev/uhid` is
-root-only: the udev rule would give it `uaccess`. The generic "SONY PSVita"
-gamepad would be grabbed (`EVIOCGRAB`) so games don't get each press
-twice. Not decided: what the right stick does when the gyro could also
-move it, for shooters that take only a stick.
+Since 2.0.0-dev, `GYRO = PAD` makes a virtual DualShock 4 on the PC
+(`VirtualDS4` in `vitactl.py`, through `/dev/uhid`; README, test C24). Left
+out:
+
+- **The touchpad:** its report always says "no finger". The rear touchpad
+  could fill it (two fingers), but its corners are L2, R2, L3 and R3 today,
+  and the plugin would have to send the positions.
+- **The generic gamepad stays listed.** "SONY PSVita" is grabbed and sends
+  nothing, but a game that takes the first controller may take that one.
+  Its collection is part of the plugin's HID descriptor, read once when the
+  Vita connects.
+- **No gyroscope with SDL 2.30.0** (Ubuntu 24.04's; checked 2026-12-12).
+  Its hidapi drops a USB hidraw device without a USB parent, and its evdev
+  path doesn't offer the "Motion Sensors" device, even readable by the
+  user. A virtual Bluetooth DualShock 4 (reports of 78 bytes with a CRC)
+  might get through.
+- **125 samples a second:** `sceMotionGetState` has a new one every 8 ms; a
+  real DualShock 4 on USB sends 250. `sceMotionGetSensorState` gives raw
+  samples and may have more.
 
 ### Two fingers in a cast
 

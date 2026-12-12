@@ -84,6 +84,7 @@ The last run each test passed in, filled in after each run (see
 | C21 | 2026-12-11 | dac8c66 | 200 |
 | C22 | 2026-12-11 | d7e2134 | 200 |
 | C23 | 2026-12-11 | ec46533 | 200 |
+| C24 | — | — | — |
 
 ## How to use it
 
@@ -850,6 +851,36 @@ down, and the sticks moved it and scrolled. With GYRO_PAUSE it followed
 the Vita until the finger touched. Held still, 10 s windows logged
 "turned x 0.00, y 0.00, z 0.00": no creep.
 
+### C24. The gyroscope as a DualShock 4 (semi)
+
+Commits: the `GYRO = PAD` one.
+
+- **Before:** the udev rule of this version installed, and `/dev/uhid`
+  open to the user (`getfacl /dev/uhid`; `sudo modprobe uhid` if not).
+- **Do:** `cast start` with a map file whose `[default]` has `GYRO = PAD`
+  and `REAR_UL = GYRO_PAUSE`, then start the app. In Steam, Settings >
+  Controller > PS4 Controller, the gyro calibration page: the Vita flat on
+  the table for 5 s; turn it right and left, tilt its top towards you and
+  away, roll it left and right; then turn it with a finger on the upper
+  left of the rear touchpad. Press × ○ □ △ L R SELECT START and the D-pad,
+  move both sticks. Then `cast map desktop`, `cast map` the file again,
+  `cast stop`.
+- **Pass:** `journalctl -k` has "Registered DualShock4 controller" and no
+  error. Flat on the table, the three speeds stay within about 1 °/s of 0.
+  Each movement moves its own bar (pitch, yaw, roll), with no jump. With
+  the finger on the back, all three read 0. The buttons and sticks show on
+  the PS4 controller, and nothing on "SONY PSVita". `status` has "virtual
+  DS4: N reports, N with motion; generic gamepad grabbed". The app's log
+  has "input: motion dead band off" and "input: motion to the PC
+  0x00000000". The DualShock 4 goes away with `desktop` and with `cast
+  stop`, and comes back with the file.
+- **Record:** what Steam showed, the `status` line.
+
+Read the motion back with Steam, the kernel or SDL, not with a script that
+shares `ds4_report`'s idea of the layout: on 2026-12-11 the gyro was one
+byte too early (byte 12 is the temperature), and the check had the same
+mistake.
+
 ## Normal, not failures
 
 - **Video:** about 53 frames/s at 960x544 (60 at 480x272), about 51 in a
@@ -886,16 +917,17 @@ the Vita until the finger touched. Held still, 10 s windows logged
 | changed | tests |
 |---|---|
 | `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V4, I1 to I3, I5, Y4, the quick pass |
-| `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7 |
+| `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
-| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22, C23 |
+| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17, C19, C24 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C24 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
-| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C23 |
+| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C24 |
+| `src/linux/70-vitasync.rules` | B2, F1, C24 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |
 

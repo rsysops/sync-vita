@@ -1028,17 +1028,22 @@ Commits: this test's own.
   file, which takes another path through ffmpeg).
 
 On 2026-12-12, before and after the sound got its own ffmpeg, the `fps`
-filter went, and the decoder was kept at 2 pictures:
+filter went, its filters got 4 threads, and the decoder was kept at 2
+pictures:
 
 | ms | before | after |
 |---|---|---|
-| drawn on the PC to ready to send (17 of it the desktop's compositor) | 114 to 148 | 50 to 61 |
+| drawn on the PC to ready to send (17 of it the desktop's compositor) | 114 to 148 | 46 to 48 |
 | sent over USB (estimated) | 1 to 2 | 1 to 2 |
 | on the Vita: waiting for the decoder | 23 | 23 |
 | decoding | 6 | 6 |
 | held by the decoder | 50 to 67 | 35 |
 | waiting for the display | 11 | 11 |
-| **whole lag** | **about 230** | **about 130** |
+| **whole lag** | **about 230** | **about 125** |
+
+The PC's part reads high: the flash is a large picture, which takes x264
+about twice as long as a still desktop's. With 4 threads for ffmpeg's
+filters (its own choice, one per core, gave 55 to 59).
 
 ## Normal, not failures
 

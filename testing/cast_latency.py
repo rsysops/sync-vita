@@ -133,6 +133,8 @@ def read_units(vfd, afd, stop, units):
     """(time complete, bytes, keyframe) of each access unit, cut as cast_run
     does; the sound is read and dropped."""
     buf, aud = bytearray(), vitactl.AUD
+    read_at = 0.0
+    vitactl.widen_pipe(vfd)
     fds = [vfd] + ([afd] if afd is not None else [])
 
     def add(au):
@@ -147,6 +149,7 @@ def read_units(vfd, afd, stop, units):
             if not chunk:
                 return
             buf += chunk
+            read_at = time.monotonic()
             starts, i = [], buf.find(aud)
             while i >= 0:
                 starts.append(i)
@@ -155,7 +158,7 @@ def read_units(vfd, afd, stop, units):
                 add(bytes(buf[a:b]))
             if starts:
                 del buf[:starts[-1]]
-        elif not ready and buf:
+        elif not ready and buf and vitactl.au_complete(len(buf), time.monotonic() - read_at):
             add(bytes(buf))
             buf.clear()
 

@@ -167,14 +167,16 @@ and wheel. Still to do:
   80 ms since 2026-12-12, 160 for a file (measured on the speaker, tests
   C27 and C10). A headset adds its own delay; a per-output
   setting, or a hint in `status`, could help.
-- **What's left of the picture's lag**, about 130 ms since 2026-12-12 (230
+- **What's left of the picture's lag**, about 125 ms since 2026-12-12 (230
   before; test C27 has the split). The largest parts:
   - Waiting for the decoder, 23 ms: more than a frame, since the pictures
     reach the Vita unevenly. Skipping one when all of the last second's
     came a frame late didn't help (tried 2026-12-12).
   - Held by the decoder, 35 ms: it doesn't stay under 2 pictures.
-  - The PC's grab, about 30 ms with the encoding, besides the desktop's
-    compositor (17).
+  - The PC's part, 47 ms: the desktop's compositor and the wait for the
+    next grab (15), the copy of the screen (4 to 9), scaling and encoding.
+    2 filter threads instead of 4 gain 10 ms more and halve the PC's load,
+    but the Vita skips more pictures (19 to 54 in 25 s, against 0 to 9).
   - Not measured: a button or a touch on the Vita to the PC. And the whole
     lag by photo, to check the sum.
 - **Learning a gamepad target** in `map learn`: it only learns keys and

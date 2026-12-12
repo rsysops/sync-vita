@@ -2265,6 +2265,13 @@ F_KEYFRAME, F_CONTINUED = 0x01, 0x02
 CAST_W, CAST_H = 960, 544
 AUD = b"\x00\x00\x00\x01\x09"
 AU_QUIET_S = 0.003      # no more bytes for this long: the access unit is complete
+# ... unless it stops at a whole number of pages: ffmpeg was cut off in the
+# middle of one, waiting for room in the pipe. Large keyframes were sent
+# without their end, at 65536 bytes, every minute or so (found 2026-12-12):
+# the Vita then showed a damaged picture or asked for another keyframe.
+AU_STALL_S = 0.05       # then the rest has this long to come
+PIPE_PAGE = 4096
+PIPE_BYTES = 1 << 20    # room for any access unit (Linux's limit for a user)
 # One receive each (fits the plugin's buffer, ends on a short packet). Not
 # messages: the plugin counts them as bad, which the bench ignores.
 CAST_BENCH_BLOCK = CAST_MSG_MAX - 1
@@ -2454,7 +2461,11 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
     without sound gets none. The screen's sound isn't made here: it takes a
     process of its own (cast_sound_cmd). With key_requests, keyframes can be
     asked for on its stdin (KeyframeAsker)."""
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning"]
+    # Four threads for the filters: ffmpeg's own choice, one per core, takes
+    # 10 ms longer a picture on 8 cores. Fewer (2 or 3) halve the PC's load
+    # and gain 10 ms more, but the pictures leave less evenly and the Vita
+    # skips more of them (19 to 54 in 25 s, against 0 to 9; 2026-12-12).
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-filter_threads", "4"]
     if not key_requests:
         cmd += ["-nostdin"]
     if encoder == "vaapi":
@@ -2529,6 +2540,20 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
                 "-ac", str(CAST_CHANNELS), "-c:a", "pcm_s16le", "-flush_packets", "1",
                 "-f", "s16le", f"pipe:{audio_fd}"]
     return cmd
+
+
+def widen_pipe(fd):
+    """Room for a whole access unit, so that ffmpeg writes it in one go."""
+    try:
+        fcntl.fcntl(fd, fcntl.F_SETPIPE_SZ, PIPE_BYTES)
+    except (AttributeError, OSError):   # Python 3.9 and older, or a lower limit
+        pass
+
+
+def au_complete(size, quiet_s):
+    """No byte came for quiet_s after these size bytes: is the access unit
+    whole?"""
+    return quiet_s >= (AU_STALL_S if size % PIPE_PAGE == 0 else AU_QUIET_S)
 
 
 def cast_sound_cmd(also_local):
@@ -3082,6 +3107,7 @@ def cast_run(opts):
                 os.close(afd_w)
                 afd_w = None
             vfd = proc.stdout.fileno()
+            widen_pipe(vfd)
             c.send_msg(MSG_CONFIG, CAST_CONFIG.pack(
                 CAST_W, CAST_H, fps, CAST_CHANNELS if sound else 0,
                 CAST_RATE if sound else 0, opts["av_offset"], 0))
@@ -3116,7 +3142,7 @@ def cast_run(opts):
                         lost_ms.append(round((sent_at - lost_at) * 1000))
                         lost_at = None
 
-            next_poll = next_stats = t0 = time.monotonic()
+            next_poll = next_stats = t0 = read_at = time.monotonic()
             fds = [vfd] + ([afd_r] if sound else [])
             try:
                 while not stop:
@@ -3139,6 +3165,7 @@ def cast_run(opts):
                             print("ffmpeg ended", flush=True)
                             break
                         buf += chunk
+                        read_at = time.monotonic()
                         # Every access unit followed by the next one's AUD is complete.
                         starts, i = [], buf.find(AUD)
                         while i >= 0:
@@ -3148,7 +3175,7 @@ def cast_run(opts):
                             send_au(bytes(buf[a:b]))
                         if starts:
                             del buf[:starts[-1]]
-                    elif not ready and buf:
+                    elif not ready and buf and au_complete(len(buf), now - read_at):
                         # Quiet: the encoder waits for the next picture, so what
                         # we have is one whole access unit.
                         if buf.startswith(AUD):

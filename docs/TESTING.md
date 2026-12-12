@@ -35,7 +35,7 @@ The last run each test passed in, filled in after each run (see
 |---|---|---|---|
 | Quick pass | 2026-12-08 | d5cfe4e | 162 |
 | B1 | 2026-12-11 | 68e77da | 200 |
-| B2 | 2026-12-10 | c2ffc2b | 200 |
+| B2 | 2026-12-12 | 1e38e42 | 200 |
 | B3 | 2026-12-08 | c33fcdf | 162 |
 | B4 | 2026-12-10 | c2ffc2b | 200 |
 | V1 | 2026-12-10 | c2ffc2b | 200 |
@@ -64,11 +64,11 @@ The last run each test passed in, filled in after each run (see
 | C1 | 2026-12-10 | 29988a8 | 200 |
 | C2 | 2026-12-11 | 9e01fd0 | 200 |
 | C3 | 2026-12-11 | 9e01fd0 | 200 |
-| C4 | 2026-12-11 | 9e01fd0 | 200 |
-| C5 | 2026-12-11 | 9e01fd0 | 200 |
-| C6 | 2026-12-11 | 9e01fd0 | 200 |
-| C7 | 2026-12-11 | 9e01fd0 | 200 |
-| C8 | 2026-12-10 | 29988a8 | 200 |
+| C4 | 2026-12-12 | 1e38e42 | 200 |
+| C5 | 2026-12-12 | 1e38e42 | 200 |
+| C6 | 2026-12-12 | 1e38e42 | 200 |
+| C7 | 2026-12-12 | 1e38e42 | 200 |
+| C8 | 2026-12-12 | 1e38e42 | 200 |
 | C9 | 2026-12-11 | dac8c66 | 200 |
 | C10 | 2026-12-10 | 29988a8 | 200 |
 | C11 | 2026-12-11 | dac8c66 | 200 |
@@ -84,7 +84,7 @@ The last run each test passed in, filled in after each run (see
 | C21 | 2026-12-11 | dac8c66 | 200 |
 | C22 | 2026-12-11 | d7e2134 | 200 |
 | C23 | 2026-12-11 | ec46533 | 200 |
-| C24 | — | — | — |
+| C24 | 2026-12-12 | 1e38e42 | 200 |
 
 ## How to use it
 
@@ -880,6 +880,13 @@ Read the motion back with Steam, the kernel or SDL, not with a script that
 shares `ds4_report`'s idea of the layout: on 2026-12-11 the gyro was one
 byte too early (byte 12 is the temperature), and the check had the same
 mistake.
+
+On 2026-12-12 (1e38e42's code): Steam's page calm at rest and following
+each movement; 16,067 reports, none with a repeated timestamp, at rest
+under about 1 °/s (one peak at 2.8), and 0 with the finger on the back.
+Steam's SDL 3.4 read the same motion (gravity 9.73 m/s²). The buttons and
+sticks were read on the DualShock 4's event device the day before, with
+the same mapping code.
 
 ## Normal, not failures
 

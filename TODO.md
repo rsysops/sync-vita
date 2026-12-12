@@ -77,33 +77,14 @@ retake check sees, with durations, to `ur0:data/VitaSync_probe.txt`, synced
 at once. Read it with `vitactl.py pull` (or VitaShell's FTP). The `*Internal`
 udcd exports are never called: hook the public ones.
 
-## The plugin sometimes doesn't take USB after henlo
+## The plugin leaves USB a few seconds after it came up
 
-Twice on 2026-12-11 (2.0.0-dev, smooth wheel builds; 2 boots out of 6):
-the stock "PS Vita" device left USB about 40 s after henlo, as usual when
-the plugin takes it, but `054c:1337` never appeared, and the PC saw no
-device at all, even after replugging the cable. The Vita stayed usable; a
-reboot + henlo fixed it. The same build booted fine at other times. The
-user noticed the screen going off around then (sleep?).
-
-Again on 2026-12-12 (a7dacde), screen on, with VitaSync Cast opened right
-after henlo, before the plugin took USB; the next boot, with nothing
-opened until then, was fine. Likely cause, not proven: `uvc_start` takes
-USB, then allocates the frame buffer (768 KB of the kernel's RAM, which is
-nearly full: a second one never fits). If that fails, it stops the USB
-drivers and doesn't give USB back to MTP: no device until a reboot.
-To check: open the app right after henlo, on purpose. To do: fall back on
-CDRAM for that buffer, as `uvc_frame2_init` does; failing that, keep USB
-up and allocate at the first frame (`send_frame` gives up for good today
-when buffer 0 is missing). Until then: open nothing before the plugin is up.
-
-Another failure at the same moment, as old as the plugin: `054c:1337`
-appears, leaves 1 to 5 s later, and the stock device comes back 8 or 9 s
-after that, as when the Vita restarts. henlo has to be run again, and the
-next start usually holds. The PC's kernel log has about 20 of these since
-2026-11-21, three of them on 2026-12-12 (10:32, 13:46 and 16:26, the first
-one before a7dacde). Some may be restarts by hand. On 2026-12-12 at 16:26 no video
-had been started, and no crash file was left in `ux0:data/`. Not
+Just after henlo, `054c:1337` appears, leaves 1 to 5 s later, and the stock
+device comes back 8 or 9 s after that, as when the Vita restarts. henlo has
+to be run again, and the next start usually holds. The PC's kernel log has
+about 20 of these since 2026-11-21, so it is as old as the plugin; three on
+2026-12-12 (10:32, 13:46 and 16:26). Some may be restarts by hand. At 16:26
+no video had been started, and no crash file was left in `ux0:data/`. Not
 investigated.
 
 ## Debug log

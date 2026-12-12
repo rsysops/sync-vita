@@ -1519,6 +1519,13 @@ def cmd_status():
     # real PS, locked or not, but not vitactl's emulated one (2026-12-09).
     print(f"console sees: {button_names(console)}{note}; "
           f"sticks L {hb[13]},{hb[14]} R {hb[15]},{hb[16]}{emulation}")
+    # Byte 47 bits 2-3 (later 2.0.0-dev builds; 0 before, or not up yet).
+    mem = (hb[47] >> 2) & 3 if build >= 200 else 0
+    if mem:
+        print("frame buffer: " + {1: "in the kernel's RAM",
+                                  2: "in video memory (the kernel's RAM was full)",
+                                  3: "none, no memory left: no video (retried at each "
+                                     "second of a capture)"}[mem])
     if build >= 126 and hb[21]:
         print("system overlay (keyboard, volume, notifications): " +
               ("in the picture" if hb[29] & 0x40 else "none"))

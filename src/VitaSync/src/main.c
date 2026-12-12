@@ -180,6 +180,10 @@ struct frame_buf {
 	unsigned int w, h, at_us;
 };
 static struct frame_buf frame_bufs[2] = { { .uid = -1 }, { .uid = -1 } };
+static unsigned int frame_bufs_size;	/* what 0 was allocated for; 0: none */
+/* Where buffer 0 is, for the heartbeat (0: not tried yet). */
+enum { FRAME_MEM_RAM = 1, FRAME_MEM_CDRAM, FRAME_MEM_NONE };
+static unsigned char frame_mem;
 SceUID uvc_frame_req_evflag;
 
 #define PC_HID_INTERFACE CONTROL_HID_INTERFACE
@@ -993,7 +997,9 @@ static void pc_hid_send_input_heartbeat(void)
 	                         (svc_peek_region_hook_uid > 0 ? 2 : 0) |
 	                         (svc_read_hook_uid > 0 ? 4 : 0) |
 	                         (svc_read_region_hook_uid > 0 ? 8 : 0));
-	hb[47] = (unsigned char)((real_touch_seen ? 1 : 0) | (real_touch_down ? 2 : 0));
+	/* Bits 2-3: where the frame buffer is (FRAME_MEM_*). */
+	hb[47] = (unsigned char)((real_touch_seen ? 1 : 0) | (real_touch_down ? 2 : 0) |
+	                         (frame_mem << 2));
 	hb[48] = (unsigned char)(real_touch_x & 0xFF);
 	hb[49] = (unsigned char)((real_touch_x >> 8) & 0xFF);
 	hb[50] = (unsigned char)(real_touch_y & 0xFF);
@@ -2965,7 +2971,7 @@ static void timing_line(void)
 static int send_frame(void)
 {
 	static int fid = 0;
-	static int last_frame_index = 0;
+	static unsigned int failed_us;	/* last failed allocation, 0: none */
 	const struct UVC_FRAME_UNCOMPRESSED(2) *frames =
 		video_streaming_descriptors.frames_uncompressed_nv12;
 	int frame_count = sizeof(video_streaming_descriptors.frames_uncompressed_nv12) /
@@ -2978,9 +2984,6 @@ static int send_frame(void)
 	unsigned int tm_start = tm_now();
 #endif
 
-	/* Frame buffer pas prêt ? On saute ce frame (LiveArea boot). */
-	if (frame_bufs[0].uid < 0 || !frame_bufs[0].addr)
-		return 0;
 	if (uvc_probe_control_setting.bFormatIndex != FORMAT_INDEX_UNCOMPRESSED_NV12)
 		return 0;
 
@@ -2991,13 +2994,17 @@ static int send_frame(void)
 	frame_h = frames[index - 1].wHeight;
 	size = UVC_FRAME_PADDING_SIZE + VIDEO_FRAME_SIZE_NV12(frame_w, frame_h);
 
-	/* (No frame is queued here: the last one was waited for.) */
-	if (index != last_frame_index) {
+	/* A new size, or no buffer yet (no memory at boot): then one try a
+	 * second. (No frame is queued here: the last one was waited for.) */
+	if (size != frame_bufs_size) {
+		us = (unsigned int)ksceKernelGetSystemTimeWide();
+		if (failed_us && us - failed_us < 1000 * 1000)
+			return 0;
 		uvc_frame_term();
 		ret = uvc_frame_init(size);
+		failed_us = ret < 0 ? (us | 1) : 0;
 		if (ret < 0)
 			return ret;
-		last_frame_index = index;
 		frame_cur = 0;
 		frame_send_us = frame_prep_us = 0;
 	}
@@ -3817,16 +3824,29 @@ static void frame_buf_free(struct frame_buf *buf)
 	buf->ready = 0;
 }
 
+/* The first buffer, in the kernel's RAM, or in its share of CDRAM when that
+ * is full (an app opened right after henlo may take the room first). */
 static int uvc_frame_init(unsigned int size)
 {
 	SceKernelAllocMemBlockKernelOpt opt;
+	int ret;
 
 	memset(&opt, 0, sizeof(opt));
 	opt.size = sizeof(opt);
 	opt.attr = SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT |
 		   SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT;
 	opt.alignment = 4 * 1024;
-	return frame_buf_alloc(&frame_bufs[0], 0x10208006, ALIGN(size, 4 * 1024), &opt);
+	ret = frame_buf_alloc(&frame_bufs[0], 0x10208006, ALIGN(size, 4 * 1024), &opt);
+	frame_mem = FRAME_MEM_RAM;
+	if (ret < 0) {
+		DLOG("frame buffer: no RAM (0x%08X), trying CDRAM\n", ret);
+		ret = frame_buf_alloc(&frame_bufs[0], SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_CDRAM_RW,
+				      ALIGN(size, 256 * 1024), NULL);
+		frame_mem = ret < 0 ? FRAME_MEM_NONE : FRAME_MEM_CDRAM;
+	}
+	if (ret >= 0)
+		frame_bufs_size = size;
+	return ret;
 }
 
 /* The second buffer (frame_ahead), in the kernel's share of CDRAM: its RAM
@@ -3855,6 +3875,7 @@ static int uvc_frame_term()
 
 	uvc_frame2_term();
 	frame_buf_free(&frame_bufs[0]);
+	frame_bufs_size = 0;
 
 	return 0;
 }
@@ -3917,33 +3938,29 @@ int uvc_start(void)
 	ksceKernelDelayThreadCB(15 * 1000 * 1000);
 	DLOG("uvc_start: 15 s delay over\n");
 
-	ret = usb_takeover();
-	if (ret < 0) {
-		return ret;
-	}
-
+	/* All that can fail without USB goes first. */
 	ret = DCALL(uvc_frame_req_init());
 	if (ret < 0) {
-		goto err_alloc_uvc_frame_req;
+		usb_yielded = 1;	/* USB stays with the system */
+		return ret;
 	}
-
-	/* Initialisation PRÉCOCE du frame buffer (AVANT 1er vblank)
-	 * pour éviter tout crash sur frame LiveArea au format imprévu. */
-	ret = DCALL(uvc_frame_init(UVC_FRAME_PADDING_SIZE + VIDEO_FRAME_SIZE_NV12(960, 544)));
-	if (ret < 0) {
-		goto err_alloc_uvc_frame_req;
-	}
-
 	memcpy(&uvc_probe_control_setting, &uvc_probe_control_setting_default,
 	       sizeof(uvc_probe_control_setting));
 
-	return 0;
+	ret = usb_takeover();
+	if (ret < 0) {
+		/* Stopped drivers would leave the Vita without USB until a
+		 * reboot. */
+		usb_yielded = 1;
+		usb_restore_mtp();
+		return ret;
+	}
 
-err_alloc_uvc_frame_req:
-	ksceUdcdDeactivate();
-	ksceUdcdStop(UVC_DRIVER_NAME, 0, NULL);
-	ksceUdcdStop("USBDeviceControllerDriver", 0, NULL);
-	return ret;
+	/* Early, before the first frame. Without memory for it, USB stays up
+	 * all the same (input, files, cast) and send_frame tries again. */
+	DCALL(uvc_frame_init(UVC_FRAME_PADDING_SIZE + VIDEO_FRAME_SIZE_NV12(960, 544)));
+
+	return 0;
 }
 
 int uvc_stop(void)

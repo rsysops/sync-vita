@@ -34,24 +34,25 @@ The last run each test passed in, filled in after each run (see
 | test | last pass | commit | plugin build |
 |---|---|---|---|
 | Quick pass | 2026-12-12 | 1965fbc | 200 |
-| B1 | 2026-12-12 | a7dacde | 200 |
-| B2 | 2026-12-12 | a7dacde | 200 |
+| B1 | 2026-12-12 | c367049 | 200 |
+| B2 | 2026-12-12 | c367049 | 200 |
 | B3 | 2026-12-12 | 1965fbc | 200 |
-| B4 | 2026-12-12 | a7dacde | 200 |
-| V1 | 2026-12-12 | a7dacde | 200 |
-| V2 | 2026-12-12 | a7dacde | 200 |
-| V3 | 2026-12-12 | a7dacde | 200 |
+| B4 | 2026-12-12 | c367049 | 200 |
+| B5 | 2026-12-12 | c367049 | 200 |
+| V1 | 2026-12-12 | c367049 | 200 |
+| V2 | 2026-12-12 | c367049 | 200 |
+| V3 | 2026-12-12 | c367049 | 200 |
 | V4 | 2026-12-12 | 9f37c1f | 200 |
-| V5 | 2026-12-12 | a7dacde | 200 |
-| A1 | 2026-12-12 | a7dacde | 200 |
+| V5 | 2026-12-12 | c367049 | 200 |
+| A1 | 2026-12-12 | c367049 | 200 |
 | A2 | 2026-12-10 | e10407a | 200 |
 | A3 | 2026-12-10 | e10407a | 200 |
 | A4 | 2026-12-10 | cb65ecb | 200 |
 | I1 | 2026-12-12 | a7dacde | 200 |
-| I2 | 2026-12-12 | a7dacde | 200 |
-| I3 | 2026-12-12 | a7dacde | 200 |
+| I2 | 2026-12-12 | c367049 | 200 |
+| I3 | 2026-12-12 | c367049 | 200 |
 | I4 | 2026-12-08 | c33fcdf | 162 |
-| I5 | 2026-12-12 | a7dacde | 200 |
+| I5 | 2026-12-12 | c367049 | 200 |
 | F1 | 2026-12-12 | a7dacde | 200 |
 | F2 | 2026-12-12 | 9f37c1f | 200 |
 | F3 | 2026-12-12 | 9f37c1f | 200 |
@@ -62,17 +63,17 @@ The last run each test passed in, filled in after each run (see
 | Y2 | 2026-12-08 | c33fcdf | 162 |
 | Y3 | 2026-12-08 | c33fcdf | 162 |
 | Y4 | 2026-12-12 | a7dacde | 200 |
-| C1 | 2026-12-12 | a7dacde | 200 |
-| C2 | 2026-12-12 | a7dacde | 200 |
+| C1 | 2026-12-12 | c367049 | 200 |
+| C2 | 2026-12-12 | c367049 | 200 |
 | C3 | 2026-12-12 | 2524d14 | 200 |
-| C4 | 2026-12-12 | a7dacde | 200 |
+| C4 | 2026-12-12 | c367049 | 200 |
 | C5 | 2026-12-12 | 2524d14 | 200 |
-| C6 | 2026-12-12 | a7dacde | 200 |
+| C6 | 2026-12-12 | c367049 | 200 |
 | C7 | 2026-12-12 | 2524d14 | 200 |
 | C8 | 2026-12-12 | 2524d14 | 200 |
-| C9 | 2026-12-12 | a7dacde | 200 |
-| C10 | 2026-12-12 | a7dacde | 200 |
-| C11 | 2026-12-12 | a7dacde | 200 |
+| C9 | 2026-12-12 | c367049 | 200 |
+| C10 | 2026-12-12 | c367049 | 200 |
+| C11 | 2026-12-12 | c367049 | 200 |
 | C12 | 2026-12-12 | 8c4d362 | 200 |
 | C13 | 2026-12-08 | c33fcdf | 162 |
 | C14 | 2026-12-08 | c33fcdf | 162 |
@@ -80,7 +81,7 @@ The last run each test passed in, filled in after each run (see
 | C16 | 2026-12-08 | 0dcf032 | 162 |
 | C17 | 2026-12-12 | 8c4d362 | 200 |
 | C18 | 2026-12-09 | 2e906ad | 171 |
-| C19 | 2026-12-12 | a7dacde | 200 |
+| C19 | 2026-12-12 | c367049 | 200 |
 | C20 | 2026-12-12 | 2524d14 | 200 |
 | C21 | 2026-12-11 | dac8c66 | 200 |
 | C22 | 2026-12-11 | d7e2134 | 200 |
@@ -208,6 +209,19 @@ Commits: 2ccd87a.
   repository, the plain version from a release), its build is the one
   `status` shows, and no `warning:` line.
 - **Record:** the output.
+
+### B5. The plugin comes up with the kernel's memory full (semi)
+
+Commits: c367049.
+
+- **Do:** the user restarts the Vita, runs henlo and opens VitaSync Cast
+  right away, before the plugin takes USB (about 40 s). Then `$VITACTL
+  status`, and `watch start` with a shot.
+- **Pass:** `054c:1337` comes up as in B1, and `status` says "frame buffer:
+  in video memory (the kernel's RAM was full)"; the video runs at its usual
+  rate (V2). "In the kernel's RAM" means the app was opened too late:
+  nothing was tested, start again.
+- **Record:** the "frame buffer" line, the frame rate.
 
 ## V: video
 
@@ -975,7 +989,7 @@ Commits: 2524d14.
 
 | changed | tests |
 |---|---|
-| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, V1 to V5, I1 to I3, I5, Y4, the quick pass |
+| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, B5, V1 to V5, I1 to I3, I5, Y4, the quick pass |
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |

@@ -91,7 +91,7 @@ The last run each test passed in, filled in after each run (see
 | C24 | 2026-12-12 | b62c2a4 | 200 |
 | C25 | 2026-12-12 | 13430eb | 200 |
 | C26 | — | — | — |
-| C27 | — | — | — |
+| C27 | 2026-12-12 | 13430eb | 200 |
 
 ## How to use it
 
@@ -1017,9 +1017,9 @@ Commits: this test's own.
     the screen for a minute with something moving on it, then pull the app's
     log and read its "timing:" lines.
   - **The whole, by photo:** `testing/cast_latency.py counter DIR`, open
-    `DIR/counter.html` in a browser, cast the screen, and photograph the
-    PC's screen and the Vita together about 12 times. The lag is the PC's
-    number minus the Vita's.
+    `DIR/counter.html` in a browser, cast the screen, and film the PC's
+    screen and the Vita together for 10 s, or photograph them about 12
+    times. The lag is the PC's number minus the Vita's.
 - **Pass:** the PC's part under 70 ms (median); on the Vita, the decoder
   back to 2 pictures within seconds of taking more, the total under 90 ms
   on average, at least 58 pictures a second.
@@ -1044,6 +1044,13 @@ pictures:
 The PC's part reads high: the flash is a large picture, which takes x264
 about twice as long as a still desktop's. With 4 threads for ffmpeg's
 filters (its own choice, one per core, gave 55 to 59).
+
+Filmed with a phone the same day (13430eb, 18 readable frames of a 10 s
+video): the Vita about 100 ms behind the PC's screen, from 76 to 125. That
+agrees with the table: the PC's own screen shows a drawing only once the
+compositor (17 ms) is done with it. A phone also reads its sensor from top
+to bottom, so the screen at the bottom of the frame is seen up to some 10 ms
+later: film them side by side.
 
 ## Normal, not failures
 

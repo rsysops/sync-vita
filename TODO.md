@@ -177,8 +177,7 @@ and wheel. Still to do:
     next grab (15), the copy of the screen (4 to 9), scaling and encoding.
     2 filter threads instead of 4 gain 10 ms more and halve the PC's load,
     but the Vita skips more pictures (19 to 54 in 25 s, against 0 to 9).
-  - Not measured: a button or a touch on the Vita to the PC. And the whole
-    lag by photo, to check the sum.
+  - Not measured: a button or a touch on the Vita to the PC.
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.

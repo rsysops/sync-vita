@@ -33,29 +33,29 @@ The last run each test passed in, filled in after each run (see
 
 | test | last pass | commit | plugin build |
 |---|---|---|---|
-| Quick pass | 2026-12-12 | 1965fbc | 200 |
-| B1 | 2026-12-12 | bd4ee8c | 200 |
-| B2 | 2026-12-12 | bd4ee8c | 200 |
+| Quick pass | 2026-12-12 | 4f621f9 | 200 |
+| B1 | 2026-12-12 | 4f621f9 | 200 |
+| B2 | 2026-12-12 | 4f621f9 | 200 |
 | B3 | 2026-12-12 | 1965fbc | 200 |
-| B4 | 2026-12-12 | bd4ee8c | 200 |
+| B4 | 2026-12-12 | 4f621f9 | 200 |
 | B5 | 2026-12-12 | c367049 | 200 |
-| V1 | 2026-12-12 | bd4ee8c | 200 |
-| V2 | 2026-12-12 | bd4ee8c | 200 |
-| V3 | 2026-12-12 | bd4ee8c | 200 |
+| V1 | 2026-12-12 | 4f621f9 | 200 |
+| V2 | 2026-12-12 | 4f621f9 | 200 |
+| V3 | 2026-12-12 | 4f621f9 | 200 |
 | V4 | 2026-12-12 | c367049 | 200 |
-| V5 | 2026-12-12 | bd4ee8c | 200 |
+| V5 | 2026-12-12 | 4f621f9 | 200 |
 | A1 | 2026-12-12 | bd4ee8c | 200 |
 | A2 | 2026-12-10 | e10407a | 200 |
 | A3 | 2026-12-10 | e10407a | 200 |
 | A4 | 2026-12-10 | cb65ecb | 200 |
 | I1 | 2026-12-12 | bd4ee8c | 200 |
-| I2 | 2026-12-12 | bd4ee8c | 200 |
-| I3 | 2026-12-12 | bd4ee8c | 200 |
+| I2 | 2026-12-12 | 4f621f9 | 200 |
+| I3 | 2026-12-12 | 4f621f9 | 200 |
 | I4 | 2026-12-08 | c33fcdf | 162 |
-| I5 | 2026-12-12 | bd4ee8c | 200 |
-| I6 | — | — | — |
+| I5 | 2026-12-12 | 4f621f9 | 200 |
+| I6 | 2026-12-12 | 4f621f9 | 200 |
 | I7 | — | — | — |
-| F1 | 2026-12-12 | a7dacde | 200 |
+| F1 | 2026-12-12 | 4f621f9 | 200 |
 | F2 | 2026-12-12 | 9f37c1f | 200 |
 | F3 | 2026-12-12 | 9f37c1f | 200 |
 | F4 | 2026-12-12 | 9f37c1f | 200 |
@@ -65,13 +65,13 @@ The last run each test passed in, filled in after each run (see
 | Y2 | 2026-12-08 | c33fcdf | 162 |
 | Y3 | 2026-12-08 | c33fcdf | 162 |
 | Y4 | 2026-12-12 | c367049 | 200 |
-| C1 | 2026-12-12 | bd4ee8c | 200 |
-| C2 | 2026-12-12 | bd4ee8c | 200 |
+| C1 | 2026-12-12 | 4f621f9 | 200 |
+| C2 | 2026-12-12 | 4f621f9 | 200 |
 | C3 | 2026-12-12 | bd4ee8c | 200 |
-| C4 | 2026-12-12 | bd4ee8c | 200 |
+| C4 | 2026-12-12 | 4f621f9 | 200 |
 | C5 | 2026-12-12 | bd4ee8c | 200 |
-| C6 | 2026-12-12 | bd4ee8c | 200 |
-| C7 | 2026-12-12 | bd4ee8c | 200 |
+| C6 | 2026-12-12 | 4f621f9 | 200 |
+| C7 | 2026-12-12 | 4f621f9 | 200 |
 | C8 | 2026-12-12 | bd4ee8c | 200 |
 | C9 | 2026-12-12 | bd4ee8c | 200 |
 | C10 | 2026-12-12 | bd4ee8c | 200 |
@@ -83,7 +83,7 @@ The last run each test passed in, filled in after each run (see
 | C16 | 2026-12-08 | 0dcf032 | 162 |
 | C17 | 2026-12-12 | 8c4d362 | 200 |
 | C18 | 2026-12-09 | 2e906ad | 171 |
-| C19 | 2026-12-12 | bd4ee8c | 200 |
+| C19 | 2026-12-12 | 4f621f9 | 200 |
 | C20 | 2026-12-12 | 2524d14 | 200 |
 | C21 | 2026-12-11 | dac8c66 | 200 |
 | C22 | 2026-12-11 | d7e2134 | 200 |
@@ -355,7 +355,7 @@ Commits: 96f82a3, 1b049fe.
 
 ### I2. Buttons held, sticks left alone (auto)
 
-Commits: 96f82a3, 1d83696.
+Commits: 96f82a3, 1d83696, 4f621f9.
 
 - **Do:** `status`, then `hold L 1500`, `status` during it and after. Hands
   off the sticks.
@@ -400,6 +400,8 @@ as a Feature report (`testing/ep0_input.py`, `HIDIOCSFEATURE`).
 
 ### I6. `status` sees the sticks (auto)
 
+Commits: 4f621f9.
+
 - **Do:** `status`, then `stick L 255 0 1500` and `stick R 0 255 1500`,
   `status` during each and after. Hands off the sticks.
 - **Pass:** during: the moved stick at those values plus its distance from
@@ -409,6 +411,8 @@ as a Feature report (`testing/ep0_input.py`, `HIDIOCSFEATURE`).
 - **Record:** the values.
 
 ### I7. The other stick stays the user's (semi)
+
+Commits: 4f621f9.
 
 - **Do:** the user holds the left stick about halfway to the right;
   `status`. Still holding it, `stick R 255 128 1500` and `status` during it.

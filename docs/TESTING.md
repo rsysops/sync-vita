@@ -33,12 +33,12 @@ The last run each test passed in, filled in after each run (see
 
 | test | last pass | commit | plugin build |
 |---|---|---|---|
-| Quick pass | 2026-12-12 | 9f37c1f | 200 |
-| B1 | 2026-12-12 | 9f37c1f | 200 |
-| B2 | 2026-12-12 | 9f37c1f | 200 |
-| B3 | 2026-12-08 | c33fcdf | 162 |
-| B4 | 2026-12-12 | 9f37c1f | 200 |
-| V1 | 2026-12-12 | 9f37c1f | 200 |
+| Quick pass | 2026-12-12 | 1965fbc | 200 |
+| B1 | 2026-12-12 | 1965fbc | 200 |
+| B2 | 2026-12-12 | 1965fbc | 200 |
+| B3 | 2026-12-12 | 1965fbc | 200 |
+| B4 | 2026-12-12 | 1965fbc | 200 |
+| V1 | 2026-12-12 | 1965fbc | 200 |
 | V2 | 2026-12-12 | 9f37c1f | 200 |
 | V3 | 2026-12-12 | 9f37c1f | 200 |
 | V4 | 2026-12-12 | 9f37c1f | 200 |
@@ -48,11 +48,11 @@ The last run each test passed in, filled in after each run (see
 | A3 | 2026-12-10 | e10407a | 200 |
 | A4 | 2026-12-10 | cb65ecb | 200 |
 | I1 | 2026-12-12 | 9f37c1f | 200 |
-| I2 | 2026-12-12 | 9f37c1f | 200 |
+| I2 | 2026-12-12 | 1965fbc | 200 |
 | I3 | 2026-12-12 | 9f37c1f | 200 |
 | I4 | 2026-12-08 | c33fcdf | 162 |
 | I5 | 2026-12-12 | 9f37c1f | 200 |
-| F1 | 2026-12-12 | 9f37c1f | 200 |
+| F1 | 2026-12-12 | 1965fbc | 200 |
 | F2 | 2026-12-12 | 9f37c1f | 200 |
 | F3 | 2026-12-12 | 9f37c1f | 200 |
 | F4 | 2026-12-12 | 9f37c1f | 200 |
@@ -62,14 +62,14 @@ The last run each test passed in, filled in after each run (see
 | Y2 | 2026-12-08 | c33fcdf | 162 |
 | Y3 | 2026-12-08 | c33fcdf | 162 |
 | Y4 | 2026-12-12 | 9f37c1f | 200 |
-| C1 | 2026-12-12 | 9f37c1f | 200 |
-| C2 | 2026-12-12 | 9f37c1f | 200 |
+| C1 | 2026-12-12 | 1965fbc | 200 |
+| C2 | 2026-12-12 | 1965fbc | 200 |
 | C3 | 2026-12-12 | 9f37c1f | 200 |
-| C4 | 2026-12-12 | 9f37c1f | 200 |
-| C5 | 2026-12-12 | 9f37c1f | 200 |
-| C6 | 2026-12-12 | 9f37c1f | 200 |
-| C7 | 2026-12-12 | 9f37c1f | 200 |
-| C8 | 2026-12-12 | 9f37c1f | 200 |
+| C4 | 2026-12-12 | 1965fbc | 200 |
+| C5 | 2026-12-12 | 1965fbc | 200 |
+| C6 | 2026-12-12 | 1965fbc | 200 |
+| C7 | 2026-12-12 | 1965fbc | 200 |
+| C8 | 2026-12-12 | 1965fbc | 200 |
 | C9 | 2026-12-12 | 9f37c1f | 200 |
 | C10 | 2026-12-12 | 9f37c1f | 200 |
 | C11 | 2026-12-12 | 9f37c1f | 200 |
@@ -80,7 +80,7 @@ The last run each test passed in, filled in after each run (see
 | C16 | 2026-12-08 | 0dcf032 | 162 |
 | C17 | 2026-12-09 | 10c41a9 | 168 |
 | C18 | 2026-12-09 | 2e906ad | 171 |
-| C19 | 2026-12-12 | 9f37c1f | 200 |
+| C19 | 2026-12-12 | 1965fbc | 200 |
 | C20 | 2026-12-12 | 9f37c1f | 200 |
 | C21 | 2026-12-11 | dac8c66 | 200 |
 | C22 | 2026-12-11 | d7e2134 | 200 |
@@ -182,7 +182,7 @@ d5cfe4e (mouse; the pointer gets its own device).
 
 ### B3. The pointer stays put, and visible, at connect (semi)
 
-Commits: 7cea219.
+Commits: 7cea219, 1965fbc (visible again).
 
 - **Do:** the user leaves the PC's mouse pointer somewhere in the middle of
   the screen, restarts the Vita and runs henlo, then goes on with the same

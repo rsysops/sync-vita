@@ -1021,25 +1021,30 @@ Commits: this test's own.
     screen and the Vita together for 10 s, or photograph them about 12
     times. The lag is the PC's number minus the Vita's.
 - **Pass:** the PC's part under 70 ms (median); on the Vita, the decoder
-  back to 2 pictures within seconds of taking more, the total under 90 ms
-  on average, at least 58 pictures a second.
+  back to 2 pictures within a second or so of taking more, the total under
+  75 ms on average, at least 57 pictures a second.
+- **The content matters:** a 60 fps video that the PC's graphics chip
+  decodes (8-bit H.264 in VLC) gives steadier results than YouTube: 60 % of the
+  pictures came within 14 to 20 ms of the one before, against 44 %.
 - **Record:** the three figures. If the lag moved by more than 20 ms, check
   `CAST_AV_OFFSET_MS` too, with a video played on the desktop (C10 casts a
   file, which takes another path through ffmpeg).
 
-On 2026-12-12, before and after the sound got its own ffmpeg, the `fps`
-filter went, its filters got 4 threads, and the decoder was kept at 2
-pictures:
+On 2026-12-12: before; after the sound got its own ffmpeg, the `fps` filter
+went, its filters got 4 threads, and the decoder was kept at 2 pictures
+(13430eb); then with each picture decoded as soon as it comes (the Vita's
+part measured on a 60 fps video; the same video gave the second column's
+code 75 ms):
 
-| ms | before | after |
-|---|---|---|
-| drawn on the PC to ready to send (17 of it the desktop's compositor) | 114 to 148 | 46 to 48 |
-| sent over USB (estimated) | 1 to 2 | 1 to 2 |
-| on the Vita: waiting for the decoder | 23 | 23 |
-| decoding | 6 | 6 |
-| held by the decoder | 50 to 67 | 35 |
-| waiting for the display | 11 | 11 |
-| **whole lag** | **about 230** | **about 125** |
+| ms | before | 13430eb | decoded at once |
+|---|---|---|---|
+| drawn on the PC to ready to send (17 of it the desktop's compositor) | 114 to 148 | 46 to 48 | the same |
+| sent over USB (estimated) | 1 to 2 | 1 to 2 | the same |
+| on the Vita: waiting for the decoder | 23 | 23 | 3 |
+| decoding | 6 | 6 | 6 |
+| held by the decoder | 50 to 67 | 35 | 35 |
+| waiting for the display | 11 | 11 | 17 |
+| **whole lag** | **about 230** | **about 125** | **about 110** |
 
 The PC's part reads high: the flash is a large picture, which takes x264
 about twice as long as a still desktop's. With 4 threads for ffmpeg's

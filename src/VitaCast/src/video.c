@@ -8,15 +8,20 @@
 #include "timing.h"
 #include "video.h"
 
-#define NUM_FB		3
+#define NUM_FB		4	/* on screen, set, just replaced, being written */
 #define FB_PITCH	VIDEO_WIDTH
 #define FB_BYTES	(FB_PITCH * VIDEO_HEIGHT * 4)
 #define ALIGN(x, a)	(((x) + (a) - 1) & ~((a) - 1))
 
-static SceUID fb_uid[NUM_FB] = {-1, -1, -1};
+#define EARLY_MAX	30	/* pictures: half a second */
+#define EARLY_US	3000	/* a shorter wait isn't early */
+
+static SceUID fb_uid[NUM_FB] = {-1, -1, -1, -1};
 static void *fb[NUM_FB];
 static int fb_next;		/* the buffer the next picture goes to */
-static int show_pending;	/* a buffer was set and may not be on screen yet */
+static int on_screen = -1, pending = -1, leaving = -1;	/* buffers not to write to */
+static int last_latch;		/* vblank count that shows the last one set */
+static int replaced;		/* the last one set took the place of one never seen */
 static int show_vcount;		/* vblank count when it was set */
 static int shown_idx;		/* the buffer last set */
 
@@ -50,6 +55,15 @@ static SceUID alloc(const char *name, SceKernelMemBlockType type,
 	return uid;
 }
 
+/* Notes whether the buffer set last has reached the screen. */
+static void note_shown(void)
+{
+	if (pending >= 0 && sceDisplayGetVcount() != show_vcount) {
+		on_screen = pending;
+		pending = leaving = -1;
+	}
+}
+
 static void show(int i)
 {
 	SceDisplayFrameBuf param = {
@@ -60,21 +74,80 @@ static void show(int i)
 		.width = VIDEO_WIDTH,
 		.height = VIDEO_HEIGHT,
 	};
+	int was, before;
+	unsigned int gap;
 
+	note_shown();
+	was = pending;
+	before = show_vcount;
 	sceDisplaySetFrameBuf(&param, SCE_DISPLAY_SETBUF_NEXTFRAME);
-	shown_idx = i;
-	show_pending = 1;
+	shown_idx = pending = i;
 	show_vcount = sceDisplayGetVcount();
+	/* A vblank during the call may have put the one replaced on screen:
+	 * left alone until this one is there. */
+	if (was >= 0 && show_vcount != before)
+		leaving = was;
+
+	/* This one reaches the screen at the vblank after show_vcount (the
+	 * count may be 16 bits only). */
+	gap = (show_vcount + 1 - last_latch) & 0xFFFF;
+	replaced = gap == 0;
+	if (!replaced && gap < 30)
+		stats.repeated += gap - 1;
+	last_latch = show_vcount + 1;
 }
 
-/* With three buffers, the one fb_next points at is free unless two were
- * set within one vblank: then it may be the one on screen. Wait for the
- * vblank that takes the pending one before writing to it. */
-static void wait_buffer_free(void)
+/* Points fb_next at a buffer that is neither on screen nor about to be. */
+static void pick_buffer(void)
 {
-	if (show_pending && sceDisplayGetVcount() == show_vcount)
-		sceDisplayWaitSetFrameBuf();
-	show_pending = 0;
+	int i;
+
+	note_shown();
+	for (i = 0; i < NUM_FB; i++)
+		if (i != on_screen && i != pending && i != leaving)
+			fb_next = i;
+}
+
+/* Before show(), waits until the last one set is on screen: 1 if it waited
+ * long enough for the new one to have been ready for the vblank before. */
+static int let_last_show(unsigned int *waited)
+{
+	SceUInt64 t0 = sceKernelGetProcessTimeWide();
+
+	*waited = 0;
+	note_shown();
+	if (pending < 0)
+		return 0;
+	sceDisplayWaitSetFrameBuf();
+	on_screen = pending;
+	pending = leaving = -1;
+	*waited = (unsigned int)(sceKernelGetProcessTimeWide() - t0);
+	return *waited > EARLY_US;
+}
+
+/* Shows the picture just decoded. They come unevenly, so one is decoded as
+ * soon as it is there, and if it is ready before the last one was seen, it
+ * waits for the vblank after. When EARLY_MAX in a row had to, they are all
+ * a vblank later than they need: the last one set is skipped. Measured
+ * 2026-12-12 on a 60 fps video: 10 to 14 ms less than decoding once the last
+ * one was on screen, as smooth. Skipping each time two are ready within a
+ * vblank takes 20 ms off, but repeats 9 pictures a second: jerky. */
+static void show_picture(uint64_t pts)
+{
+	static unsigned int early;	/* pictures in a row that waited */
+	unsigned int waited = 0;
+
+	note_shown();
+	if (pending >= 0 && early >= EARLY_MAX) {
+		early = 0;
+		stats.caught_up++;
+		stats.hidden++;		/* the last one, counted as shown */
+	} else {
+		early = let_last_show(&waited) ? early + 1 : 0;
+		stats.shown++;
+	}
+	show(fb_next);
+	timing_shown(pts, replaced, waited);
 }
 
 int video_init(unsigned int ref_frames, const char **what)
@@ -209,14 +282,14 @@ const void *video_freeze(int on)
 	/* Unfrozen, the keyboard's own buffers were on screen: none of ours
 	 * is, so the next one can be written at once. */
 	if (!on)
-		show_pending = 0;
+		on_screen = pending = leaving = -1;
 	p = fb[shown_idx];
 	unlock_video();
 	return p;
 }
 
 #define HELD_MIN	2	/* pictures the decoder is left holding */
-#define DRAIN_EVERY	60	/* pictures between two tries */
+#define DRAIN_EVERY	15	/* pictures between two tries */
 
 /* Takes one of the pictures the decoder holds out of it, with an empty
  * access unit: 1 if one came out, into the array's buffer. */
@@ -241,11 +314,13 @@ static uint64_t picture_pts(const SceAvcdecPicture *p)
  * live cast, 5 when playing the test file. The count is set when the app
  * starts, grows when a decode gives nothing, and never shrinks by itself;
  * each picture is 17 ms of lag. So past HELD_MIN, an empty access unit (es
- * NULL, size 0) follows a decode once a second. Its picture goes over the
- * one just decoded, which is never shown. Measured 2026-12-12: about half
- * of them give nothing (a try costs about 7 ms); one after every unit left
- * 4 to 8 pictures a second; taken down to 1, the decoder goes back to 2
- * every few seconds, a repeated picture each time.
+ * NULL, size 0) follows a decode, four times a second at most. Its picture
+ * goes over the one just decoded, which is never shown. Measured
+ * 2026-12-12: once a second isn't enough when pictures come unevenly (37 to
+ * 44 ms held, against 35 to 36); about half of them give nothing (a try
+ * costs about 7 ms); one after every unit left 4 to 8 pictures a second;
+ * taken down to 1, the decoder goes back to 2 every few seconds, a repeated
+ * picture each time.
  * Tried on 2026-12-10 without success: sceAvcdecSetDecodeMode(type, 0x80)
  * before sceVideodecInitLibrary took one off the file and nothing more;
  * sceAvcdecDecodeStop after each unit loses the P frames until the next
@@ -264,7 +339,7 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts, int displ
 	lock_video();
 	if (frozen)
 		display = 0;
-	wait_buffer_free();
+	pick_buffer();
 	memcpy(es, au_data, size);
 
 	memset(&au, 0, sizeof(au));
@@ -326,10 +401,7 @@ int video_decode(const void *au_data, unsigned int size, uint64_t pts, int displ
 			stats.delay_max = delay;
 		stats.delay_last = delay;
 		if (display) {
-			show(fb_next);
-			timing_shown(out_pts);
-			fb_next = (fb_next + 1) % NUM_FB;
-			stats.shown++;
+			show_picture(out_pts);
 		} else {
 			stats.hidden++;	/* fb_next is not on screen: reused next time */
 		}
@@ -349,10 +421,12 @@ void video_draw(void (*paint)(uint32_t *fb, int pitch, void *arg), void *arg)
 		return;
 	lock_video();
 	if (!frozen) {
-		wait_buffer_free();
+		unsigned int waited;
+
+		pick_buffer();
 		paint(fb[fb_next], FB_PITCH, arg);
+		let_last_show(&waited);
 		show(fb_next);
-		fb_next = (fb_next + 1) % NUM_FB;
 	}
 	unlock_video();
 }

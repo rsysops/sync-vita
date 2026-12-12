@@ -167,12 +167,21 @@ and wheel. Still to do:
   80 ms since 2026-12-12, 160 for a file (measured on the speaker, tests
   C27 and C10). A headset adds its own delay; a per-output
   setting, or a hint in `status`, could help.
-- **What's left of the picture's lag**, about 125 ms since 2026-12-12 (230
+- **What's left of the picture's lag**, about 110 ms since 2026-12-12 (230
   before; test C27 has the split). The largest parts:
-  - Waiting for the decoder, 23 ms: more than a frame, since the pictures
-    reach the Vita unevenly. Skipping one when all of the last second's
-    came a frame late didn't help (tried 2026-12-12).
-  - Held by the decoder, 35 ms: it doesn't stay under 2 pictures.
+  - Held by the decoder, 35 ms: it doesn't stay under 2 pictures. Not
+    tried: a tiny picture that changes nothing after each real one (a P
+    picture that skips every block and that nothing refers to), so that the
+    decoder counts to 2 twice as fast. The stream allows one between two
+    real ones (picture order type 2); the decoder would have to keep up
+    with 120 pictures/s.
+  - Waiting for the display, 17 ms: the pictures come unevenly, so some
+    have to wait. The grab is even (99 % within 14 to 20 ms of the one
+    before); what leaves ffmpeg isn't (48 to 74 %). Other thread counts and
+    scalers did no better (2026-12-12). Not tried: the PC's "performance"
+    power mode, scaling on the graphics chip, the PC's screen at the Vita's
+    resolution, timing the grab on the Vita's vblank. With `watch` running,
+    the Vita skips more: a recording has 52 different pictures/s, not 55.
   - The PC's part, 47 ms: the desktop's compositor and the wait for the
     next grab (15), the copy of the screen (4 to 9), scaling and encoding.
     2 filter threads instead of 4 gain 10 ms more and halve the PC's load,

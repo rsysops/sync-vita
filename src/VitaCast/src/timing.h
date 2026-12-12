@@ -22,8 +22,10 @@ void timing_taken(unsigned int slot, uint64_t pts, unsigned int waiting);
 void timing_decoded(uint64_t pts, uint64_t t0);
 
 /* The same thread: the picture of the unit pts was just set to be shown at
- * the next vblank. */
-void timing_shown(uint64_t pts);
+ * the next vblank.
+ * replaced: the one set before it never got there.
+ * waited: us it was kept for the one before to be seen. */
+void timing_shown(uint64_t pts, int replaced, unsigned int waited);
 
 #else
 
@@ -46,8 +48,10 @@ static inline void timing_decoded(uint64_t pts, uint64_t t0)
 	(void)t0;
 }
 
-static inline void timing_shown(uint64_t pts)
+static inline void timing_shown(uint64_t pts, int replaced, unsigned int waited)
 {
+	(void)waited;
+	(void)replaced;
 	(void)pts;
 }
 

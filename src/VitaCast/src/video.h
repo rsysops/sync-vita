@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* H.264 to the screen: the Vita's hardware decoder writes each picture as
- * RGBA8888 straight into one of three framebuffers, which is then shown at
+ * RGBA8888 straight into one of four framebuffers, which is then shown at
  * the next vblank. 960x544 only (the decoder wants multiples of 16). */
 
 #define VIDEO_WIDTH	960
@@ -23,6 +23,9 @@ struct video_stats {
 	int delay_min, delay_max; /* AUs between a picture's own and the one
 				   * just decoded when it came out (by pts) */
 	int delay_last;		/* the same for the last picture out */
+	unsigned int caught_up;	/* of the hidden, those skipped because every
+				 * picture was ready a vblank early */
+	unsigned int repeated;	/* vblanks with no new picture */
 	unsigned int drained;	/* held pictures taken out early (drain) */
 };
 
@@ -35,9 +38,10 @@ void video_fini(void);
 
 /* Decodes one access unit (Annex B, start codes included) and, if a
  * picture comes out and display is set, shows it at the next vblank.
- * Showing is what holds the caller to the display rate: with display 0
- * the picture is dropped, which is how a reader that fell behind catches
- * up (every access unit must still be decoded). 0 or < 0. */
+ * One that is ready before the last was seen waits for it, which holds the
+ * caller to the display rate. With display 0 the picture is dropped, which
+ * is how a reader that fell behind catches up (every access unit must still
+ * be decoded). 0 or < 0. */
 int video_decode(const void *au, unsigned int size, uint64_t pts, int display);
 
 /* Waits until the last picture shown has reached the screen. */

@@ -2278,9 +2278,10 @@ CAST_BENCH_BLOCK = CAST_MSG_MAX - 1
 CAST_RATE, CAST_CHANNELS = 48000, 2
 CAST_AUDIO_BYTES = CAST_RATE // 50 * CAST_CHANNELS * 2     # 20 ms
 # How long the Vita holds the sound back. The screen's, measured 2026-12-12
-# with a video played on the desktop (docs/TESTING.md, C27): with 85 the Vita played the sound 3 ms before to 40 ms after the
-# picture, from one cast to the next. It was 180 until the picture's lag
-# went from about 230 to 130 ms.
+# with a video played on the desktop (docs/TESTING.md, C27): from one cast to
+# the next, the sound comes 2 to 26 ms after the picture with anything from
+# 65 to 80; with 60, 34 ms before to 28 after. It was 180 until the
+# picture's lag went from about 230 to 130 ms (110 now).
 CAST_AV_OFFSET_MS = 80
 # A file's or the test pattern's: one ffmpeg makes both the picture and the
 # sound, and the picture takes longer (C10: 80 gave the sound 78 ms early).

@@ -14,7 +14,7 @@
 #define PERIOD_US	(10 * 1000 * 1000)
 #define VBLANK_US	16683	/* 59.94 Hz */
 
-enum { QUEUE, BUFFER, DECODE, HELD, VBLANK, TOTAL, STEPS };
+enum { QUEUE, COPY, DECODE, HELD, EARLY, VBLANK, TOTAL, STEPS };
 
 static struct {
 	uint64_t arrived;
@@ -28,6 +28,7 @@ static struct {
 /* Decoder thread only. */
 static struct {
 	unsigned int pictures, taken, queued, waiting, waiting_max;
+	unsigned int gaps[5], gap_max;	/* between two arrivals */
 	uint64_t sum[STEPS];
 	unsigned int max[STEPS];
 } st;
@@ -38,7 +39,7 @@ static uint64_t period_start;
 static volatile uint32_t vblank_at;
 static SceUID vblank_thread = -1;
 /* A report, for that thread to write. */
-static char lines[3][256];
+static char lines[4][256];
 static volatile int lines_ready;
 
 static int vblank_main(SceSize args, void *argp)
@@ -54,6 +55,7 @@ static int vblank_main(SceSize args, void *argp)
 			log_line("%s", lines[0]);
 			log_line("%s", lines[1]);
 			log_line("%s", lines[2]);
+			log_line("%s", lines[3]);
 			lines_ready = 0;
 		}
 	}
@@ -75,6 +77,15 @@ void timing_taken(unsigned int slot, uint64_t pts, unsigned int waiting)
 		if (vblank_thread >= 0)
 			sceKernelStartThread(vblank_thread, 0, NULL);
 		period_start = now_us();
+	}
+	{
+		static uint64_t before;
+		unsigned int us = (unsigned int)(slots[slot % SLOTS].arrived - before);
+
+		before = slots[slot % SLOTS].arrived;
+		st.gaps[us < 8000 ? 0 : us < 14000 ? 1 : us < 20000 ? 2 : us < 26000 ? 3 : 4]++;
+		if (us > st.gap_max)
+			st.gap_max = us;
 	}
 	units[pts % UNITS].pts = pts;
 	units[pts % UNITS].arrived = slots[slot % SLOTS].arrived;
@@ -116,17 +127,22 @@ static void report(uint64_t now)
 	if (lines_ready)
 		return;		/* the last one is still being written */
 	snprintf(lines[0], sizeof(lines[0]),
-		 "timing: %.1f pictures/s; ms avg/max: queue %.1f/%.1f, buffer %.1f/%.1f, "
-		 "decode %.1f/%.1f, held %.1f/%.1f, vblank %.1f/%.1f, total %.1f/%.1f",
+		 "timing: %.1f pictures/s; ms avg/max: queue %.1f/%.1f, copy %.1f/%.1f, "
+		 "decode %.1f/%.1f, held %.1f/%.1f, early %.1f/%.1f, vblank %.1f/%.1f, total %.1f/%.1f",
 		 st.pictures * 1e6 / (double)(now - period_start),
-		 avg[QUEUE], max[QUEUE], avg[BUFFER], max[BUFFER], avg[DECODE], max[DECODE],
-		 avg[HELD], max[HELD], avg[VBLANK], max[VBLANK], avg[TOTAL], max[TOTAL]);
+		 avg[QUEUE], max[QUEUE], avg[COPY], max[COPY], avg[DECODE], max[DECODE],
+		 avg[HELD], max[HELD], avg[EARLY], max[EARLY], avg[VBLANK], max[VBLANK], avg[TOTAL], max[TOTAL]);
 	snprintf(lines[1], sizeof(lines[1]),
 		 "timing: %u units, waiting behind each %.2f (max %u), in the plugin %.2f",
 		 st.taken, st.waiting / t, st.waiting_max, st.queued / t);
 	video_get_stats(&vs);
-	snprintf(lines[2], sizeof(lines[2]), "timing: the decoder holds %d pictures, %u taken out",
-		 vs.delay_last, vs.drained - was.drained);
+	snprintf(lines[2], sizeof(lines[2]), "timing: the decoder holds %d pictures, %u taken out; "
+		 "%u hidden (%u to catch up), %u vblanks without a new one",
+		 vs.delay_last, vs.drained - was.drained,
+		 vs.hidden - was.hidden, vs.caught_up - was.caught_up, vs.repeated - was.repeated);
+	snprintf(lines[3], sizeof(lines[3]),
+		 "timing: ms between arrivals: <8 %u, <14 %u, <20 %u, <26 %u, more %u, max %.1f",
+		 st.gaps[0], st.gaps[1], st.gaps[2], st.gaps[3], st.gaps[4], st.gap_max / 1000.0);
 	was = vs;
 	__sync_synchronize();
 	lines_ready = 1;
@@ -134,23 +150,37 @@ static void report(uint64_t now)
 	period_start = now;
 }
 
-void timing_shown(uint64_t pts)
+/* The last picture set: counted once it is known to have been seen. */
+static struct {
+	int valid;
+	int64_t us[STEPS];
+} last;
+
+void timing_shown(uint64_t pts, int replaced, unsigned int waited)
 {
 	uint64_t now = now_us(), shown_at;
 	uint32_t since = (uint32_t)now - vblank_at;
+	int i;
 
+	if (last.valid && !replaced) {
+		st.pictures++;
+		for (i = 0; i < STEPS; i++)
+			add(i, last.us[i]);
+	}
+	last.valid = 0;
+	if (now - period_start >= PERIOD_US)
+		report(now);
 	if (units[pts % UNITS].pts != pts)
 		return;
 	shown_at = now + VBLANK_US - since % VBLANK_US;
-	st.pictures++;
-	add(QUEUE, (int64_t)(units[pts % UNITS].taken - units[pts % UNITS].arrived));
-	add(BUFFER, (int64_t)(units[pts % UNITS].t0 - units[pts % UNITS].taken));
-	add(DECODE, (int64_t)(units[pts % UNITS].t1 - units[pts % UNITS].t0));
-	add(HELD, (int64_t)(now - units[pts % UNITS].t1));
-	add(VBLANK, (int64_t)(shown_at - now));
-	add(TOTAL, (int64_t)(shown_at - units[pts % UNITS].arrived));
-	if (now - period_start >= PERIOD_US)
-		report(now);
+	last.us[QUEUE] = (int64_t)(units[pts % UNITS].taken - units[pts % UNITS].arrived);
+	last.us[COPY] = (int64_t)(units[pts % UNITS].t0 - units[pts % UNITS].taken);
+	last.us[DECODE] = (int64_t)(units[pts % UNITS].t1 - units[pts % UNITS].t0);
+	last.us[HELD] = (int64_t)(now - units[pts % UNITS].t1) - waited;
+	last.us[EARLY] = waited;
+	last.us[VBLANK] = (int64_t)(shown_at - now);
+	last.us[TOTAL] = (int64_t)(shown_at - units[pts % UNITS].arrived);
+	last.valid = 1;
 }
 
 #endif

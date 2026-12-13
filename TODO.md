@@ -29,9 +29,10 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   - The chip for rectangles narrower than the screen: it puts the chroma on
     the wrong rows (the destination's `leftover_stride`, perhaps halved for
     the chroma). And at 896x504 and 864x488, where it would have to scale.
-- **57 frames/s at 960x544 on a second PC** (60 on the laptop), behind a hub on
-  its motherboard. The plan to find the cause, and to compare the two PCs, is in
-  [docs/HARDWARE.md](docs/HARDWARE.md) (H1 first).
+- **57 frames/s at 960x544 on a second PC** (60 on the laptop), about 1
+  frame in 21 missing, on a hub or on a direct port. The cause isn't known. Next:
+  the laptop again with the same plugin build, then ffmpeg 6 on the second PC
+  ([docs/HARDWARE.md](docs/HARDWARE.md), H1 and H3).
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 

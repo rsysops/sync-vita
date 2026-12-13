@@ -30,7 +30,7 @@ Read on 2026-12-13.
 | System | Linux Mint 22.3, kernel 7.0.0 | Bazzite, kernel 7.3.6 (Fedora 45 base) |
 | Session | Cinnamon on X11; a Cinnamon Wayland session is installed too | KDE Plasma on Wayland; no X11 session installed |
 | USB controllers | one, Intel | three: the motherboard's chipset and two in the processor, plus a USB 2.0 one there |
-| Where the Vita was plugged in | not noted | behind a hub on the motherboard (ASMedia ASM1074), on the chipset's controller |
+| Where the Vita was plugged in | not noted | behind a hub on the motherboard (ASMedia ASM1074), on the chipset's controller; then a 10 Gbit/s port of the processor |
 | Python | 3.12.3 | 3.15.2 |
 | ffmpeg | 6.1.1 | 9.0.2 |
 | Sound server | PipeWire 1.0.5 | PipeWire 1.6.12 |
@@ -53,23 +53,33 @@ These are expectations, to be checked by the plan below.
 Same Vita (firmware 3.74, plugin 2.0.0-dev, build 200). The desktop was tested
 on 2026-12-13.
 
-| | laptop | desktop, behind the hub |
-|---|---|---|
-| Capture, 480x272 | 60 frames/s | 60.1 |
-| Capture, 864x488 | 60 | 60.1 |
-| Capture, 896x504 | 60 | 60.1 |
-| **Capture, 960x544** | **60.0 and 60.3** | **56.9 to 57.7**, with or without sound |
-| 960x544 with the volume bar up | 58, before the plugin's change of 2026-12-13 | 56.9 (57.1 without the bar) |
-| Sound skips, volume bar up at 960x544 | 0 in 2 min | 0 in 90 s |
-| `watch start` and `stop` in a row | 20 of 20 | 20 of 20 |
-| `push` | 10.5 MB/s | 8.1 (a 32 MiB file) |
-| `pull` | 15 MB/s | 14.6 (the same file) |
-| Input (swipes, taps, volume buttons) | works | works |
-| Cast | works | not tried |
+| | laptop | desktop, behind the hub | desktop, direct port |
+|---|---|---|---|
+| Capture, 480x272 | 60 frames/s | 60.1 | 59.9 |
+| Capture, 864x488 | 60 | 60.1 | 59.9 |
+| Capture, 896x504 | 60 | 60.1 | 59.9 |
+| **Capture, 960x544** | **60.0 and 60.3** | **56.9 to 57.7**, with or without sound | **57.2 to 57.3** |
+| 960x544 with the volume bar up | 58, before the plugin's change of 2026-12-13 | 56.9 (57.1 without the bar) | not tried |
+| Sound skips, volume bar up at 960x544 | 0 in 2 min | 0 in 90 s | not tried |
+| `watch start` and `stop` in a row | 20 of 20 | 20 of 20 | not tried |
+| `push` | 10.5 MB/s | 8.1 (a 32 MiB file) | 7.6 (the same file) |
+| `pull` | 15 MB/s | 14.6 (the same file) | 14.7 (the same file) |
+| Input (swipes, taps, volume buttons) | works | works | not tried |
+| Cast | works | not tried | not tried |
 
-- **960x544 is the only size that loses frames on the desktop.** It is also the
-  only one that fills USB: 47 MB/s. The hub is the first suspect, but the
-  controller, the kernel and ffmpeg differ too: H1 settles it.
+The hub's ports tried were `1-6.1` and `1-6.3`; the direct one, `5-2`, belongs to
+the processor (H1: three recordings of 30 s at each size, with sound).
+
+- **960x544 is the only size that loses frames on the desktop,** and **the hub
+  isn't the cause:** a port wired straight to the processor gives the same rate.
+- **The frames go missing at regular intervals:** about 1 in 21, on both ports.
+  That looks like each frame taking a little longer to send than the 16.7 ms
+  between two pictures (about 17.5 ms, worked out from the rate), rather than
+  like USB stalling now and then. This size is the only one that fills USB
+  (47 MB/s), so the desktop would receive slightly slower than the laptop.
+- **Why isn't known.** The controllers (both tried are AMD's), the kernel and
+  ffmpeg still differ. The laptop's figures also come from a slightly older
+  plugin build: measure it again with today's first (H1).
 - **The file speeds aren't comparable yet:** the files weren't the same.
 - **ffmpeg 9 no longer has ALSA's `-channels` option,** so `watch start --audio`
   failed on the desktop until `vitactl.py` stopped using it.
@@ -95,9 +105,9 @@ The order matters: H1 first, since a slow port would spoil what follows.
 
 | | compares | on | status |
 |---|---|---|---|
-| [H1](#h1-the-usb-port) | hub or direct port | desktop, then laptop | to do |
+| [H1](#h1-the-usb-port) | hub or direct port | desktop, then laptop | desktop done (2026-12-13): no difference. Laptop to do |
 | [H2](#h2-x11-or-wayland) | X11 or Wayland | laptop | to do |
-| [H3](#h3-ffmpeg-6-or-9) | ffmpeg 6 or 9 | desktop | to do |
+| [H3](#h3-ffmpeg-6-or-9) | ffmpeg 6 or 9 | desktop | to do, after H1 on the laptop |
 | [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | to do |
 | [H5](#h5-x264-or-vaapi) | x264 or VAAPI | both | to do |
 | [H6](#h6-the-cast-of-the-screen) | the two PCs, casting the screen | both | blocked: no Wayland grab |
@@ -105,10 +115,14 @@ The order matters: H1 first, since a slow port would spoil what follows.
 ### H1. The USB port
 
 The question: does 960x544 reach 60 frames/s on the desktop once the Vita is off
-the hub?
+the hub? **No** (2026-12-13): 57.2 to 57.3 on a port of the processor, 56.9 to
+57.7 on the hub. The chipset's ports without the hub weren't tried.
+
+Left to do: the laptop, with the same plugin build.
 
 - **Find the ports.** On the desktop, buses 3, 5 and 7 belong to the processor,
-  bus 1 to the chipset. Plug the Vita into a rear port, then see where it is:
+  bus 1 to the chipset. The hub only has 5 Gbit/s ports, so a 10 Gbit/s one
+  avoids it. Plug the Vita into a rear port, then see where it is:
 
   ```bash
   lsusb -t
@@ -130,11 +144,11 @@ the hub?
   ```
 
   Then F5 with a 32 MiB file, on both PCs.
-- **Then on the laptop:** the same, plugged in directly, then through a USB hub.
-  If the rate falls there too, the hub is the cause.
-- **What it decides:** if a hub costs frames, the README should say to plug the
-  Vita in directly for 960x544, or to use 896x504. If a direct port is no
-  better, compare ffmpeg (H3) next.
+- **On the laptop:** 960x544 first, plugged in directly. If it gives 60 frames/s
+  with the same build, the difference is in the PC. If it gives 57, the plugin
+  changed, not the PC. Then through a USB hub, if there is one at hand.
+- **What it decides:** whether H3 is worth running. Until the cause is known,
+  896x504 is the size to use on the desktop for a full 60 frames/s.
 - **Record:** for each port, its bus, its controller, hub or not, the rates and
   the longest gap.
 
@@ -172,8 +186,10 @@ On the desktop, on one port. An ffmpeg 6.1 in a container
 
 - **Do:** H1's loop at 960x544 only, then the test pattern (C2), with each
   version. Compare the processor time of `watch`'s ffmpeg over 60 s too.
-- **Skip it** if H1 gives 60 frames/s on a direct port: ffmpeg is then cleared
-  for the capture, and only the cast is left to compare.
+- **Run it** if the laptop still gives 60 frames/s in H1. If ffmpeg 6.1 changes
+  nothing, the controller and the kernel are left: starting the desktop on a
+  Linux Mint live USB stick would tell them apart, as it brings the laptop's
+  system to the desktop's hardware.
 - **On the laptop too,** after any change to an ffmpeg command: the same line has
   to work with both versions.
 - **Record:** rates, processor time, any warning in

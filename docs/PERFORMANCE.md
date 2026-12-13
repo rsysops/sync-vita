@@ -377,7 +377,7 @@ The kernel has little memory to spare, and that shaped the plugin:
 
 - Other PCs: only the capture, once, on a second one
   ([HARDWARE.md](HARDWARE.md#results-so-far)). It got 57 frames/s at 960x544,
-  behind a USB hub.
+  on a USB hub or not, for a reason not found yet.
 - The whole lag of today's cast by camera: only 13430eb was filmed.
 - A button or a touch on the Vita, to the PC.
 - How late a capture is when watched live on the PC.

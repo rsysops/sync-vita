@@ -293,12 +293,14 @@ static tai_hook_ref_t touch_read_ref;
 static tai_hook_ref_t touch_read_region_ref;
 static tai_hook_ref_t touch_peek2_ref;
 static tai_hook_ref_t touch_read2_ref;
+static tai_hook_ref_t touch_peek_region_ext_ref;
 static SceUID touch_peek_hook_uid = -1;
 static SceUID touch_peek_region_hook_uid = -1;
 static SceUID touch_read_hook_uid = -1;
 static SceUID touch_read_region_hook_uid = -1;
 static SceUID touch_peek2_hook_uid = -1;
 static SceUID touch_read2_hook_uid = -1;
+static SceUID touch_peek_region_ext_hook_uid = -1;
 static tai_hook_ref_t svc_peek_ref;
 static tai_hook_ref_t svc_peek_region_ref;
 static tai_hook_ref_t svc_read_ref;
@@ -315,6 +317,31 @@ static SceUID svc_read_region_hook_uid = -1;
 static volatile int touch_hooks_installed;
 static volatile int touch_hooks_wanted;
 #define TOUCH_HOOKS_ENABLED 1
+
+/* The PC's fingers in place of what one buffer holds. */
+static void inject_touch(int port, SceTouchData *data)
+{
+	SceUInt64 ts = data->timeStamp;
+	SceUInt32 st = data->status;
+	int f, n = 0;
+
+	memset(data, 0, sizeof(SceTouchData));
+	data->timeStamp = ts;
+	data->status = st;
+	for (f = 0; f < PC_TOUCH_FINGERS; f++) {
+		const struct pc_finger *pf = &pc_fingers[port][f];
+
+		if (!pf->down)
+			continue;
+		data->report[n].id = pf->id ? pf->id : 1;
+		data->report[n].force = pc_touch_force[port];
+		data->report[n].x = (short)pf->x;
+		data->report[n].y = (short)pf->y;
+		data->report[n].info = 0;
+		n++;
+	}
+	data->reportNum = n;
+}
 
 static void patch_touch_data(int port, SceTouchData *data, int count)
 {
@@ -361,28 +388,8 @@ static void patch_touch_data(int port, SceTouchData *data, int count)
 	 * held, each with the id it got when it touched down (a new contact
 	 * gets a new id, like a real digitizer: some games ignore repeated
 	 * contacts reusing an old id). */
-	for (i = 0; i < count; i++) {
-		SceUInt64 ts = data[i].timeStamp;
-		SceUInt32 st = data[i].status;
-		int f, n = 0;
-
-		memset(&data[i], 0, sizeof(SceTouchData));
-		data[i].timeStamp = ts;
-		data[i].status = st;
-		for (f = 0; f < PC_TOUCH_FINGERS; f++) {
-			const struct pc_finger *pf = &pc_fingers[port][f];
-
-			if (!pf->down)
-				continue;
-			data[i].report[n].id = pf->id ? pf->id : 1;
-			data[i].report[n].force = pc_touch_force[port];
-			data[i].report[n].x = (short)pf->x;
-			data[i].report[n].y = (short)pf->y;
-			data[i].report[n].info = 0;
-			n++;
-		}
-		data[i].reportNum = n;
-	}
+	for (i = 0; i < count; i++)
+		inject_touch(port, &data[i]);
 }
 
 typedef int (*touch_call3_t)(int, SceTouchData *, int);
@@ -448,7 +455,33 @@ static int sceTouchRead2_patched(int port, SceTouchData *data, int count)
 	return ret;
 }
 
-/* Install/remove the six SceTouch interceptors. Removal fully restores
+/* The system message box (sceMsgDialog) reads the panel only through this
+ * one: ScePaf, which draws it in the game's process, imports PeekRegion and
+ * PeekRegionExt, and the box never went through the first (2026-12-13).
+ * `data` is the game's own memory: copied in and out, one buffer at a
+ * time. */
+static int sceTouchPeekRegionExt_patched(int port, SceTouchData *data, int count, int region)
+{
+	int ret = TOUCH_CALL_OLD(touch_peek_region_ext_ref, touch_call4_t, port, data, count, region);
+	SceTouchData d;
+	int i;
+
+	if ((port != SCE_TOUCH_PORT_FRONT && port != SCE_TOUCH_PORT_BACK) ||
+	    !data || !pc_touch_any(port))
+		return ret;
+	for (i = 0; i < ret && i < count && i < 64; i++) {
+		if (ksceKernelCopyFromUser(&d, &data[i], sizeof(d)) < 0)
+			break;
+		inject_touch(port, &d);
+		if (ksceKernelCopyToUser(&data[i], &d, sizeof(d)) < 0)
+			break;
+	}
+	if (i > 0 && touch_patched_reads[port] < 255)
+		touch_patched_reads[port]++;
+	return ret;
+}
+
+/* Install/remove the seven SceTouch interceptors. Removal fully restores
  * the stock touchscreen (hooks released, not just neutralized). */
 static void touch_hooks_install(void)
 {
@@ -474,6 +507,9 @@ static void touch_hooks_install(void)
 	touch_read2_hook_uid = taiHookFunctionExportForKernel(KERNEL_PID,
 		&touch_read2_ref, "SceTouch", TAI_ANY_LIBRARY, 0x39401BEA,
 		sceTouchRead2_patched);
+	touch_peek_region_ext_hook_uid = taiHookFunctionExportForKernel(KERNEL_PID,
+		&touch_peek_region_ext_ref, "SceTouch", TAI_ANY_LIBRARY, 0x2CF6D7E2,
+		sceTouchPeekRegionExt_patched);
 
 	touch_hooks_installed = 1;
 #endif /* TOUCH_HOOKS_ENABLED */
@@ -507,6 +543,10 @@ static void touch_hooks_remove(void)
 	if (touch_read2_hook_uid > 0) {
 		taiHookReleaseForKernel(touch_read2_hook_uid, touch_read2_ref);
 		touch_read2_hook_uid = -1;
+	}
+	if (touch_peek_region_ext_hook_uid > 0) {
+		taiHookReleaseForKernel(touch_peek_region_ext_hook_uid, touch_peek_region_ext_ref);
+		touch_peek_region_ext_hook_uid = -1;
 	}
 
 	touch_hooks_installed = 0;
@@ -951,7 +991,8 @@ static void pc_hid_send_input_heartbeat(void)
 	                         (touch_read_hook_uid > 0 ? 4 : 0) |
 	                         (touch_read_region_hook_uid > 0 ? 8 : 0) |
 	                         (touch_peek2_hook_uid > 0 ? 16 : 0) |
-	                         (touch_read2_hook_uid > 0 ? 32 : 0));
+	                         (touch_read2_hook_uid > 0 ? 32 : 0) |
+	                         (touch_peek_region_ext_hook_uid > 0 ? 64 : 0));
 	/* bit 0 front finger, 1 PS, 2 VOL+, 3 VOL-, 4 rear finger,
 	 * 5 stick emulation on (build 123), 6 system overlay in the picture
 	 * (build 126) */
@@ -4136,10 +4177,11 @@ int module_start(SceSize argc, const void *args)
 	touch_hooks_install();
 	touch_hooks_wanted = 1;
 	BOOT_EV("touch hooks", touch_peek_hook_uid);
-	DLOG("touch hooks: 0x%08X 0x%08X 0x%08X 0x%08X 0x%08X 0x%08X\n",
+	DLOG("touch hooks: 0x%08X 0x%08X 0x%08X 0x%08X 0x%08X 0x%08X 0x%08X\n",
 	     touch_peek_hook_uid, touch_peek_region_hook_uid,
 	     touch_read_hook_uid, touch_read_region_hook_uid,
-	     touch_peek2_hook_uid, touch_read2_hook_uid);
+	     touch_peek2_hook_uid, touch_read2_hook_uid,
+	     touch_peek_region_ext_hook_uid);
 
 	uvc_thread_id = DCALL(ksceKernelCreateThread("uvc_thread", uvc_thread,
 					       0x3C, 0x1000, 0, 0x10000, 0));
@@ -4272,6 +4314,8 @@ int module_stop(SceSize argc, const void *args)
 		taiHookReleaseForKernel(touch_peek2_hook_uid, touch_peek2_ref);
 	if (touch_read2_hook_uid > 0)
 		taiHookReleaseForKernel(touch_read2_hook_uid, touch_read2_ref);
+	if (touch_peek_region_ext_hook_uid > 0)
+		taiHookReleaseForKernel(touch_peek_region_ext_hook_uid, touch_peek_region_ext_ref);
 	if (svc_peek_hook_uid > 0)
 		taiHookReleaseForKernel(svc_peek_hook_uid, svc_peek_ref);
 	if (svc_peek_region_hook_uid > 0)

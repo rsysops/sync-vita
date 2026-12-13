@@ -55,6 +55,7 @@ The last run each test passed in, filled in after each run (see
 | I5 | 2026-12-13 | e40d2d3 | 200 |
 | I6 | 2026-12-13 | e40d2d3 | 200 |
 | I7 | — | — | — |
+| I8 | — | — | — |
 | F1 | 2026-12-13 | e40d2d3 | 200 |
 | F2 | 2026-12-13 | e40d2d3 | 200 |
 | F3 | 2026-12-13 | e40d2d3 | 200 |
@@ -421,6 +422,20 @@ Commits: 4f621f9.
 - **Pass:** `status` shows the left stick where it's held, both times (not
   twice as far the second time); the right one near 255,128 the second time.
 - **Record:** both lines.
+
+### I8. Taps in the system message box (semi)
+
+Commits: the one that hooks `sceTouchPeekRegionExt`.
+
+- **Do:** in an app that opens the system's message box (`sceMsgDialog`;
+  the user opens it), hold a tap away from its buttons
+  (`touch 480 240 1500`) with `status` during it, then `touch` each button
+  (one button: 480,445; two: 305,445 and 655,445). Then the same box
+  closed by the user's finger.
+- **Pass:** `status` shows about 60 front reads patched in 0.5 s, against 30
+  with no box; one tap closes the box, with the button tapped; the finger
+  works as before.
+- **Record:** the reads, and what each tap did.
 
 ## F: files over USB
 
@@ -1133,7 +1148,7 @@ Commits: the menu's (cast protocol 9).
 
 | changed | tests |
 |---|---|
-| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, B5, V1 to V5, I1 to I3, I5 to I7, Y4, the quick pass |
+| `src/VitaSync/src/main.c`: USB, video, input, retake | B1, B5, V1 to V5, I1 to I3, I5 to I8, Y4, the quick pass |
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
@@ -1151,8 +1166,7 @@ Commits: the menu's (cast protocol 9).
 ## Not covered here
 
 - **Can't be set off on purpose:** the file transfer that stops answering
-  and the freeze after it (TODO.md), the system keyboard's keys not
-  reaching the message box (TODO.md), a sleep during a capture.
+  and the freeze after it (TODO.md), a sleep during a capture.
 - **Old commits with nothing left to test:** the Windows app and its
   tutorial (removed in 87a059f), the renames (07becda, eb87ce9), the build
   scripts (5e1bec9, a14b6cf) beyond B1, the docs and TODO commits.

@@ -624,11 +624,16 @@ def t_c1(ctx):
     return (PASS if rate >= 10 else FAIL), f"{rate} MB/s; " + (out.splitlines()[-1] if out else "")
 
 
+# The app's counters move by about 30 pictures, twice a second: over 5 s, the
+# rate read from them can be 6 off.
+SHOWN_S = 20
+
+
 @test("C2", "The test pattern on the Vita", quick=True, app=True)
 def t_c2(ctx):
     ensure_watch(ctx)
     a = cast_state()
-    time.sleep(5)
+    time.sleep(SHOWN_S)
     b = cast_state()
     if not a or not b:
         return FAIL, "no cast counters"
@@ -936,7 +941,7 @@ def t_c25(ctx):
         vc_ok("cast", "_drop")
         time.sleep(1.1 + 0.13 * i)      # anywhere between two regular keyframes
     b = cast_state()
-    time.sleep(5)
+    time.sleep(SHOWN_S)
     c = cast_state()
     if not b or not c:
         return FAIL, "no cast counters"
@@ -950,7 +955,7 @@ def t_c25(ctx):
           and quiet == 0 and errors == 0 and shown >= 55)
     return (PASS if ok else FAIL), (f"{len(lost)} of {C25_LOSSES} losses, keyframe after "
                                     f"{', '.join(map(str, lost))} ms; {asked} asked for, then {quiet} "
-                                    f"in 5 quiet s; {errors} decode errors, {shown:.1f} shown/s")
+                                    f"in {SHOWN_S} quiet s; {errors} decode errors, {shown:.1f} shown/s")
 
 
 @test("C19", "The app's version", quick=True, app=True)

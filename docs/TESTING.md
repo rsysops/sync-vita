@@ -588,7 +588,7 @@ Commits: 12f36b5.
 
 Commits: 06a4098, 31971b9, ac3b73c.
 
-- **Do:** `cast start --test`, the app reading; the cast's counters 5 s
+- **Do:** `cast start --test`, the app reading; the cast's counters 20 s
   apart; `record 5` with `watch` and `analyze`.
 - **Pass:** at least 55 pictures shown a second, no drop for a full queue,
   no decode error, no sound underrun; the recording has at least 40
@@ -1004,10 +1004,10 @@ Commits: 2524d14.
 
 - **Do:** `cast start --test`, then 8 times `cast _drop` (the cast holds back
   one access unit and skips its number: the app sees a lost message), 1.1
-  to 2 s apart; then 5 s with nothing lost.
+  to 2 s apart; then 20 s with nothing lost.
 - **Pass:** each time a keyframe leaves the PC within 400 ms of the loss (they
   come once a second without a request), at least 6 of the 8 asked for; no
-  request in the quiet 5 s, no decode error, at least 55 pictures shown a
+  request in the quiet 20 s, no decode error, at least 55 pictures shown a
   second. Skipped with an ffmpeg older than 6.1.
 - **Record:** the delays. The app's log has its side: "gap: seq N after N",
   then "picture back after N ms, N skipped".

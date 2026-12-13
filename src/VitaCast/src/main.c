@@ -26,6 +26,7 @@
 #include <psp2/io/stat.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
+#include <psp2/kernel/threadmgr.h>
 #include <psp2/power.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -48,6 +49,31 @@
 #define REPORT_US	(500 * 1000)
 
 static SceUID log_fd = -1;
+static SceUID log_lock = -1;
+
+/* Writes a line, log_lock held. Once the app has been in the background,
+ * writes to the file opened before fail: it is opened again, at its end.
+ * If that fails too, the next line tries again. */
+static void log_write(const char *buf, int n)
+{
+	char note[64];
+	SceUID fd;
+	int ret, len;
+
+	if (log_fd < 0)
+		return;
+	ret = sceIoWrite(log_fd, buf, n);
+	if (ret >= 0)
+		return;
+	fd = sceIoOpen(LOG_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_APPEND, 0777);
+	if (fd < 0)
+		return;
+	sceIoClose(log_fd);
+	log_fd = fd;
+	len = snprintf(note, sizeof(note), "log opened again (write = 0x%08X)\n", ret);
+	sceIoWrite(log_fd, note, len);
+	sceIoWrite(log_fd, buf, n);
+}
 
 void log_line(const char *fmt, ...)
 {
@@ -63,8 +89,11 @@ void log_line(const char *fmt, ...)
 	if (n > (int)sizeof(buf) - 2)
 		n = sizeof(buf) - 2;
 	buf[n++] = '\n';
-	if (log_fd >= 0)
-		sceIoWrite(log_fd, buf, n);
+	if (log_lock >= 0)
+		sceKernelLockMutex(log_lock, 1, NULL);
+	log_write(buf, n);
+	if (log_lock >= 0)
+		sceKernelUnlockMutex(log_lock, 1);
 }
 
 static SceUInt64 held_since;
@@ -329,6 +358,7 @@ int main(void)
 	struct vsc_status st;
 	int ret, size, loaded;
 
+	log_lock = sceKernelCreateMutex("vsc_log", 0, 0, NULL);
 	sceIoMkdir(DATA_DIR, 0777);
 	log_fd = sceIoOpen(LOG_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
 	log_line("VitaSync Cast " APP_VERSION " (video, sound, controls, keyboard and PS to the PC)");
@@ -389,8 +419,13 @@ int main(void)
 
 done:
 	log_line("quit");
+	if (log_lock >= 0)
+		sceKernelLockMutex(log_lock, 1, NULL);
 	if (log_fd >= 0)
 		sceIoClose(log_fd);
+	log_fd = -1;		/* a line after this is dropped */
+	if (log_lock >= 0)
+		sceKernelUnlockMutex(log_lock, 1);
 	video_fini();
 	screen_fini();
 	if (file_uid >= 0)

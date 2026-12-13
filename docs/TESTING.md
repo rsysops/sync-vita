@@ -1122,6 +1122,8 @@ Commits: the menu's (cast protocol 9).
   a cast running (or with a plugin older than build 168), PS alone only
   puts the app in the background: to replace its eboot, peel off its
   LiveArea page too. During a cast PS goes to the PC (C17).
+- **The app's log:** "log opened again (write = 0x80010013)" after the app
+  was in the background: the Vita closes its files there.
 
 ## Which tests for which change
 

@@ -33,7 +33,7 @@ screen and sound on the PC (`watch`, `record`).
 | Cast: picture rate, PC's screen | 59.4 frames/s over a minute | measured (C11) |
 | Cast: sound after the picture, PC's screen | 2 to 26 ms | measured (C27) |
 | Cast: back to a good picture after a loss | 25 to 216 ms | measured (C25) |
-| Capture: 960x544 | 60 frames/s | measured (V2) |
+| Capture: 960x544 | 59 frames/s | measured over 30 s ([H1](HARDWARE.md#h1-the-usb-port)) |
 | Capture: 960x544 with the system's keyboard or volume bar | 58 frames/s | measured |
 | Capture: sound after the picture | 17 ms, which `record` corrects | measured |
 | Capture: sound skips in 35 minutes | 0 | measured |
@@ -270,6 +270,9 @@ just what 60 frames/s leaves. Everything else has to happen meanwhile.
 | no 2 ms wait after the conversion | 53 | 60 | 60 | 60 | bad0d1d |
 | the next frame is prepared while one is sent | 60 | 60 | 60 | 60 | a7dacde |
 
+These are short recordings, good to about 1 frame/s. Over 30 s (2026-12-13),
+960x544 gives 59.1 frames/s, 58.8 with sound.
+
 Preparing the next frame starts as late as possible, so a frame is only about
 2 ms older when it leaves.
 
@@ -377,7 +380,7 @@ The kernel has little memory to spare, and that shaped the plugin:
 
 - Other PCs: only the capture, once, on a second one
   ([HARDWARE.md](HARDWARE.md#results-so-far)). It got 57 frames/s at 960x544,
-  on a USB hub or not, for a reason not found yet.
+  where the laptop gets 59, for a reason not found yet.
 - The whole lag of today's cast by camera: only 13430eb was filmed.
 - A button or a touch on the Vita, to the PC.
 - How late a capture is when watched live on the PC.

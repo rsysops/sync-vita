@@ -29,10 +29,11 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   - The chip for rectangles narrower than the screen: it puts the chroma on
     the wrong rows (the destination's `leftover_stride`, perhaps halved for
     the chroma). And at 896x504 and 864x488, where it would have to scale.
-- **57 frames/s at 960x544 on a second PC** (60 on the laptop), about 1
-  frame in 21 missing, on a hub or on a direct port. The cause isn't known. Next:
-  the laptop again with the same plugin build, then ffmpeg 6 on the second PC
-  ([docs/HARDWARE.md](docs/HARDWARE.md), H1 and H3).
+- **960x544 falls just short of 60 frames/s:** 58.8 on the laptop, 57.2 on a
+  second PC, on a USB hub or not (30 s recordings with sound, same plugin build).
+  Each frame seems to take slightly longer to send than 60 a second allows. Why
+  the second PC is slower isn't known; next, ffmpeg 6 there
+  ([docs/HARDWARE.md](docs/HARDWARE.md), H3).
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 

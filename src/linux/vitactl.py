@@ -205,6 +205,7 @@ TOUCH_SCALE = 2           # touch grid is 1920x1088
 FRAME_MAX_AGE_S = 3.0     # older than this, the stream is considered stopped
 WATCH_SETTLE_S = 2.0      # once the Vita is back on USB, wait this long before restarting the video
 RING_SEGMENTS = 20        # watch keeps this many 1 s pieces of full-rate video
+PIECE_MAX_S = 60          # a longer one has no real start (copy_piece)
 RING_FILES = RING_SEGMENTS + 2   # never list the piece being written
 RECORD_BEFORE_MAX_S = 15
 INPUT_COMMANDS = ("press", "hold", "stick", "touch", "touch2", "swipe", "pinch", "kill")
@@ -737,6 +738,20 @@ def ring_pieces():
     return out
 
 
+def copy_piece(path, start, end, copy):
+    """Copies a piece, its timestamps starting at 0; returns its start.
+    ffmpeg leaves the first piece's own on the wall clock and lists it as
+    starting at 0 (6.1 and 9.0): a recording with it was empty."""
+    if end - start < PIECE_MAX_S:
+        shutil.copyfile(path, copy)
+        return start
+    r = run_quiet(["ffprobe", "-v", "error", "-show_entries", "format=start_time",
+                   "-of", "csv=p=0", path], "reading the first piece")
+    run_quiet(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", path,
+               "-map", "0", "-c", "copy", copy], "reading the first piece")
+    return float(r.stdout)
+
+
 def run_quiet(cmd, what):
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
@@ -799,8 +814,7 @@ def record(secs, name, before):
             for path, start, end in ring_pieces():
                 if end > t0 and start < t1 + AUDIO_DELAY_S and start not in saved:
                     copy = os.path.join(tmp, f"{len(saved):04d}.mkv")
-                    shutil.copyfile(path, copy)
-                    saved[start] = (copy, start, end)
+                    saved[start] = (copy, copy_piece(path, start, end, copy), end)
             if saved and max(e for _, _, e in saved.values()) >= t1 + AUDIO_DELAY_S:
                 break
             if time.time() > deadline:

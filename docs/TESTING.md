@@ -135,7 +135,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
   the plugin isn't loaded, otherwise).
 - **The PC:** the udev rule installed (`src/linux/70-vitasync.rules`),
   ffmpeg, an X11 session (`xinput`), PulseAudio or PipeWire (`pactl`).
-  **Under Wayland, don't run C5, C6, C7 and C28:** the runner can't detach the
+  **Under Wayland, the runner skips C5, C6, C7 and C28:** it can't detach the
   Vita's mouse and keyboard there, so the test clicks and keys would reach the
   desktop. What else changes is in [HARDWARE.md](HARDWARE.md#h2-x11-or-wayland).
 - **The setup:**

@@ -21,7 +21,8 @@ commands that would remove it, and runs each only after a [y/N] in the
 terminal (without a terminal it only prints them). During the C input
 tests, the Vita's X devices are floated (detached from the desktop), so the
 test clicks and keys don't land on the PC's desktop; they are put back at
-the end, even after Ctrl+C.
+the end, even after Ctrl+C. Under Wayland that isn't possible: C5, C6, C7
+and C28 are skipped.
 
 The run stops when the Vita leaves USB or its heartbeat stops; a failed test
 doesn't stop it. Needs the plugin's udev rule, ffmpeg, xinput, pactl.
@@ -51,12 +52,13 @@ PASS, FAIL, SKIP, LOOK = "pass", "FAIL", "skipped", "look"
 TESTS = []
 
 
-def test(tid, title, quick=False, app=False, full=False):
+def test(tid, title, quick=False, app=False, full=False, floats=False):
     """Registers a test. app: needs VitaSync Cast reading a cast; full: only
-    in a whole run (long), never with --quick."""
+    in a whole run (long), never with --quick. floats: sends the PC clicks or
+    keys, so it needs Floated."""
     def deco(fn):
         TESTS.append({"id": tid, "title": title, "fn": fn, "quick": quick, "app": app,
-                      "full": full})
+                      "full": full, "floats": floats})
         return fn
     return deco
 
@@ -190,16 +192,23 @@ def pictures_per_s(analysis):
 
 # ---- the Vita's X devices, floated during the input tests ----
 
+def x_devices():
+    """(id, pointer or keyboard) of the Vita's X devices. None under Wayland,
+    where X doesn't have them: xinput can't keep them off the desktop."""
+    try:
+        out = subprocess.run(["xinput", "list", "--short"], capture_output=True, text=True).stdout
+    except OSError:
+        return []
+    return re.findall(r"SONY PSVita.*?id=(\d+)\s+\[slave +(pointer|keyboard)", out)
+
+
 class Floated:
     """Detaches the Vita's X pointers and keyboard from the desktop."""
 
     def __enter__(self):
-        self.devs = []
-        out = subprocess.run(["xinput", "list", "--short"], capture_output=True, text=True).stdout
-        for line in out.splitlines():
-            m = re.search(r"SONY PSVita.*?id=(\d+)\s+\[slave +(pointer|keyboard)", line)
-            if m:
-                self.devs.append(m.groups())
+        self.devs = x_devices()
+        if not self.devs:
+            raise RuntimeError("the Vita's X devices can't be detached from the desktop")
         for dev, _ in self.devs:
             subprocess.run(["xinput", "float", dev])
         atexit.register(self.restore)
@@ -701,7 +710,7 @@ def near(a, b, tol=6):
     return abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol
 
 
-@test("C5", "Tap and drag on the touchscreen", app=True)
+@test("C5", "Tap and drag on the touchscreen", app=True, floats=True)
 def t_c5(ctx):
     with Floated(), hid_events.Capture() as cap:
         vc_ok("touch", "480", "272", "100")
@@ -727,7 +736,7 @@ def t_c5(ctx):
                                     f"{not clicks}")
 
 
-@test("C6", "Long press: a right-click under the finger", quick=True, app=True)
+@test("C6", "Long press: a right-click under the finger", quick=True, app=True, floats=True)
 def t_c6(ctx):
     with Floated(), hid_events.Capture() as cap:
         vc_ok("touch", "300", "200", "800")
@@ -751,7 +760,7 @@ LSTICK = SCROLL
 """
 
 
-@test("C7", "A map: keys, mouse, nothing, sticks as mouse", app=True)
+@test("C7", "A map: keys, mouse, nothing, sticks as mouse", app=True, floats=True)
 def t_c7(ctx):
     path = os.path.join(ctx["dest"], "c7-map.conf")
     with open(path, "w") as f:
@@ -806,7 +815,7 @@ def t_c8(ctx):
                                     f"{out.splitlines()[-1] if out else rc}; --show: {show}")
 
 
-@test("C28", "The app's menu: the profile from the Vita", app=True)
+@test("C28", "The app's menu: the profile from the Vita", app=True, floats=True)
 def t_c28(ctx):
     st = cast_state() or start_cast(ctx, "--test", "--map", ctx["default_map"])
     if not st or st["protocol"] < vitactl.CAST_PROTOCOL_MENU:
@@ -1085,6 +1094,12 @@ def main():
     cast_ok = None      # C tests: None until first needed
     try:
         for t in chosen:
+            if t["floats"] and (vitactl.on_wayland() or not x_devices()):
+                note = ("its clicks and keys would reach the desktop: they can only be kept "
+                        "off it in an X11 session, with xinput")
+                results.append((t, SKIP, note))
+                print(f"{t['id']:4} {SKIP}: {note}")
+                continue
             if t["app"] and cast_ok is None:
                 cast_ok = prepare_cast(ctx, args)
             if t["app"] and not cast_ok:

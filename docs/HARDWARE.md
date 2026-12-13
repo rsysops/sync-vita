@@ -121,7 +121,7 @@ The order matters: H1 first, since a slow port would spoil what follows.
 | | compares | on | status |
 |---|---|---|---|
 | [H1](#h1-the-usb-port) | hub or direct port | desktop, then laptop | done (2026-12-13): no difference on the desktop; the laptop is 1.6 frames/s faster |
-| [H2](#h2-x11-or-wayland) | X11 or Wayland | laptop | done (2026-12-13): only the cast of the screen and the Vita's keyboard break |
+| [H2](#h2-x11-or-wayland) | X11 or Wayland | laptop | done (2026-12-13): only the cast of the screen doesn't work (the Vita's keyboard is fixed) |
 | [H3](#h3-ffmpeg-6-or-9) | ffmpeg 6 or 9 | desktop | capture done (2026-12-13): no difference. For the cast, see H4 |
 | [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | done (2026-12-13): both work, after two fixes for ffmpeg 9 |
 | [H5](#h5-x264-or-vaapi) | x264 or VAAPI | both | done (2026-12-13): VAAPI halves the load on both, and works on AMD |
@@ -181,26 +181,29 @@ and app as the X11 tests of that day:
 | Input to the Vita: I2, I3 | pass | pass |
 | The link: C1 | 38.4 MB/s | 38 |
 | Cast of the test pattern or a file: C2, C3, C9, C10, C25 | pass | pass: 57.2 to 58.0 pictures shown a second, sound 10 ms after the picture |
-| **Cast of the screen** | works | **black, with only the mouse pointer**, the whole screen or an area; `vitactl.py` says nothing |
+| **Cast of the screen** | works | **black, with only the mouse pointer**, the whole screen or an area. `cast start` now refuses it, and says why |
 | The Vita's taps on the desktop | work | work, on the window that was tapped; the pointer hides, as with any touchscreen |
 | Long press, right stick, left stick | work | work |
-| **The Vita's keyboard, typing on the PC** | right | **wrong letters:** typed as on a US keyboard, on a French one |
+| **The Vita's keyboard, typing on the PC** | right | **wrong letters** (a US keyboard's, on a French one); **right since the fix** |
 | B2 | pass | fails: no Vita pointer in X11 |
 
 - **The screen:** `x11grab` reads Xwayland, which only has the windows of X11
   programs, each on its own, and none of the desktop.
 - **The keyboard:** `setxkbmap` asks Xwayland too, and gets `us` whatever the
-  desktop's layout. `--kbd-layout fr` should put it right (not tried here). The
-  real layout is in `localectl status`, and on Cinnamon in
-  `gsettings get org.cinnamon.desktop.input-sources sources`.
+  desktop's layout. Under Wayland, `vitactl.py` now reads the desktop's own
+  settings (Cinnamon, GNOME, KDE), else `localectl`: it finds `fr` on both PCs, and
+  `azerty éà 123` came out right on the laptop.
 - **Not tried:** touches while an area `WxH+X+Y` is cast. They should land in the
   wrong place, since `vitactl.py` sets their matrix through `xinput`, which doesn't
   see the Vita under Wayland ("touchscreen and mouse: not found" in the cast's
   log). It only matters once an area can be cast.
-- **Don't run C5, C6, C7 and C28 under Wayland.** The runner keeps their clicks
-  and keys off the desktop with `xinput float`, which needs X11. Under Wayland it
-  finds nothing to detach and goes on, so **they would land on the open
-  windows**.
+- **C5, C6, C7 and C28 can't run under Wayland.** The runner keeps their clicks
+  and keys off the desktop with `xinput float`, which needs X11. Under Wayland
+  **they would land on the open windows**, so it now skips them. Back on X11,
+  the four still pass with that check in place.
+- **The laptop's screen stayed black** once in that session: switched off by the
+  desktop, probably by its 15-minute power saving, it didn't come back on with
+  input. Nothing to do with VitaSync, as far as is known.
 
 To run it again, in a Wayland session:
 
@@ -357,7 +360,7 @@ laptop's pixels to copy and scale down, and its compositor isn't Cinnamon's.
 |---|---|
 | Cast its screen | the grab is X11 only (`x11grab`), and no X11 session is installed |
 | Put touches on an area of the screen | done with `xinput`, which isn't installed and needs X11 |
-| Run C5, C6, C7 and C28 | they stop with an error, without `xinput`. Don't install it to get past that: see [H2](#h2-x11-or-wayland) |
+| Run C5, C6, C7 and C28 | the runner skips them under Wayland: see [H2](#h2-x11-or-wayland) |
 | Pass B2 | it looks for the Vita's pointers in X11 |
 | Use VAAPI on its second graphics chip | `renderD128` is written in `vitactl.py` |
 

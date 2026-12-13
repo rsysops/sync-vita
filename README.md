@@ -51,8 +51,8 @@ stays plugged in.
   gamepad, a touchscreen, a mouse and a keyboard. Each control can be
   remapped.
 
-It needs the VitaSync Cast app on the Vita and an X11 session on the PC
-(see [Casting](#casting)).
+It needs the VitaSync Cast app on the Vita. Casting the screen works in an X11
+session, and under Wayland on KDE (see [Casting](#casting)).
 
 ### 2. Control the Vita from a Linux PC
 
@@ -81,8 +81,9 @@ it.
 ## Requirements
 
 - A PS Vita that loads taiHEN plugins (HENkaku, henlo and the like).
-- A Linux PC with Python 3 and `ffmpeg`. To cast the screen: an X11 session
-  (not Wayland), `pactl` (PulseAudio or PipeWire) and `xinput`.
+- A Linux PC with Python 3 and `ffmpeg`. To cast the screen: `pactl`
+  (PulseAudio or PipeWire), and either an X11 session with `xinput`, or a Wayland
+  desktop that lets programs read its screen ([Wayland](#wayland)).
 - Docker, only to build it yourself ([BUILD.md](BUILD.md)).
 - The Vita's USB cable.
 
@@ -185,8 +186,8 @@ commands and, at the bottom, the plugin's version, whether the PC is
 connected, and whether `watch` is capturing. Then:
 
 ```bash
-./src/linux/vitactl.py cast start                # the whole X11 screen
-./src/linux/vitactl.py cast start 1280x720+0+0   # an area, WxH+X+Y
+./src/linux/vitactl.py cast start                # the whole screen
+./src/linux/vitactl.py cast start 1280x720+0+0   # an area, WxH+X+Y (X11 only)
 ./src/linux/vitactl.py cast start movie.mkv      # a video file, with its sound, in a loop
 ./src/linux/vitactl.py cast start --test         # a test pattern, beeping every second
 ./src/linux/vitactl.py cast stop
@@ -340,6 +341,21 @@ connected, and whether `watch` is capturing. Then:
   or stop the cast to have it back (plugin build 168+, app 01.02+). The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.
 - `status` shows how a cast goes: what the PC sent, the Vita's queue and
   drops, pictures decoded and shown, and the sound buffer.
+
+#### Wayland
+
+`cast start` asks your desktop for its screen. The first time, the desktop opens a
+window: choose a real screen, then Share. It remembers; `--pick-screen` asks again.
+
+- **Tested on KDE** (Plasma 6.8, 2026-12-13). Cinnamon's Wayland session doesn't
+  offer its screen to programs: use X11 there. GNOME should work, but hasn't been
+  tried.
+- **It needs** `wayland_grab.py` next to `vitactl.py`, and these packages, which
+  many desktops already have:
+  - Debian, Ubuntu, Mint: `python3-gi gir1.2-gst-plugins-base-1.0 gstreamer1.0-pipewire`
+  - Fedora: `python3-gobject gstreamer1-plugins-base pipewire-gstreamer`
+- **The whole screen only,** not an area. With several screens, your desktop's
+  touchscreen settings decide which one the Vita's taps reach.
 
 ### Controlling the Vita
 

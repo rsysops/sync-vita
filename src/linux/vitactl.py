@@ -43,8 +43,12 @@ running):
   vitactl.py cast start [SOURCE] [--fps N] [--bitrate 8M] [--encoder x264|vaapi]
                        [--qp N] [--no-sound] [--default-sink | --also-local]
                        [--av-offset MS] [--map PROFILE|FILE] [--kbd-layout fr|us]
-                                       SOURCE: nothing (the whole X11 screen), an
-                                       area WxH+X+Y, a video file, or --test;
+                       [--pick-screen]
+                                       SOURCE: nothing (the whole screen), an
+                                       area WxH+X+Y (X11 only), a video file, or
+                                       --test. Under Wayland, the desktop asks
+                                       which screen the first time, or again with
+                                       --pick-screen (needs wayland_grab.py);
                                        x264 aims at --bitrate, vaapi (Intel GPU)
                                        uses a constant --qp (default 24).
                                        Screen sound: what plays on the "PSVita"
@@ -147,6 +151,7 @@ import select
 import shlex
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -2310,6 +2315,9 @@ CAST_AV_OFFSET_FILE_MS = 30
 CAST_AV_OFFSET_FILE_OLD_MS = 160
 LAVFILTER_7_0 = 10          # libavfilter's major version in ffmpeg 7.0
 CAST_SINK = "psvita_cast"
+# cast.log's lines about a Wayland screen.
+SCREEN_ASKING = "the desktop is asking which screen to share"
+SCREEN_READY = "Wayland screen: "       # then its size and name
 APP_STATS_V1 = ("decoded", "shown", "errors", "dropped", "last_error",
                 "decode_avg_us", "decode_max_us", "audio_xruns")
 APP_STATS = ("decoded", "shown", "hidden", "errors", "dropped", "last_error",
@@ -2482,12 +2490,82 @@ def ffmpeg_takes_key_requests():
 
 def on_wayland():
     """The desktop is a Wayland session. Over SSH, where XDG_SESSION_TYPE says
-    tty, its socket tells."""
+    tty, its socket tells, if something answers there: the file can outlive
+    the session."""
     kind = os.environ.get("XDG_SESSION_TYPE")
     if kind in ("x11", "wayland"):
         return kind == "wayland"
     run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    return bool(glob.glob(os.path.join(run, "wayland-[0-9]")))
+    for path in glob.glob(os.path.join(run, "wayland-[0-9]")):
+        with socket.socket(socket.AF_UNIX) as s:
+            try:
+                s.connect(path)
+                return True
+            except OSError:
+                pass
+    return False
+
+
+class WaylandGrab:
+    """wayland_grab.py, started: the Wayland desktop's screen as raw I420
+    pictures of CAST_W x CAST_H on .video, to be read by ffmpeg."""
+
+    def __init__(self, fps, log=None):
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wayland_grab.py")
+        if not os.path.exists(path):
+            raise VitaError(f"casting a Wayland screen needs {path}, which comes with vitactl.py")
+        self.video, video_w = os.pipe()
+        self.status, status_w = os.pipe()
+        widen_pipe(self.video)
+        self.lines = b""
+        self.proc = subprocess.Popen(
+            [sys.executable, path, str(fps), str(CAST_W), str(CAST_H), str(video_w),
+             str(status_w), CAST_SCREEN_FILE],
+            stdin=subprocess.DEVNULL, stdout=log, stderr=log, pass_fds=(video_w, status_w))
+        os.close(video_w)
+        os.close(status_w)
+
+    def read(self, timeout):
+        """The next status line as [word, text], None without one yet."""
+        while b"\n" not in self.lines:
+            if not select.select([self.status], [], [], timeout)[0]:
+                return None
+            chunk = os.read(self.status, 4096)
+            if not chunk:
+                return ["error", "the screen's grabber ended"]
+            self.lines += chunk
+        line, _, self.lines = self.lines.partition(b"\n")
+        return (line.decode(errors="replace").split(" ", 1) + [""])[:2]
+
+    def wait_ready(self, stop=()):
+        """Until the pictures come; None if stop was filled meanwhile."""
+        while not stop:
+            said = self.read(0.2)
+            if not said:
+                continue
+            word, text = said
+            if word == "error":
+                raise VitaError(text)
+            if word == "asking":
+                print(SCREEN_ASKING, flush=True)
+            elif word == "ready":
+                print(f"{SCREEN_READY}{text}", flush=True)
+                return text
+        return None
+
+    def why_ended(self):
+        said = self.read(1)
+        return said[1] if said else "the screen's grabber ended"
+
+    def stop(self):
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            self.proc.wait()
+        for fd in (self.video, self.status):
+            os.close(fd)
 
 
 def cast_file_av_offset():
@@ -2503,7 +2581,8 @@ def cast_file_av_offset():
     return CAST_AV_OFFSET_FILE_OLD_MS if old else CAST_AV_OFFSET_FILE_MS
 
 
-def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_requests=False):
+def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_requests=False,
+                    screen_fd=None):
     """ffmpeg reading source (test, a file, or an X11 area 'WxH+X+Y' / None for
     the whole screen) and writing Annex B H.264 with AUDs to stdout. x264 aims
     at bitrate; VAAPI uses constant QP (this PC's Intel driver offers no other
@@ -2511,7 +2590,8 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
     file's own) goes to that file descriptor as 48 kHz stereo s16le; a file
     without sound gets none. The screen's sound isn't made here: it takes a
     process of its own (cast_sound_cmd). With key_requests, keyframes can be
-    asked for on its stdin (KeyframeAsker)."""
+    asked for on its stdin (KeyframeAsker). screen_fd: where WaylandGrab
+    writes the screen, read instead of X11's."""
     # Four threads for the filters: ffmpeg's own choice, one per core, takes
     # 10 ms longer a picture on 8 cores. Fewer (2 or 3) halve the PC's load
     # and gain 10 ms more, but the pictures leave less evenly and the Vita
@@ -2534,6 +2614,12 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
         cmd += ["-f", "lavfi", "-i", f"testsrc2=s={CAST_W}x{CAST_H}:r={fps}"]
     elif source and os.path.exists(source):
         cmd += ["-stream_loop", "-1", "-i", source]
+    elif screen_fd is not None:
+        # A short queue: the grabber keeps the latest picture when ffmpeg is
+        # behind, so waiting here would only add lag.
+        cmd += ["-thread_queue_size", "2", "-f", "rawvideo", "-pixel_format", "yuv420p",
+                "-video_size", f"{CAST_W}x{CAST_H}", "-framerate", str(fps),
+                "-i", f"pipe:{screen_fd}"]
     else:
         display = os.environ.get("DISPLAY", ":0")
         cmd += ["-thread_queue_size", "64", "-f", "x11grab", "-framerate", str(fps),
@@ -3124,8 +3210,21 @@ def cast_run(opts):
     also_local = bool(opts.get("also_local"))
     key_requests = ffmpeg_takes_key_requests()
     screen = source != "test" and not (source and os.path.exists(source))
+    grab = None
+    if screen and on_wayland():
+        # Before the sound: refused or unanswered, nothing has changed.
+        grab = WaylandGrab(fps)
+        try:
+            ready = grab.wait_ready(stop)
+        except VitaError:
+            grab.stop()
+            raise
+        if not ready:
+            grab.stop()
+            print("stopped", flush=True)
+            return
     cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, None if screen else afd_w,
-                          key_requests)
+                          key_requests, grab.video if grab else None)
     sound_cmd = cast_sound_cmd(also_local) if screen and opts["sound"] else None
     sound = bool(sound_cmd) or (afd_w is not None and f"pipe:{afd_w}" in cmd)
     if not sound and afd_w is not None:
@@ -3147,7 +3246,9 @@ def cast_run(opts):
                 pactl("set-default-sink", CAST_SINK)
         elif sound and also_local:
             print("sound: the PC's default output (also playing on the PC)", flush=True)
-        if screen:
+        if grab:
+            print("touchscreen and mouse: placed by the desktop", flush=True)
+        elif screen:
             cast_touch_map(cast_touch_matrix(source))
             print(f"touchscreen and mouse: {', '.join(cast_pointer_ids()) or 'not found'}",
                   flush=True)
@@ -3155,7 +3256,8 @@ def cast_run(opts):
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=flog,
                                     stdin=(subprocess.PIPE if key_requests else
                                            subprocess.DEVNULL),
-                                    pass_fds=(afd_w,) if sound and not sound_cmd else ())
+                                    pass_fds=((afd_w,) if sound and not sound_cmd else ()) +
+                                    ((grab.video,) if grab else ()))
             if sound_cmd:
                 sound_proc = subprocess.Popen(sound_cmd, stdout=afd_w, stderr=flog,
                                               stdin=subprocess.DEVNULL)
@@ -3221,7 +3323,8 @@ def cast_run(opts):
                     if vfd in ready:
                         chunk = os.read(vfd, 1 << 20)
                         if not chunk:
-                            print("ffmpeg ended", flush=True)
+                            print(grab.why_ended() if grab and proc.wait() == 0 else
+                                  "ffmpeg ended", flush=True)
                             break
                         buf += chunk
                         read_at = time.monotonic()
@@ -3306,11 +3409,14 @@ def cast_run(opts):
                     p.wait(timeout=3)
                 except subprocess.TimeoutExpired:
                     p.kill()
+        if grab:
+            grab.stop()
         for fd in (afd_r, afd_w):
             if fd is not None:
                 os.close(fd)
         try:
-            cast_touch_map(None)
+            if not grab:
+                cast_touch_map(None)
         except (OSError, subprocess.TimeoutExpired):
             pass
         # After ffmpeg: what plays on PSVita moves back to the default output.
@@ -3353,11 +3459,28 @@ def cast_pid():
         return None
 
 
+def wait_screen(proc):
+    """Until the running cast has the Wayland screen, or has given up. It
+    does within a minute: the grabber doesn't wait longer for an answer."""
+    told = False
+    while proc.poll() is None:
+        with open(state_file("cast.log")) as f:
+            said = f.read()
+        if SCREEN_READY in said:
+            return
+        if SCREEN_ASKING in said and not told:
+            told = True
+            print("choose the screen in the window your desktop just opened, then Share "
+                  "(a real screen, not a virtual one); it waits for a minute", flush=True)
+        time.sleep(0.1)
+
+
 def cmd_cast_start(args):
     opts = {"source": None, "fps": 60, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
             "sound": True, "default_sink": False, "also_local": False,
             "av_offset": None}
     map_spec = kbd_layout = None
+    pick = False
     it = iter(args)
     for a in it:
         if a == "--test":
@@ -3374,6 +3497,8 @@ def cmd_cast_start(args):
                 raise VitaError("--encoder x264|vaapi")
         elif a == "--no-sound":
             opts["sound"] = False
+        elif a == "--pick-screen":
+            pick = True
         elif a == "--default-sink":
             opts["default_sink"] = True
         elif a == "--also-local":
@@ -3397,11 +3522,12 @@ def cmd_cast_start(args):
     source, fps, bitrate, encoder, qp = (opts[k] for k in
                                          ("source", "fps", "bitrate", "encoder", "qp"))
     screen = source != "test" and not (source and os.path.exists(source))
-    if screen and on_wayland():
-        # x11grab would read Xwayland: black, with only the pointer.
-        raise VitaError("a Wayland session's screen can't be cast: the Vita would show black. "
-                        "Log in to an X11 session, or cast a video file (cast start FILE) "
-                        "or the test pattern (--test)")
+    wayland = screen and on_wayland()
+    if wayland and source:
+        raise VitaError(f"{source}: no such file, and an area of the screen can't be cast under "
+                        "Wayland (touches couldn't be put on it): cast the whole screen")
+    if pick and not wayland:
+        raise VitaError("--pick-screen: only for the screen of a Wayland session")
     if opts["av_offset"] is None:
         opts["av_offset"] = CAST_AV_OFFSET_MS if screen else cast_file_av_offset()
     if opts["also_local"]:
@@ -3431,6 +3557,11 @@ def cmd_cast_start(args):
             os.remove(state_file(name))
         except FileNotFoundError:
             pass
+    if pick:
+        try:
+            os.remove(CAST_SCREEN_FILE)
+        except FileNotFoundError:
+            pass
     log = open(state_file("cast.log"), "w")
     proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "cast", "_run",
                              json.dumps(opts)],
@@ -3438,6 +3569,8 @@ def cmd_cast_start(args):
                             start_new_session=True)
     with open(state_file("cast.pid"), "w") as f:
         f.write(str(proc.pid))
+    if wayland:
+        wait_screen(proc)
     time.sleep(2)
     if proc.poll() is not None:
         with open(state_file("cast.log")) as f:
@@ -3827,6 +3960,9 @@ CAST_PROFILES_VERSION, CAST_PROFILES_MAX, CAST_PROFILE_NAME = 1, 32, 32
 CAST_PROFILE_NONE = 0xFF
 CHOICE_REMEMBER_ON, CHOICE_REMEMBER_OFF = 0x40, 0x41
 CAST_STATE_FILE = os.path.join(os.path.dirname(CAST_MAP_FILE), "cast-state.json")
+# What the desktop gave for the screen chosen under Wayland, so that the next
+# cast doesn't ask: for wayland_grab.py.
+CAST_SCREEN_FILE = os.path.join(os.path.dirname(CAST_MAP_FILE), "cast-screen")
 
 
 def cast_remember_read():

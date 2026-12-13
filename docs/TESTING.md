@@ -34,28 +34,28 @@ The last run each test passed in, filled in after each run (see
 | test | last pass | commit | plugin build |
 |---|---|---|---|
 | Quick pass | 2026-12-12 | 4f621f9 | 200 |
-| B1 | 2026-12-13 | e40d2d3 | 200 |
-| B2 | 2026-12-13 | e40d2d3 | 200 |
+| B1 | 2026-12-13 | 54a0ffd | 200 |
+| B2 | 2026-12-13 | 54a0ffd | 200 |
 | B3 | 2026-12-12 | 1965fbc | 200 |
 | B4 | 2026-12-12 | 4f621f9 | 200 |
 | B5 | 2026-12-12 | c367049 | 200 |
-| V1 | 2026-12-13 | e40d2d3 | 200 |
-| V2 | 2026-12-13 | e40d2d3 | 200 |
-| V3 | 2026-12-13 | e40d2d3 | 200 |
+| V1 | 2026-12-13 | 54a0ffd | 200 |
+| V2 | 2026-12-13 | 54a0ffd | 200 |
+| V3 | 2026-12-13 | 54a0ffd | 200 |
 | V4 | 2026-12-12 | c367049 | 200 |
-| V5 | 2026-12-13 | e40d2d3 | 200 |
-| A1 | 2026-12-13 | e40d2d3 | 200 |
+| V5 | 2026-12-13 | 54a0ffd | 200 |
+| A1 | 2026-12-13 | 54a0ffd | 200 |
 | A2 | 2026-12-10 | e10407a | 200 |
 | A3 | 2026-12-10 | e10407a | 200 |
 | A4 | 2026-12-10 | cb65ecb | 200 |
-| I1 | 2026-12-13 | e40d2d3 | 200 |
-| I2 | 2026-12-13 | e40d2d3 | 200 |
-| I3 | 2026-12-13 | e40d2d3 | 200 |
+| I1 | 2026-12-13 | 54a0ffd | 200 |
+| I2 | 2026-12-13 | 54a0ffd | 200 |
+| I3 | 2026-12-13 | 54a0ffd | 200 |
 | I4 | 2026-12-08 | c33fcdf | 162 |
-| I5 | 2026-12-13 | e40d2d3 | 200 |
-| I6 | 2026-12-13 | e40d2d3 | 200 |
+| I5 | 2026-12-13 | 54a0ffd | 200 |
+| I6 | 2026-12-13 | 54a0ffd | 200 |
 | I7 | — | — | — |
-| I8 | — | — | — |
+| I8 | 2026-12-13 | 54a0ffd | 200 |
 | F1 | 2026-12-13 | e40d2d3 | 200 |
 | F2 | 2026-12-13 | e40d2d3 | 200 |
 | F3 | 2026-12-13 | e40d2d3 | 200 |
@@ -425,7 +425,7 @@ Commits: 4f621f9.
 
 ### I8. Taps in the system message box (semi)
 
-Commits: the one that hooks `sceTouchPeekRegionExt`.
+Commits: 54a0ffd.
 
 - **Do:** in an app that opens the system's message box (`sceMsgDialog`;
   the user opens it), hold a tap away from its buttons

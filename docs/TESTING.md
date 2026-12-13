@@ -76,12 +76,12 @@ The last run each test passed in, filled in after each run (see
 | C9 | 2026-12-13 | e40d2d3 | 200 |
 | C10 | 2026-12-13 | e40d2d3 | 200 |
 | C11 | 2026-12-13 | e40d2d3 | 200 |
-| C12 | 2026-12-12 | 8c4d362 | 200 |
+| C12 | 2026-12-13 | e40d2d3 | 200 |
 | C13 | 2026-12-08 | c33fcdf | 162 |
 | C14 | 2026-12-08 | c33fcdf | 162 |
 | C15 | 2026-12-12 | 2524d14 | 200 |
 | C16 | 2026-12-08 | 0dcf032 | 162 |
-| C17 | 2026-12-12 | 8c4d362 | 200 |
+| C17 | 2026-12-13 | e40d2d3 | 200 |
 | C18 | 2026-12-09 | 2e906ad | 171 |
 | C19 | 2026-12-13 | e40d2d3 | 200 |
 | C20 | 2026-12-13 | e40d2d3 | 200 |
@@ -699,8 +699,9 @@ Commits: 02a55bf, 29988a8.
 - **Then, the counters:** PS is locked while pictures come, so the app
   goes to the background just before a cast starts: `cast stop`, wait
   3 s, then `$VITACTL press PS & sleep 0.1; $VITACTL cast start --test`.
-  4 s later `status` shows "app NOT reading, queued 8" (the queue filled
-  before the plugin counted the app gone); touch Continue (480,315) and
+  4 s later `status` shows "app NOT reading, queued 16" (the queue filled
+  before the plugin counted the app gone; it holds 8 or 4 when the kernel
+  was short of RAM as the app first opened); touch Continue (480,315) and
   read it again 4 s later. If the app stayed in front (PS lost the race
   to the cast's first message), try again. Do it five times.
 - **Pass:** "queue full" stays at 0, away and back; only "no app" grows.

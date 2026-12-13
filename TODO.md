@@ -152,49 +152,14 @@ and wheel. Still to do:
   80 ms since 2026-12-12, 160 for a file (measured on the speaker, tests
   C27 and C10). A headset adds its own delay; a per-output
   setting, or a hint in `status`, could help.
-- **What's left of the picture's lag**, about 110 ms since 2026-12-12 (230
-  before; test C27 has the split). The largest parts:
-  - Held by the decoder, 35 ms: it doesn't stay under 2 pictures. No help on
-    2026-12-13: a tiny picture that changes nothing after each real one (a P
-    picture of about 30 bytes that skips every block and that nothing refers
-    to), meant to push the real one out sooner. The decoder takes them
-    without an error (about 58 a second, 6.3 ms each), but then keeps 4 or 5
-    pictures inside: each real one is still held 36 ms, and waits 14 ms
-    before the decoder instead of 2. In all 74 ms on the Vita, not 60 (10
-    stretches of 10 s with, 9 without, same cast). Perhaps it holds for a
-    time rather than a count; not proven.
-  - Waiting for the display, 17 ms: the pictures come unevenly, so some
-    have to wait. The grab is even (99 % within 14 to 20 ms of the one
-    before); what leaves ffmpeg isn't (48 to 74 %). No help on 2026-12-12:
-    other thread counts and scalers; then, with a 60 fps video playing, a
-    960x544 desktop (`xrandr --scale-from`: 3 ms less, but less even) and
-    the "performance" power mode (1 ms less). This PC's processor (15 W)
-    runs at about 1.8 GHz in both modes once the video and the cast have
-    used up its short boost. `--encoder vaapi` helps a little. From the grab
-    to ready to send: 20 ms instead of 26, 5 % over 28 instead of 60. On the
-    Vita, two casts each: 64 ms at `--qp 24`, 66 at 16 (x264's quality on
-    that video), 67 with x264. The pictures wait less (2 ms, not 6) but the
-    decoder holds them longer (43 to 47 ms, not 41), and 2.5 to 3.3 vblanks
-    a second have nothing new, not 1.8; cutting them into slices as x264
-    does changes nothing. Scaling on the graphics chip is a dead end here:
-    the iHD driver (Ubuntu's free build) has no video processing, and with
-    i965 fetching the small picture back takes about 50 ms (20 pictures/s).
-    Not tried: timing the grab on the Vita's vblank. With `watch` running,
-    the Vita skips more: a recording has 52 different pictures/s, not 55.
-  - The PC's part, 47 ms: the desktop's compositor and the wait for the
-    next grab (15), the copy of the screen (4 to 9), scaling and encoding.
-    2 filter threads instead of 4 gain 10 ms more and halve the PC's load,
-    but the Vita skips more pictures (19 to 54 in 25 s, against 0 to 9).
+- **What's left of the picture's lag**, about 110 ms since 2026-12-12.
+  [docs/PERFORMANCE.md](docs/PERFORMANCE.md#cast-the-pictures-lag) has the
+  split and what was tried. Leads left:
+  - The decoder holds each picture 35 ms. Perhaps for a time rather than a
+    number of pictures; not proven.
+  - The pictures leave the PC unevenly, so some wait for the display (17 ms).
+    Not tried: timing the grab on the Vita's vblank.
   - Not measured: a button or a touch on the Vita to the PC.
-  - Not a way out: MJPEG (each picture whole, so nothing held), tried on
-    2026-12-12 with the system decoder (`sceJpegDecodeMJpegYCbCr`, 960x544,
-    4:2:0). Decoding takes 44 ms for a 31 kB picture, 61 for 75 kB and 116
-    for 225 kB, where 60 pictures/s leaves 17; converting the colours adds
-    1.6. Only mode 0 was timed, at the app's usual CPU speed, without the
-    split decoder. To try again: the JPEG and the output must both be in
-    video memory (`USER_CDRAM_RW`; main memory, even `PHYCONT`, gives
-    0x80650053), and the mode is the 5th argument, after the output and its
-    size, not the 3rd as `psp2/jpeg.h` says.
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.

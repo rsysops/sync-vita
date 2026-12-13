@@ -1051,32 +1051,10 @@ Commits: this test's own.
   `CAST_AV_OFFSET_MS` too, with a video played on the desktop (C10 casts a
   file, which takes another path through ffmpeg).
 
-On 2026-12-12: before; after the sound got its own ffmpeg, the `fps` filter
-went, its filters got 4 threads, and the decoder was kept at 2 pictures
-(13430eb); then with each picture decoded as soon as it comes (the Vita's
-part measured on a 60 fps video; the same video gave the second column's
-code 75 ms):
-
-| ms | before | 13430eb | decoded at once |
-|---|---|---|---|
-| drawn on the PC to ready to send (17 of it the desktop's compositor) | 114 to 148 | 46 to 48 | the same |
-| sent over USB (estimated) | 1 to 2 | 1 to 2 | the same |
-| on the Vita: waiting for the decoder | 23 | 23 | 3 |
-| decoding | 6 | 6 | 6 |
-| held by the decoder | 50 to 67 | 35 | 35 |
-| waiting for the display | 11 | 11 | 17 |
-| **whole lag** | **about 230** | **about 125** | **about 110** |
-
-The PC's part reads high: the flash is a large picture, which takes x264
-about twice as long as a still desktop's. With 4 threads for ffmpeg's
-filters (its own choice, one per core, gave 55 to 59).
-
-Filmed with a phone the same day (13430eb, 18 readable frames of a 10 s
-video): the Vita about 100 ms behind the PC's screen, from 76 to 125. That
-agrees with the table: the PC's own screen shows a drawing only once the
-compositor (17 ms) is done with it. A phone also reads its sensor from top
-to bottom, so the screen at the bottom of the frame is seen up to some 10 ms
-later: film them side by side.
+The results so far are in
+[PERFORMANCE.md](PERFORMANCE.md#cast-the-pictures-lag). Film the two screens
+side by side: a phone reads its sensor from top to bottom, so a screen at the
+bottom of the frame is seen up to some 10 ms later.
 
 ### C28. The app's menu: the profile from the Vita (auto, the rest semi)
 

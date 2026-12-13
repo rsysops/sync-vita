@@ -196,8 +196,9 @@ connected, and whether `watch` is capturing. Then:
   encoder, x264, aims at `--bitrate` (default `8M`); `--encoder vaapi` uses
   an Intel GPU at a constant quality, `--qp` (default 24, lower is better).
   `--fps` sets the frame rate (default 60). The Vita shows each picture about
-  0.1 s after the PC (its decoder holds 5 frames). `watch` and an x264 cast
-  together can starve the PC's CPU (the sound crackles, the picture falls
+  0.1 s after the PC
+  ([where that time goes](docs/PERFORMANCE.md#cast-the-pictures-lag)).
+  `watch` and an x264 cast together can starve the PC's CPU (the sound crackles, the picture falls
   behind): `cast start` and `watch start` warn; stop `watch` when you don't
   need it, or use `--encoder vaapi`.
 - **Sound:** while the screen is cast, the PC has one more sound output,
@@ -499,6 +500,8 @@ Open problems are listed in [TODO.md](TODO.md).
 - [docs/TESTING.md](docs/TESTING.md): the tests to run on a real Vita
   (start-up, video, sound, input, files, VitaShell alongside, casting), most
   of them run by `testing/run-auto.py`, which writes a report.
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): the lag, encoding, sound and frame
+  rates as measured, what improved them and what didn't.
 - `.claude/skills/vita-testing/`: a Claude Code skill that tests homebrew
   builds on the Vita with all this. Copy the folder to `~/.claude/skills/`
   (in a release: unzip `vita-testing-skill.zip` there);

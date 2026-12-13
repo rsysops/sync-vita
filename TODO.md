@@ -14,8 +14,6 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   readback) and starts again once it goes, so the PC gets silence then.
   Capturing alongside the headset would mean sharing its readback
   (vitastream leaves that out too).
-- **Long captures.** 3 minutes showed no drift problem; check 30 minutes or
-  more (the ring skips or rebuffers, counted in `status`).
 
 ## Video
 

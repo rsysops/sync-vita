@@ -17,6 +17,7 @@
 #include "files.h"
 #include "cast.h"
 #include "speaker.h"
+#include "rowdma.h"
 #include "wake.h"
 #include "version.h"
 #include "bootlog.h"
@@ -1906,11 +1907,22 @@ static inline unsigned int display_pixelformat_bpp(unsigned int fmt)
 	}
 }
 
-static int frame_convert_to_nv12(struct uvc_frame *frame,
-					const SceDisplayFrameBufInfo *fb_info,
-					int dst_width, int dst_height)
+static SceIftuCscParams RGB_to_YCbCr_JPEG_csc_params = {
+	0, 0x202, 0x3FF,
+	0, 0x3FF,     0,
+	{
+		{ 0x99, 0x12C,  0x3A},
+		{0xFAA, 0xF57, 0x100},
+		{0x100, 0xF2A, 0xFD7}
+	}
+};
+
+/* A picture to NV12, scaled to dst_width x dst_height, at these physical
+ * addresses (luma, chroma). */
+static int iftu_to_nv12(uintptr_t dst_luma, uintptr_t dst_chroma,
+			const SceDisplayFrameBufInfo *fb_info,
+			int dst_width, int dst_height)
 {
-	uintptr_t dst_paddr;
 	uintptr_t src_paddr = fb_info->paddr;
 	unsigned int src_width = fb_info->framebuf.width;
 	unsigned int src_width_aligned = ALIGN(src_width, 16);
@@ -1918,19 +1930,6 @@ static int frame_convert_to_nv12(struct uvc_frame *frame,
 	unsigned int src_height = fb_info->framebuf.height;
 	unsigned int src_pixelfmt = fb_info->framebuf.pixelformat;
 	unsigned int src_pixelfmt_bpp = display_pixelformat_bpp(src_pixelfmt);
-	unsigned char *uvc_frame_data = frame->data;
-
-	static SceIftuCscParams RGB_to_YCbCr_JPEG_csc_params = {
-		0, 0x202, 0x3FF,
-		0, 0x3FF,     0,
-		{
-			{ 0x99, 0x12C,  0x3A},
-			{0xFAA, 0xF57, 0x100},
-			{0x100, 0xF2A, 0xFD7}
-		}
-	};
-
-	ksceKernelGetPaddr(uvc_frame_data, &dst_paddr);
 
 	SceIftuConvParams params;
 	memset(&params, 0, sizeof(params));
@@ -1974,10 +1973,21 @@ static int frame_convert_to_nv12(struct uvc_frame *frame,
 	dst.height = dst_height;
 	dst.leftover_stride = 0;
 	dst.leftover_align = 0;
-	dst.paddr0 = dst_paddr;
-	dst.paddr1 = dst_paddr + dst_width * dst_height;
+	dst.paddr0 = dst_luma;
+	dst.paddr1 = dst_chroma;
 
 	return ksceIftuCsc(&dst, (SceIftuPlaneState *)&src, &params);
+}
+
+static int frame_convert_to_nv12(struct uvc_frame *frame,
+				 const SceDisplayFrameBufInfo *fb_info,
+				 int dst_width, int dst_height)
+{
+	uintptr_t paddr;
+
+	ksceKernelGetPaddr(frame->data, &paddr);
+	return iftu_to_nv12(paddr, paddr + dst_width * dst_height, fb_info,
+			    dst_width, dst_height);
 }
 
 /*
@@ -1991,9 +2001,9 @@ static int frame_convert_to_nv12(struct uvc_frame *frame,
  * pitch 960).
  *
  * After IFTU has converted index 0 to NV12 (done when ksceIftuCsc
- * returns), overlay_blend reads index 1 from the shell's memory
- * (ksceKernelCopyFromUserProc, one row at a time) and blends it into the
- * NV12 frame on the CPU, as premultiplied alpha (the shell renders onto a
+ * returns), overlay_blend reads index 1 from the shell's memory (by DMA,
+ * rowdma.c, or else ksceKernelCopyFromUserProc, one row at a time) and
+ * blends it into the NV12 frame on the CPU, as premultiplied alpha (the shell renders onto a
  * cleared transparent target). To stay cheap while nothing shows, one row
  * per band of 8 is sampled, one band in OVERLAY_ROUND each frame (so a new
  * overlay shows within 6 frames), the sampled row moving through the band
@@ -2019,27 +2029,34 @@ static int frame_convert_to_nv12(struct uvc_frame *frame,
  * blend in a cached copy, one write. During the send (overlay_refresh, from
  * frame_ahead), the sampling of the bands off and one in OVERLAY_ROUND of
  * the rows of the bands on, read again, and converted for the next frame if
- * their hash changed (a change shows within 6 frames, 100 ms; a still
- * keyboard costs the reads only). If the cache can't be allocated,
+ * their hash changed (a change shows within 6 frames, 100 ms). At 960x544
+ * the bands opaque from end to end skip the CPU: the IFTU converts them into
+ * the frame (overlay_chip_bands), as they are at that moment. If the cache can't be allocated,
  * overlay_blend_direct does build 126's work (with the moving sample and
  * burst writes).
  *
- * Measured with the next frame prepared during the send (frame_ahead,
- * 2026-12-12): 58 frames/s with the keyboard or the volume bar up, 60
- * without overlay; 39, 42 and 53 the same day with one buffer. Core 0 time
- * is about the same as then: 663 ms a second with the keyboard, 378 with the
- * volume bar (366 before). Most of the blend is reading and writing memory.
+ * Measured at 960x544: 58 frames/s with the keyboard or the volume bar up,
+ * 60 without overlay (39, 42 and 53 before frame_ahead, 2026-12-12). Core 0
+ * time a second, the rows read by the CPU then by DMA and the opaque bands
+ * left to the IFTU (2026-12-13): keyboard 657 then 119 ms, volume bar (all
+ * translucent) 378 then 302, no overlay 60 then 26. Most of what's left with
+ * the volume bar is reading and writing the frame's memory to blend.
  */
 #ifdef TIMING_PROBE
 /* Timing probe (make TIMING=1, test only): where a frame's time goes,
  * one line a second in ur0:data/VitaSync_timing.txt. Microseconds. */
 #define TIMING_FILE	"ur0:data/VitaSync_timing.txt"
-enum { TM_FB, TM_CSC, TM_OVL, TM_READ, TM_CONV, TM_COMP, TM_BG, TM_SEND, TM_IDLE, TM_ALL, TM_N };
+enum { TM_FB, TM_CSC, TM_OVL, TM_READ, TM_CONV, TM_COMP, TM_CHIP, TM_BG, TM_SEND, TM_IDLE, TM_ALL, TM_N };
 static unsigned int tm_ahead, tm_late;	/* frames prepared ahead; ready after the send's end */
 static unsigned int tm_skipped, tm_partial, tm_ahead_end;
 static int tm_err2;			/* the second buffer's allocation */
+static int tm_dma_err;			/* rowdma_start */
 static unsigned int tm_sum[TM_N], tm_max[TM_N], tm_frames, tm_reads;
 static unsigned int tm_opaque, tm_mixed;	/* luma groups blended */
+static unsigned int tm_batches, tm_chip_bands;
+static unsigned int tm_dma_setup, tm_dma_wait, tm_dma_after;
+/* DMA reads checked against the CPU's, since boot: different once, twice. */
+static unsigned int tm_dma_checks, tm_dma_differ, tm_dma_wrong;
 static unsigned int tm_now(void)
 {
 	return (unsigned int)ksceKernelGetSystemTimeWide();
@@ -2087,6 +2104,12 @@ static unsigned short ovc_first[OVERLAY_MAX_H], ovc_last[OVERLAY_MAX_H];
 /* A hash of the source row each row was last converted from (0: none), so a
  * row read again and unchanged isn't converted again. */
 static unsigned int ovc_hash[OVERLAY_MAX_H];
+/* Rows opaque from end to end. */
+static unsigned char ovc_opaque[OVERLAY_MAX_H];
+/* Bands the IFTU drew last time (overlay_chip_bands): their rows in the
+ * cache may be old. */
+static unsigned char overlay_band_chip[OVERLAY_BANDS];
+static int chip_failed;
 /* A frame row's span, built in cached memory before one write. */
 static unsigned int overlay_buf[OVERLAY_MAX_W / 4] __attribute__((aligned(64)));
 static unsigned int overlay_buf_uv[OVERLAY_MAX_W / 4] __attribute__((aligned(64)));
@@ -2131,24 +2154,78 @@ static int overlay_read_row(const SceDisplayFrameBufInfo *ov, unsigned int sy)
 	return ret;
 }
 
-static int overlay_row_has_content(unsigned int w)
+/* A read of several rows: by DMA all at once, or each on the CPU when
+ * overlay_batch_row asks for it. */
+static unsigned short batch_rows[ROWDMA_ROWS];
+static int batch_dma;
+
+/* How many rows are worth asking for at once. */
+static unsigned int overlay_batch_max(void)
+{
+	return rowdma_ready() ? ROWDMA_ROWS : 1;
+}
+
+/* Reads the n rows in batch_rows. */
+static void overlay_batch_read(const SceDisplayFrameBufInfo *ov, unsigned int n)
+{
+#ifdef TIMING_PROBE
+	unsigned int t = tm_now();
+#endif
+
+	batch_dma = n && rowdma_ready() &&
+		    rowdma_read(ov->paddr, ov->framebuf.pitch * 4,
+				ov->framebuf.width * 4, batch_rows, n) >= 0;
+#ifdef TIMING_PROBE
+	if (batch_dma) {
+		tm_sum[TM_READ] += tm_now() - t;
+		tm_reads += n;
+		tm_batches++;
+		tm_dma_setup += rowdma_us[0];
+		tm_dma_wait += rowdma_us[1];
+		tm_dma_after += rowdma_us[2];
+		/* Now and then, against the CPU's read (twice: the overlay may
+		 * have just changed). */
+		if (!(++tm_dma_checks & 63) &&
+		    overlay_read_row(ov, batch_rows[n - 1]) >= 0 &&
+		    memcmp(overlay_row, rowdma_row(n - 1), ov->framebuf.width * 4)) {
+			tm_dma_differ++;
+			if (rowdma_read(ov->paddr, ov->framebuf.pitch * 4,
+					ov->framebuf.width * 4, batch_rows, n) >= 0 &&
+			    overlay_read_row(ov, batch_rows[n - 1]) >= 0 &&
+			    memcmp(overlay_row, rowdma_row(n - 1), ov->framebuf.width * 4))
+				tm_dma_wrong++;
+		}
+	}
+#endif
+}
+
+/* The i-th of them, NULL if it can't be read. Valid until the next call. */
+static const unsigned int *overlay_batch_row(const SceDisplayFrameBufInfo *ov,
+					     unsigned int i)
+{
+	if (batch_dma)
+		return rowdma_row(i);
+	return overlay_read_row(ov, batch_rows[i]) < 0 ? NULL : overlay_row;
+}
+
+static int overlay_row_has_content(const unsigned int *row, unsigned int w)
 {
 	unsigned int x;
 
 	for (x = 0; x < w; x++)
-		if (overlay_row[x] >> 24)
+		if (row[x] >> 24)
 			return 1;
 	return 0;
 }
 
-/* Of overlay_row, never 0. Each step is one to one: one changed pixel
+/* Of a row, never 0. Each step is one to one: one changed pixel
  * always changes it. */
-static unsigned int overlay_row_hash(unsigned int w)
+static unsigned int overlay_row_hash(const unsigned int *row, unsigned int w)
 {
 	unsigned int x, h = w;
 
 	for (x = 0; x < w; x++) {
-		h = (h ^ overlay_row[x]) * 0x9E3779B1u;
+		h = (h ^ row[x]) * 0x9E3779B1u;
 		h = (h << 13) | (h >> 19);
 	}
 	return h ? h : 1;
@@ -2286,6 +2363,7 @@ static void overlay_cache_release(void)
 		ksceKernelFreeMemBlock(ovc_uid);
 	ovc_uid = -1;
 	ovc_y = ovc_inv = ovc_uv = NULL;
+	memset(overlay_band_chip, 0, sizeof(overlay_band_chip));
 	ovc_w = ovc_h = 0;
 	ovc_idle = 0;
 }
@@ -2342,27 +2420,30 @@ static int overlay_cache_get(unsigned int dw, unsigned int dh)
 	return 1;
 }
 
-/* Convert overlay_row (the source row of frame row y) into the cache. */
-static void overlay_convert_row(unsigned int y, unsigned int dw)
+/* Convert row (the source row of frame row y) into the cache. */
+static void overlay_convert_row(const unsigned int *row, unsigned int y, unsigned int dw)
 {
 	unsigned int *val = (unsigned int *)(ovc_y + y * dw);
 	unsigned int *inv = (unsigned int *)(ovc_inv + y * dw);
 	unsigned int *uv = (y & 1) ? NULL : (unsigned int *)(ovc_uv + (y / 2) * dw);
 	unsigned int x, g, first = OVC_EMPTY, last = 0;
+	unsigned int alpha = 0xFFFFFFFF;
 
 	for (x = 0, g = 0; x < dw; x += 4, g++) {
-		unsigned int p0 = overlay_row[overlay_sx[x]];
-		unsigned int p1 = overlay_row[overlay_sx[x + 1]];
-		unsigned int p2 = overlay_row[overlay_sx[x + 2]];
-		unsigned int p3 = overlay_row[overlay_sx[x + 3]];
+		unsigned int p0 = row[overlay_sx[x]];
+		unsigned int p1 = row[overlay_sx[x + 1]];
+		unsigned int p2 = row[overlay_sx[x + 2]];
+		unsigned int p3 = row[overlay_sx[x + 3]];
 
 		if (!((p0 | p1 | p2 | p3) >> 24)) {
 			inv[g] = 0xFFFFFFFF;
+			alpha = 0;
 			continue;
 		}
 		if (first == OVC_EMPTY)
 			first = g;
 		last = g;
+		alpha &= p0 & p1 & p2 & p3;
 		val[g] = overlay_luma_opaque(p0) | (overlay_luma_opaque(p1) << 8) |
 			 (overlay_luma_opaque(p2) << 16) |
 			 (overlay_luma_opaque(p3) << 24);
@@ -2374,6 +2455,7 @@ static void overlay_convert_row(unsigned int y, unsigned int dw)
 	}
 	ovc_first[y] = (unsigned short)first;
 	ovc_last[y] = (unsigned short)last;
+	ovc_opaque[y] = alpha >> 24 == 0xFF;
 }
 
 /* Blend groups first..last of a cached row into a frame row (luma, or
@@ -2423,6 +2505,147 @@ static SceDisplayFrameBufInfo ovr_ov;
 static unsigned int ovr_dw, ovr_dh;
 static int ovr_due;
 
+/* A row just read (NULL: it couldn't be) into the cache, as frame row y. If
+ * it's the one converted last time, nothing to do: returns 0. */
+static int overlay_cache_row(const unsigned int *row, unsigned int y,
+			     unsigned int sw, unsigned int dw)
+{
+	unsigned int hash;
+
+	if (!row) {
+		ovc_first[y] = OVC_EMPTY;
+		ovc_opaque[y] = 0;
+		ovc_hash[y] = 0;
+		return 1;
+	}
+	hash = overlay_row_hash(row, sw);
+	if (hash == ovc_hash[y])
+		return 0;
+	overlay_convert_row(row, y, dw);
+	ovc_hash[y] = hash;
+	return 1;
+}
+
+/*
+ * Bands opaque from end to end (nearly all of the keyboard) are converted by
+ * the IFTU from the shell's framebuffer straight into the frame, over what
+ * it wrote there for the app: no read, no blend on the CPU. Whole rows only:
+ * with a narrower rectangle it puts the chroma on the wrong rows
+ * (2026-12-13). And at the overlay's own size only.
+ *
+ * It takes the overlay as it is now, where the cache may be some frames old:
+ * a band that isn't opaque any more would come out black. So each time, a
+ * few pixels of each band are read first (by DMA, or the IFTU isn't used):
+ * a whole overlay that goes, slides or fades shows there. What doesn't is
+ * seen by overlay_refresh, which still reads those rows, less often. A band
+ * given back to the CPU is converted whole again.
+ */
+enum { CHIP_NO, CHIP_DRAW, CHIP_DREW };
+#define CHIP_SAMPLE	16	/* pixels */
+
+/* Which bands the IFTU draws this time (CHIP_DRAW); those it no longer does
+ * join the new ones. */
+static void overlay_chip_bands(const SceDisplayFrameBufInfo *ov, unsigned int dw,
+			       unsigned int dh)
+{
+	static unsigned int turn;
+	unsigned int nbands = dh / OVERLAY_BAND, k, y, i, n, at;
+	int usable = !chip_failed && rowdma_ready() && dw == ov->framebuf.width &&
+		     dh == ov->framebuf.height && !(dw & 15) && !(dh % OVERLAY_BAND);
+	unsigned char was[OVERLAY_BANDS], band[ROWDMA_ROWS];
+
+	memcpy(was, overlay_band_chip, sizeof(was));
+	memset(overlay_band_chip, CHIP_NO, sizeof(overlay_band_chip));
+	for (k = 0; usable && k < nbands; k++) {
+		if (!overlay_band_on[k] || overlay_band_new[k])
+			continue;
+		for (y = k * OVERLAY_BAND; y < (k + 1) * OVERLAY_BAND; y++)
+			if (ovc_first[y] == OVC_EMPTY || !ovc_opaque[y])
+				break;
+		if (y == (k + 1) * OVERLAY_BAND)
+			overlay_band_chip[k] = CHIP_DRAW;
+	}
+
+	/* The first row of each of them, and the last one of the last of a
+	 * run; a different place across the screen each time. */
+	turn++;
+	at = (turn * 7 % (dw / CHIP_SAMPLE)) * CHIP_SAMPLE;
+	for (y = 0, n = 0; usable && y <= dh; y++) {
+		k = y / OVERLAY_BAND;
+		if (y < dh && overlay_band_chip[k] &&
+		    (y % OVERLAY_BAND == 0 ||
+		     (y % OVERLAY_BAND == OVERLAY_BAND - 1 &&
+		      (k + 1 == nbands || !overlay_band_chip[k + 1])))) {
+			batch_rows[n] = y;
+			band[n++] = k;
+		}
+		if (n < ROWDMA_ROWS && (y < dh || !n))
+			continue;
+		if (rowdma_read(ov->paddr + at * 4, ov->framebuf.pitch * 4,
+				CHIP_SAMPLE * 4, batch_rows, n) < 0) {
+			memset(overlay_band_chip, CHIP_NO, sizeof(overlay_band_chip));
+			break;
+		}
+		for (i = 0; i < n; i++) {
+			const unsigned int *px = rowdma_row(i);
+			unsigned int x, alpha = 0xFFFFFFFF;
+
+			for (x = 0; x < CHIP_SAMPLE; x++)
+				alpha &= px[x];
+			if (alpha >> 24 != 0xFF)
+				band[i] |= 0x80;
+		}
+		/* (After the loop above: a run's last band is there twice.) */
+		for (i = 0; i < n; i++)
+			if (band[i] & 0x80)
+				overlay_band_chip[band[i] & 0x7F] = CHIP_NO;
+		n = 0;
+	}
+
+	for (k = 0; k < OVERLAY_BANDS; k++)
+		if (was[k] && !overlay_band_chip[k] && overlay_band_on[k])
+			overlay_band_new[k] = 1;
+}
+
+/* Draws them, run by run. If the IFTU fails, the CPU draws the band from the
+ * cache, as old as it is, and does it alone from the next frame on. */
+static void overlay_chip_draw(const SceDisplayFrameBufInfo *ov, unsigned char *nv12,
+			      unsigned int dw, unsigned int dh)
+{
+	unsigned int nbands = dh / OVERLAY_BAND, k, from, y;
+	uintptr_t paddr = 0;
+#ifdef TIMING_PROBE
+	unsigned int t = tm_now();
+#endif
+
+	for (k = 0; k < nbands && !chip_failed; ) {
+		SceDisplayFrameBufInfo part = *ov;
+
+		if (overlay_band_chip[k] != CHIP_DRAW) {
+			k++;
+			continue;
+		}
+		for (from = k; k < nbands && overlay_band_chip[k] == CHIP_DRAW; k++)
+			;
+		y = from * OVERLAY_BAND;
+		part.paddr = ov->paddr + y * ov->framebuf.pitch * 4;
+		part.framebuf.height = (k - from) * OVERLAY_BAND;
+		if ((!paddr && ksceKernelGetPaddr(nv12, &paddr) < 0) ||
+		    iftu_to_nv12(paddr + y * dw, paddr + dw * dh + y / 2 * dw, &part,
+				 dw, part.framebuf.height) < 0) {
+			chip_failed = 1;
+			break;
+		}
+		memset(overlay_band_chip + from, CHIP_DREW, k - from);
+#ifdef TIMING_PROBE
+		tm_chip_bands += k - from;
+#endif
+	}
+#ifdef TIMING_PROBE
+	tm_sum[TM_CHIP] += tm_now() - t;
+#endif
+}
+
 /* Before the frame is sent: which bands are on, bands that just came on
  * converted whole (so an overlay shows whole at once), and every row of
  * the bands on blended from the cache. Reading the shell's rows otherwise
@@ -2433,8 +2656,8 @@ static void overlay_blend_cached(const SceDisplayFrameBufInfo *ov,
 {
 	unsigned int sw = ov->framebuf.width, sh = ov->framebuf.height;
 	unsigned int nbands = (sh + OVERLAY_BAND - 1) / OVERLAY_BAND;
-	unsigned int k, x, y, active = 0, hash = 0;
-	int cached_sy = -1, fresh;
+	unsigned int k, x, y, active = 0;
+	int fresh;
 #ifdef TIMING_PROBE
 	unsigned int tm_t0, tm_r0;
 #endif
@@ -2492,26 +2715,29 @@ static void overlay_blend_cached(const SceDisplayFrameBufInfo *ov,
 	tm_t0 = tm_now();
 	tm_r0 = tm_sum[TM_READ];
 #endif
-	for (y = 0; y < dh; y++) {
-		unsigned int sy = y * sh / dh;
+	overlay_chip_bands(ov, dw, dh);
+	for (y = 0; y < dh; ) {
+		unsigned short at[ROWDMA_ROWS];
+		unsigned int i, n = 0, max = overlay_batch_max();
 
-		k = sy / OVERLAY_BAND;
-		if (!overlay_band_on[k] || !overlay_band_new[k])
-			continue;
-		if ((int)sy != cached_sy) {
-			if (overlay_read_row(ov, sy) < 0) {
-				ovc_first[y] = OVC_EMPTY;
-				ovc_hash[y] = 0;
+		for (; y < dh && n < max; y++) {
+			unsigned int sy = y * sh / dh;
+
+			k = sy / OVERLAY_BAND;
+			if (!overlay_band_on[k] || !overlay_band_new[k])
 				continue;
-			}
-			cached_sy = sy;
-			hash = overlay_row_hash(sw);
+			at[n] = y;
+			batch_rows[n++] = sy;
 		}
-		overlay_convert_row(y, dw);
-		ovc_hash[y] = hash;
+		overlay_batch_read(ov, n);
+		for (i = 0; i < n; i++)
+			overlay_cache_row(overlay_batch_row(ov, i), at[i], sw, dw);
 	}
 #ifdef TIMING_PROBE
 	tm_sum[TM_CONV] += tm_now() - tm_t0 - (tm_sum[TM_READ] - tm_r0);
+#endif
+	overlay_chip_draw(ov, nv12, dw, dh);
+#ifdef TIMING_PROBE
 	tm_t0 = tm_now();
 #endif
 
@@ -2519,7 +2745,8 @@ static void overlay_blend_cached(const SceDisplayFrameBufInfo *ov,
 		unsigned int first = ovc_first[y], last = ovc_last[y];
 		const unsigned int *inv = (const unsigned int *)(ovc_inv + y * dw);
 
-		if (!overlay_band_on[(y * sh / dh) / OVERLAY_BAND] ||
+		k = (y * sh / dh) / OVERLAY_BAND;
+		if (!overlay_band_on[k] || overlay_band_chip[k] == CHIP_DREW ||
 		    first == OVC_EMPTY)
 			continue;
 		overlay_composite((unsigned int *)(nv12 + y * dw),
@@ -2545,6 +2772,8 @@ static void overlay_blend_cached(const SceDisplayFrameBufInfo *ov,
 
 /* Rows read again at least each frame, however short the time. */
 #define OVERLAY_REFRESH_MIN	16
+/* Rounds it takes to read all the rows of the bands the IFTU draws. */
+#define CHIP_ROUNDS		4
 
 /* While the frame is being sent (frame_ahead; it doesn't touch the frame):
  * for the next frame, one row of some of the bands off (OVERLAY_ROUND), a
@@ -2559,8 +2788,8 @@ static void overlay_refresh(unsigned int start_us, unsigned int budget_us)
 	unsigned int sw = ov->framebuf.width, sh = ov->framebuf.height;
 	unsigned int dw = ovr_dw, dh = ovr_dh;
 	unsigned int nbands = (sh + OVERLAY_BAND - 1) / OVERLAY_BAND;
-	unsigned int k, y, hash = 0, rows = 0;
-	int cached_sy = -1;
+	unsigned int k, y, i, n, rows = 0;
+	unsigned short at[ROWDMA_ROWS];
 #ifdef TIMING_PROBE
 	unsigned int tm_t0 = tm_now();
 #endif
@@ -2574,55 +2803,63 @@ static void overlay_refresh(unsigned int start_us, unsigned int budget_us)
 			overlay_pass++;
 		next_y = overlay_phase;
 
-		for (k = overlay_phase; k < nbands; k += OVERLAY_ROUND) {
+		/* (OVERLAY_BANDS / OVERLAY_ROUND rows: one batch.) */
+		for (k = overlay_phase, n = 0; k < nbands; k += OVERLAY_ROUND) {
 			unsigned int sy = k * OVERLAY_BAND + overlay_pass % OVERLAY_BAND;
 
 			if (overlay_band_on[k])
 				continue;
-			if (sy >= sh)
-				sy = sh - 1;
-			overlay_found[k] = overlay_read_row(ov, sy) >= 0 &&
-					   overlay_row_has_content(sw);
+			at[n] = k;
+			batch_rows[n++] = sy < sh ? sy : sh - 1;
+		}
+		overlay_batch_read(ov, n);
+		for (i = 0; i < n; i++) {
+			const unsigned int *row = overlay_batch_row(ov, i);
+
+			overlay_found[at[i]] = row && overlay_row_has_content(row, sw);
 		}
 	}
 	in_round = 0;
 
 	if (ovc_uid >= 0 && ovc_w == dw && ovc_h == dh && overlay_bands) {
-		for (y = next_y; y < dh; y += OVERLAY_ROUND) {
-			unsigned int sy = y * sh / dh;
+		for (y = next_y; y < dh; ) {
+			unsigned int max = overlay_batch_max();
 
-			k = sy / OVERLAY_BAND;
-			if (!overlay_band_on[k] || overlay_band_new[k])
-				continue;
-			if ((int)sy != cached_sy) {
-				if (rows >= OVERLAY_REFRESH_MIN &&
-				    (!uvc_frame_pending ||
-				     (unsigned int)ksceKernelGetSystemTimeWide() -
-				     start_us >= budget_us)) {
-					in_round = 1;
-					next_y = y;
-#ifdef TIMING_PROBE
-					tm_partial++;
-#endif
-					break;
-				}
-				rows++;
-				if (overlay_read_row(ov, sy) < 0) {
-					ovc_first[y] = OVC_EMPTY;
-					ovc_hash[y] = 0;
+			for (n = 0; y < dh && n < max; y += OVERLAY_ROUND) {
+				unsigned int sy = y * sh / dh;
+
+				k = sy / OVERLAY_BAND;
+				if (!overlay_band_on[k] || overlay_band_new[k])
 					continue;
-				}
-				cached_sy = sy;
-				hash = overlay_row_hash(sw);
+				/* Only to see whether they're still opaque. */
+				if (overlay_band_chip[k] &&
+				    (y / OVERLAY_ROUND + overlay_pass) % CHIP_ROUNDS)
+					continue;
+				at[n] = y;
+				batch_rows[n++] = sy;
 			}
-			if (hash == ovc_hash[y]) {
+			if (!n)
+				break;
+			if (rows >= OVERLAY_REFRESH_MIN &&
+			    (!uvc_frame_pending ||
+			     (unsigned int)ksceKernelGetSystemTimeWide() -
+			     start_us >= budget_us)) {
+				in_round = 1;
+				next_y = at[0];
 #ifdef TIMING_PROBE
-				tm_skipped++;
+				tm_partial++;
 #endif
-				continue;
+				break;
 			}
-			overlay_convert_row(y, dw);
-			ovc_hash[y] = hash;
+			rows += n;
+			overlay_batch_read(ov, n);
+			for (i = 0; i < n; i++)
+				if (!overlay_cache_row(overlay_batch_row(ov, i), at[i],
+						       sw, dw)) {
+#ifdef TIMING_PROBE
+					tm_skipped++;
+#endif
+				}
 		}
 	}
 #ifdef TIMING_PROBE
@@ -2654,7 +2891,7 @@ static void overlay_blend_direct(const SceDisplayFrameBufInfo *ov, unsigned char
 		if (sy >= sh)
 			sy = sh - 1;
 		overlay_found[k] = overlay_read_row(ov, sy) >= 0 &&
-				   overlay_row_has_content(sw);
+				   overlay_row_has_content(overlay_row, sw);
 	}
 	for (k = 0; k < nbands; k++) {
 		overlay_band_on[k] = overlay_found[k] ||
@@ -2680,7 +2917,7 @@ static void overlay_blend_direct(const SceDisplayFrameBufInfo *ov, unsigned char
 			if (overlay_read_row(ov, sy) < 0)
 				continue;
 			cached_sy = sy;
-			if (overlay_row_has_content(sw))
+			if (overlay_row_has_content(overlay_row, sw))
 				overlay_seen[sy / OVERLAY_BAND] = 1;
 		}
 		frow = (unsigned int *)(nv12 + y * dw);
@@ -2859,6 +3096,7 @@ static void planes_probe(int head, SceDisplayFrameBufInfo *capture, int *capture
 
 static int frame_cur;			/* the buffer sent last */
 static int frame2_failed;		/* no memory for the second one */
+static int rowdma_tried;		/* started, or not to be tried again */
 /* What a frame takes, for frame_ahead: the send (an average), preparing it
  * (follows a slower one at once, a faster one slowly). */
 static unsigned int frame_send_us, frame_prep_us;
@@ -2967,11 +3205,25 @@ static int frame_ahead(unsigned int sent_us)
 }
 
 #ifdef TIMING_PROBE
+/* The thread's run time, in us (checked 2026-12-13: all of a busy loop, none
+ * of a sleep). */
+static unsigned int tm_run(void)
+{
+	static SceKernelThreadInfo info;
+
+	memset(&info, 0, sizeof(info));
+	info.size = sizeof(info);
+	if (ksceKernelGetThreadInfo(ksceKernelGetThreadId(), &info) < 0)
+		return 0;
+	return (unsigned int)*(SceUInt64 *)&info.runClocks;
+}
+
 static void timing_line(void)
 {
 	static unsigned int last;
-	static char line[640];	/* too much for the thread's stack */
-	unsigned int now = tm_now(), n, i;
+	static char line[900];	/* too much for the thread's stack */
+	static unsigned int last_run;
+	unsigned int now = tm_now(), n, i, run;
 
 	if (!last) {
 		n = snprintf(line, sizeof(line), "%8u timing probe: per frame, average/max us\n",
@@ -2982,15 +3234,21 @@ static void timing_line(void)
 	}
 	if (now - last < 1000000 || !tm_frames)
 		return;
+	run = tm_run();
+	/* cpu: the overlay's share, without what the thread waited for (DMA,
+	 * IFTU); run: all the thread ran, the callbacks it served too. */
 	n = snprintf(line, sizeof(line),
-		"%8u %ux%u: %u frames in %u ms (%u ahead, %u late), %u bands, cpu %u us/s, "
+		"%8u %ux%u: %u frames in %u ms (%u ahead, %u late), %u bands, cpu %u us/s, run %u us/s, "
 		"2nd buffer %d (0x%08X), cache %d%s (0x%08X): "
 		"fb %u/%u csc %u/%u ovl %u/%u (conv %u comp %u; groups opaque %u mixed %u) "
-		"refresh %u (read %u, %u reads, %u same, %u cut short) send %u/%u idle %u all %u/%u\n",
+		"chip %u (%u bands) refresh %u (read %u, %u reads, %u same, %u cut short) "
+		"dma %s (0x%08X) %u batches setup %u wait %u after %u checks %u/%u/%u send %u/%u idle %u all %u/%u\n",
 		now / 1000, frame_w, frame_h,
 		tm_frames, (now - last) / 1000, tm_ahead, tm_late, overlay_bands,
-		(unsigned int)((unsigned long long)(tm_sum[TM_BG] + tm_sum[TM_OVL] + tm_sum[TM_FB]) *
+		(unsigned int)((unsigned long long)(tm_sum[TM_BG] + tm_sum[TM_OVL] + tm_sum[TM_FB] -
+						    tm_dma_wait - tm_sum[TM_CHIP]) *
 			       1000 / ((now - last) / 1000)),
+		(unsigned int)((unsigned long long)(run - last_run) * 1000 / ((now - last) / 1000)),
 		frame_bufs[1].uid >= 0, tm_err2,
 		ovc_uid >= 0 ? (int)ovc_w : -1, ovc_failed ? " failed" : "", ovc_err,
 		tm_sum[TM_FB] / tm_frames, tm_max[TM_FB],
@@ -2998,8 +3256,12 @@ static void timing_line(void)
 		tm_sum[TM_OVL] / tm_frames, tm_max[TM_OVL],
 		tm_sum[TM_CONV] / tm_frames, tm_sum[TM_COMP] / tm_frames,
 		tm_opaque / tm_frames, tm_mixed / tm_frames,
+		tm_sum[TM_CHIP] / tm_frames, tm_chip_bands / tm_frames,
 		tm_sum[TM_BG] / tm_frames, tm_sum[TM_READ] / tm_frames,
 		tm_reads / tm_frames, tm_skipped / tm_frames, tm_partial,
+		rowdma_ready() ? "on" : "off", tm_dma_err, tm_batches,
+		tm_dma_setup / tm_frames, tm_dma_wait / tm_frames, tm_dma_after / tm_frames,
+		tm_dma_checks / 64, tm_dma_differ, tm_dma_wrong,
 		tm_sum[TM_SEND] / tm_frames, tm_max[TM_SEND],
 		tm_sum[TM_IDLE] / tm_frames, tm_sum[TM_ALL] / tm_frames, tm_max[TM_ALL]);
 	if (n > sizeof(line) - 1)
@@ -3009,6 +3271,8 @@ static void timing_line(void)
 		tm_sum[i] = tm_max[i] = 0;
 	tm_frames = tm_reads = tm_opaque = tm_mixed = 0;
 	tm_ahead = tm_late = tm_skipped = tm_partial = 0;
+	tm_batches = tm_chip_bands = tm_dma_setup = tm_dma_wait = tm_dma_after = 0;
+	last_run = run;
 	last = tm_now();
 }
 #endif
@@ -3052,6 +3316,14 @@ static int send_frame(void)
 			return ret;
 		frame_cur = 0;
 		frame_send_us = frame_prep_us = 0;
+	}
+
+	if (!rowdma_tried) {
+		rowdma_tried = 1;
+		ret = rowdma_start();
+#ifdef TIMING_PROBE
+		tm_dma_err = ret;
+#endif
 	}
 
 	buf = &frame_bufs[!frame_cur];
@@ -3646,10 +3918,11 @@ static int uvc_thread(SceSize args, void *argp)
 			was_streaming = streaming;
 		}
 
-		/* The second frame buffer goes about 5 s after the video. */
+		/* The second frame buffer and the overlay's DMA go about 5 s
+		 * after the video. */
 		if (stream)
 			last_stream = now;
-		else if (frame_bufs[1].uid >= 0 && !uvc_frame_pending &&
+		else if ((frame_bufs[1].uid >= 0 || rowdma_tried) && !uvc_frame_pending &&
 			 now - last_stream >= 5 * 1000 * 1000)
 			uvc_frame2_term();
 
@@ -3922,6 +4195,9 @@ static void uvc_frame2_term(void)
 	frame_buf_free(&frame_bufs[1]);
 	frame_cur = 0;
 	frame2_failed = 0;
+	rowdma_stop();
+	rowdma_tried = 0;
+	chip_failed = 0;
 }
 
 static int uvc_frame_term()

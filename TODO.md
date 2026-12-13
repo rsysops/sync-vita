@@ -17,20 +17,18 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
 
 ## Video
 
-- **The overlay's cost on core 0.** With the next frame prepared while the
-  current one is sent (`frame_ahead` in `main.c`, 2026-12-12), the capture
-  runs at 58 frames/s with the keyboard or the volume bar up, and 60
-  without; but the plugin then takes 663 and 378 ms of core 0 a second, as
-  before. A game that barely keeps 60 feels it while an overlay shows:
-  System Shock 58.7 with the volume bar, 60 without a capture or without an
-  overlay. What's left per frame with the keyboard
-  (`./build-vita.sh TIMING=1`): blending 6.4 ms, mostly memory, and reading
-  the shell's rows 4.3 (49 MB/s, through `ksceKernelCopyFromUserProc`).
-  Lead: reading them by DMA from their physical address
-  (`SceDisplayFrameBufInfo.paddr`, `ksceKernelDmaOp*` as in `speaker.c`),
-  without the CPU. Reading more rows per frame would also remove the thin
-  stripes while a pressed key's bubble fades. Tried, no gain: the second
-  frame buffer in cached memory.
+- **The blend of see-through overlays, on core 0.** Since 2026-12-13 the rows
+  are read by DMA and the opaque bands drawn by the conversion chip: the
+  keyboard takes 119 ms of core 0 a second (657 before), the volume bar still
+  302 (378 before), nearly all of it blending
+  ([docs/PERFORMANCE.md](docs/PERFORMANCE.md#the-systems-overlay)). Its
+  3.9 ms a frame are mostly reads and writes of the frame's uncached memory.
+  Leads:
+  - Copying the frame's rows under the overlay to cached memory and back by
+    DMA (`rowdma.c` does one way), and blending there.
+  - The chip for rectangles narrower than the screen: it puts the chroma on
+    the wrong rows (the destination's `leftover_stride`, perhaps halved for
+    the chroma). And at 896x504 and 864x488, where it would have to scale.
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 

@@ -282,15 +282,38 @@ second picture, which the plugin has to read and blend itself.
 | overlay kept converted in cached memory, a part read again each frame | 39 | 41 | c2ffc2b |
 | the next frame is prepared while one is sent | 58 | 58 | a7dacde |
 
-- **Where the time goes,** per frame with the keyboard: 6.4 ms to blend,
-  mostly memory, and 4.3 to read. The system's picture is in video memory,
-  read at 49 MB/s whatever the size of the reads.
-- **It costs the game some time:** 663 ms of core 0 a second with the
-  keyboard, 378 with the volume bar. A game that barely keeps 60 feels it:
-  System Shock ran at 58.7 with the volume bar up during a capture, and at 60
-  without the bar or without a capture. A lead is in [TODO.md](../TODO.md).
-- **A change takes about 0.1 s to show whole** (6 frames), which is why a
-  key's bubble fades in thin stripes.
+The work runs on core 0, which a game uses too. Its cost there, at 960x544
+(2026-12-13):
+
+| ms of core 0 a second | keyboard | volume bar | no overlay |
+|---|---|---|---|
+| everything on the CPU | 657 | 378 | 60 |
+| rows read by DMA, opaque bands drawn by the conversion chip | 119 | 302 | 26 |
+
+- **Reading by DMA.** The system's picture is in video memory, which the CPU
+  reads at 49 MB/s whatever the size of the reads: 2.7 ms for 32 rows. A DMA
+  copies them in 0.2 to 0.3 ms while the thread sleeps. What cost then was
+  cleaning the caches around the copy, nearly as much as the CPU's read; going
+  through the L2 cache (coherent copy) leaves only L1 to invalidate. All three
+  controllers tried copy right: DMAC2/3 is the fastest, DMAC0/1 close, DMAC4
+  about half as fast.
+- **The chip draws what is opaque** from one side of the screen to the other:
+  30 of the keyboard's 33 bands, in 0.9 ms with the CPU free, against 5.9 ms of
+  blending. Only at 960x544. With a narrower rectangle the chip puts the
+  colours on the wrong rows (the brightness is right). It draws the overlay as
+  it is at that moment, so each band's opacity is checked just before.
+- **In a game:** System Shock had run at 58.7 with the volume bar up during a
+  capture, 60 without. Since the change it held 60.0 with the bar up (56 s, its
+  own log), but standing at a light spot, perhaps not the same one: whether a
+  heavier place still loses frames isn't measured.
+- **What is left** is the blend of see-through parts: 3.9 ms a frame for the
+  volume bar, nearly all of it reading and writing the frame's memory. At
+  896x504 and 864x488 the CPU also blends the keyboard (485 and 453 ms a
+  second).
+- **A change takes up to 0.1 s to show whole** (6 frames) where the CPU blends,
+  hence thin stripes as a key's bubble fades above the keyboard. What the chip
+  draws changes at once. Reading twice as often would cost the volume bar most
+  of what the DMA saved (an estimate).
 
 ## Capture: sound
 

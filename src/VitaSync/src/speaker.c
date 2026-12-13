@@ -23,11 +23,7 @@
 #include <string.h>
 #include "speaker.h"
 #include "sceaudio.h"
-
-/* The firmware takes the timeout by value; vitasdk declares a pointer. Same
- * import, with the signature the firmware expects. */
-int speaker_dma_sync(SceKernelDmaOpId op, int mode, SceUInt32 timeout_us,
-		     SceKernelDmaOpTag **error_tag) __asm__("ksceKernelDmaOpSync");
+#include "dmaop.h"
 
 #define BLOCK_BYTES	2048u	/* 512 stereo 16-bit frames */
 #define TAIL_BYTES	128u	/* the last burst, sent with the end flag */
@@ -164,7 +160,7 @@ int speaker_write(const void *block)
 	ret = ksceKernelDmaOpEnQueue(op);
 	if (ret < 0)
 		return ret;
-	ret = speaker_dma_sync(op, SCE_KERNEL_DMA_OP_SYNC_TIMED_WAIT, WRITE_TIMEOUT_US, NULL);
+	ret = dma_op_sync(op, SCE_KERNEL_DMA_OP_SYNC_TIMED_WAIT, WRITE_TIMEOUT_US, NULL);
 	if (ret < 0)
 		return ret;
 	pending = 0;

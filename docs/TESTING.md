@@ -1089,8 +1089,10 @@ Commits: the menu's (cast protocol 9).
 - **Video:** about 60 frames/s at every size; at 960x544 with the system's
   overlay in the picture, about 58 (keyboard or volume bar). A game that
   barely keeps 60 may lose a frame or two a second while an overlay shows
-  during a capture (System Shock: 58.7 with the volume bar up). An overlay's
-  fade (a pressed key's bubble) shows as thin stripes for about 0.1 s. One HID receive error
+  during a capture (System Shock: 58.7 with the volume bar up, before the DMA
+  reads of 2026-12-13; 60.0 since, but at a light spot). An overlay's
+  fade (a pressed key's bubble) shows as thin stripes for about 0.1 s, but
+  not on the keyboard itself at 960x544. One HID receive error
   per detach.
 - **VitaShell's USB transfer** stops the plugin; closing it brings the
   plugin back by itself about 5 s later, with no reboot. Twice (2026-11-25)
@@ -1126,6 +1128,7 @@ Commits: the menu's (cast protocol 9).
 
 | changed | tests |
 |---|---|
+| `src/VitaSync/src/rowdma.c`, the overlay in `main.c` | V1, V2, I1, I8, and `watch start --audio` at 896x504 and 960x544 with the keyboard, then the volume bar up: right pictures, no underrun |
 | `src/VitaSync/src/main.c`: USB, video, input, retake | B1, B5, V1 to V5, I1 to I3, I5 to I8, Y4, the quick pass |
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |

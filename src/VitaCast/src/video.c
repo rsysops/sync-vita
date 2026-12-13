@@ -150,7 +150,7 @@ static void show_picture(uint64_t pts)
 		stats.shown++;
 	}
 	show(fb_next);
-	timing_shown(pts, replaced, waited);
+	timing_shown(pts, replaced, waited, fb[shown_idx], FB_PITCH);
 }
 
 int video_init(unsigned int ref_frames, const char **what)

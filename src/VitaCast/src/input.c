@@ -12,6 +12,7 @@
 #include "live.h"
 #include "log.h"
 #include "menu.h"
+#include "timing.h"
 
 #define TICK_US		(4 * 1000)
 /* A press, tap or long press lasts at least this long (16 ms): the plugin
@@ -850,7 +851,7 @@ static void read_controls(struct vsc_input *in)
 	}
 	mouse_was = b.mouse;
 
-	in->pad.buttons = b.pad;
+	in->pad.buttons = b.pad | timing_buttons();
 	in->pad.hat = hat(b.hat_dirs);
 	in->keyboard.mods = b.mods;
 	memcpy(in->keyboard.keys, b.keys, sizeof(b.keys));

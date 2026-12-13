@@ -37,10 +37,37 @@ static uint64_t period_start;
 /* When the display last started a vblank, low 32 bits of the process time:
  * a 64-bit value isn't written at once. */
 static volatile uint32_t vblank_at;
-static SceUID vblank_thread = -1;
-/* A report, for that thread to write. */
+static SceUID vblank_thread = -1, log_thread = -1;
+/* A report, for log_thread to write. */
 static char lines[4][256];
 static volatile int lines_ready;
+
+/* testing/loop_latency.py's marker: a square in the picture's top left
+ * corner, one half white and the other black, then the other way round.
+ * Two opposite halves, so that no ordinary picture is taken for it. */
+#define MARKER_Y	32
+#define MARKER_LEFT_X	16
+#define MARKER_RIGHT_X	48
+#define MARKER_WHITE	180
+#define MARKER_BLACK	75
+#define MARKER_BUTTON	(1u << 2)	/* BTN_C */
+
+static volatile uint16_t marker_set;	/* for the picture set last */
+static volatile uint16_t marker_seen;	/* for the one on screen */
+
+static uint16_t marker_read(const uint32_t *pixels, unsigned int pitch)
+{
+	const uint32_t *line = pixels + MARKER_Y * pitch;
+	unsigned int left = (line[MARKER_LEFT_X] >> 8) & 0xFF;	/* green */
+	unsigned int right = (line[MARKER_RIGHT_X] >> 8) & 0xFF;
+
+	return left > MARKER_WHITE && right < MARKER_BLACK ? MARKER_BUTTON : 0;
+}
+
+uint16_t timing_buttons(void)
+{
+	return marker_seen;
+}
 
 static int vblank_main(SceSize args, void *argp)
 {
@@ -49,6 +76,17 @@ static int vblank_main(SceSize args, void *argp)
 	for (;;) {		/* the app's exit ends it */
 		sceDisplayWaitVblankStart();
 		vblank_at = (uint32_t)now_us();
+		marker_seen = marker_set;	/* it has just reached the screen */
+	}
+	return 0;
+}
+
+static int log_main(SceSize args, void *argp)
+{
+	(void)args;
+	(void)argp;
+	for (;;) {
+		sceKernelDelayThread(100 * 1000);
 		if (lines_ready) {
 			/* Not from the decoder: the memory card can keep a
 			 * write waiting for longer than its queue lasts. */
@@ -76,6 +114,10 @@ void timing_taken(unsigned int slot, uint64_t pts, unsigned int waiting)
 						      0x1000, 0, 0, NULL);
 		if (vblank_thread >= 0)
 			sceKernelStartThread(vblank_thread, 0, NULL);
+		log_thread = sceKernelCreateThread("vsc_timing_log", log_main, 100,
+						   0x1000, 0, 0, NULL);
+		if (log_thread >= 0)
+			sceKernelStartThread(log_thread, 0, NULL);
 		period_start = now_us();
 	}
 	{
@@ -156,12 +198,14 @@ static struct {
 	int64_t us[STEPS];
 } last;
 
-void timing_shown(uint64_t pts, int replaced, unsigned int waited)
+void timing_shown(uint64_t pts, int replaced, unsigned int waited,
+		  const void *pixels, unsigned int pitch)
 {
 	uint64_t now = now_us(), shown_at;
 	uint32_t since = (uint32_t)now - vblank_at;
 	int i;
 
+	marker_set = marker_read(pixels, pitch);
 	if (last.valid && !replaced) {
 		st.pictures++;
 		for (i = 0; i < STEPS; i++)

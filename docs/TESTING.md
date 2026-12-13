@@ -1048,6 +1048,11 @@ Commits: this test's own.
     `DIR/counter.html` in a browser, cast the screen, and film the PC's
     screen and the Vita together for 10 s, or photograph them about 12
     times. The lag is the PC's number minus the Vita's.
+  - **The whole and back, automatic:** with the same TIMING=1 app open and no
+    cast running, `testing/loop_latency.py --screen`, then without `--screen`.
+    It takes cast start's `--encoder`, `--fps`, `--qp` and `--bitrate`, opens no
+    window without `--screen`, and needs nobody. Around 100 ms with the screen and
+    70 without, no more than a few flips unanswered.
 - **Pass:** the PC's part under 70 ms (median); on the Vita, the decoder
   back to 2 pictures within a second or so of taking more, the total under
   75 ms on average, at least 57 pictures a second.

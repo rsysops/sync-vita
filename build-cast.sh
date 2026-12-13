@@ -6,7 +6,8 @@
 # version, with "-dev" unless RELEASE=1 (release.sh).
 #
 #   ./build-cast.sh TIMING=1   test only: logs where each picture's time goes
-#                              (src/VitaCast/src/timing.h)
+#                              (src/VitaCast/src/timing.h), and answers
+#                              testing/loop_latency.py
 set -euo pipefail
 
 cd "$(dirname "$0")"

@@ -30,6 +30,7 @@ screen and sound on the PC (`watch`, `record`).
 | | figure | how it is known |
 |---|---|---|
 | Cast: picture's lag, PC's screen | about 110 ms | sum of measured steps and one estimate (USB) |
+| Cast: there and back, PC's screen to a button received on it | 97 to 106 ms, about 8 more for a real button | measured by `testing/loop_latency.py` ([there and back](#there-and-back)) |
 | Cast: picture rate, PC's screen | 59.4 frames/s over a minute | measured (C11) |
 | Cast: sound after the picture, PC's screen | 2 to 26 ms | measured (C27) |
 | Cast: back to a good picture after a loss | 25 to 216 ms | measured (C25) |
@@ -95,6 +96,31 @@ soon as it comes.
   (4 to 9), then scaling and encoding.
 - **On the Vita,** today's column was measured on a 60 fps video: 61 ms in
   all, against 75 for 13430eb on the same video.
+
+### There and back
+
+Measured on 2026-12-13 on the laptop (X11) by `testing/loop_latency.py`: a marker
+flips in the picture, the app's test build presses a button when that picture
+reaches the Vita's screen, and the PC times the button's return. Two runs of 120
+flips each, medians:
+
+| | x264 | VAAPI, `--qp 24` |
+|---|---|---|
+| The PC's screen, 60 pictures a second | 99 and 97 ms (106 in a first try) | 105 and 96 |
+| The PC's screen, 30 a second | 130 and 131 | 163 and 163 |
+| Pictures made by the script, 60 a second | 70 and 69 | 64 and 64 |
+| Pictures made by the script, 30 a second | 102 and 103 | 92 and 93 |
+
+- **The way back is a few milliseconds of it.** A real button adds 8 ms on average
+  (up to 17), as the Vita reads its buttons once per refresh; the marker skips that.
+- **The screen costs about 30 ms** more than pictures handed straight to ffmpeg: the
+  compositor, the wait for the next grab, and the copy.
+- **30 pictures a second is slower,** by 32 ms with x264 and by 60 with VAAPI. The
+  decoder keeps 2 pictures whatever their rate: 33 ms at 60 a second, 67 at 30.
+- **VAAPI gains 5 ms on pictures made by the script, and nothing on the screen,**
+  although the PC's part is about 18 ms shorter. The decoder then keeps 3 pictures,
+  not 2 (50 ms instead of 34 in the app's log), which takes the gain back. Why isn't
+  known; with evenly spaced pictures it keeps 2. See [TODO.md](../TODO.md).
 
 ### What helped
 
@@ -354,7 +380,11 @@ The work runs on core 0, which a game uses too. Its cost there, at 960x544
 - Motion comes 125 times a second (the Vita has a new value every 8 ms). A
   real DualShock 4 on USB sends 250.
 
-The delay from a button on the Vita to the PC was never measured.
+**A button's way to the PC during a cast: 12 ms** (median of 200 presses, 5 % under
+4, 5 % over 19; laptop, 2026-12-13). The plugin presses TRIANGLE at random moments;
+the time runs from the PC writing that order to the gamepad's report coming back, so
+it includes the order's trip to the Vita. Most of it is the wait for the Vita's next
+reading of its buttons. A real button's own electronics aren't in it.
 
 ## Files and raw USB speed
 
@@ -387,7 +417,7 @@ The kernel has little memory to spare, and that shaped the plugin:
   captures 57 frames/s at 960x544, where the laptop gets 59, for a reason not found
   yet.
 - The whole lag of today's cast by camera: only 13430eb was filmed.
-- A button or a touch on the Vita, to the PC.
+- A touch on the Vita, to the PC, and a button's own electronics.
 - How late a capture is when watched live on the PC.
 - The sound's own lag in a cast. It follows the picture's to within about
   26 ms.
@@ -400,6 +430,7 @@ The kernel has little memory to spare, and that shaped the plugin:
 | The PC's part of the cast's lag | `testing/cast_latency.py pc` | [C27](TESTING.md#c27-the-pictures-lag-measured-semi) |
 | The Vita's part | `./build-cast.sh TIMING=1`, then the app's log | C27 |
 | The whole lag, by camera | `testing/cast_latency.py counter DIR` | C27 |
+| The whole lag and the button's return, without a person | `./build-cast.sh TIMING=1`, then `testing/loop_latency.py` | C27 |
 | A cast's sound against its picture | `testing/av_offset.py` | C10 |
 | A cast's losses and rates | `vitactl.py status` | C2, C11, C25 |
 | The raw speed to the Vita | `vitactl.py cast --bench` | C1 |

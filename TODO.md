@@ -31,9 +31,9 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
     the chroma). And at 896x504 and 864x488, where it would have to scale.
 - **960x544 falls just short of 60 frames/s:** 58.8 on the laptop, 57.2 on a
   second PC, on a USB hub or not (30 s recordings with sound, same plugin build).
-  Each frame seems to take slightly longer to send than 60 a second allows. Why
-  the second PC is slower isn't known; next, ffmpeg 6 there
-  ([docs/HARDWARE.md](docs/HARDWARE.md), H3).
+  Each frame seems to take slightly longer to send than 60 a second allows. The
+  second PC's USB controller or its kernel makes it slower, not its ffmpeg
+  ([docs/HARDWARE.md](docs/HARDWARE.md), H1 and H3).
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 
@@ -155,6 +155,11 @@ and wheel. Still to do:
   80 ms since 2026-12-12, 160 for a file (measured on the speaker, tests
   C27 and C10). A headset adds its own delay; a per-output
   setting, or a hint in `status`, could help.
+- **A file's sound is about 130 ms late with ffmpeg 9** (2026-12-13, test C10 on a
+  second PC). With ffmpeg 6.1 it left 160 ms before the picture, which
+  `CAST_AV_OFFSET_FILE_MS` makes up for; with 9.0 only 25 ms. `--av-offset 30`
+  puts it right. The default should follow ffmpeg's version; 7 and 8 are to be
+  measured ([docs/HARDWARE.md](docs/HARDWARE.md#h4-a-cast-without-the-screen)).
 - **What's left of the picture's lag**, about 110 ms since 2026-12-12.
   [docs/PERFORMANCE.md](docs/PERFORMANCE.md#cast-the-pictures-lag) has the
   split and what was tried. Leads left:

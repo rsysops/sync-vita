@@ -229,7 +229,9 @@ background (5 times).
 
 ffmpeg has no command for this. The trick: a filter command shifts the
 timestamps by 3 ms, and `-force_key_frames` makes a keyframe of the first
-shifted picture. It needs ffmpeg 6.1 or newer.
+shifted picture. It needs ffmpeg 6.1 or newer. ffmpeg 9 also needs
+`-stats_period 0.05`, without which a keyframe took up to 669 ms
+([HARDWARE.md](HARDWARE.md#h4-a-cast-without-the-screen)).
 
 ## Cast: sound
 
@@ -378,7 +380,7 @@ The kernel has little memory to spare, and that shaped the plugin:
 
 ## Not measured yet
 
-- Other PCs: only the capture, once, on a second one
+- Other PCs: only the capture and the cast of a file, on a second one
   ([HARDWARE.md](HARDWARE.md#results-so-far)). It got 57 frames/s at 960x544,
   where the laptop gets 59, for a reason not found yet.
 - The whole lag of today's cast by camera: only 13430eb was filmed.

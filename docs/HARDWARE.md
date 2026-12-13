@@ -66,7 +66,8 @@ on 2026-12-13.
 | `push` | 10.5 MB/s | 8.1 (a 32 MiB file) | 7.6 (the same file) |
 | `pull` | 15 MB/s | 14.6 (the same file) | 14.7 (the same file) |
 | Input (swipes, taps, volume buttons) | works | works | not tried |
-| Cast | works | not tried | not tried |
+| Cast of a file or the test pattern | works | not tried | works, see [H4](#h4-a-cast-without-the-screen) |
+| Cast of the screen | works | can't yet | can't yet |
 
 The hub's ports tried were `1-6.1` and `1-6.3`; the direct one, `5-2`, belongs to
 the processor. H1's figures (the direct port, and the laptop at 960x544) are three
@@ -88,9 +89,13 @@ in directly.
   without sound: about 16.9 ms on the laptop and 17.4 on the desktop), rather
   than like USB stalling now and then. This size is the only one that fills USB
   (47 MB/s), so a small difference in speed shows.
-- **Why the desktop is slower isn't known.** The controller (both tried are
-  AMD's), the kernel and ffmpeg still differ (H3).
+- **ffmpeg isn't the cause either** (H3): 6.1.1 and 9.0.2 give the same rate on the
+  desktop.
+- **Why the desktop is slower isn't known.** The USB controller (both tried are
+  AMD's) and the kernel are left.
 - **The file speeds aren't comparable yet:** the files weren't the same.
+- **A cast's sound comes about 130 ms after the picture with ffmpeg 9,** when
+  casting a file, unless `--av-offset 30` is given (H4).
 - **ffmpeg 9 no longer has ALSA's `-channels` option,** so `watch start --audio`
   failed on the desktop until `vitactl.py` stopped using it.
 
@@ -117,8 +122,8 @@ The order matters: H1 first, since a slow port would spoil what follows.
 |---|---|---|---|
 | [H1](#h1-the-usb-port) | hub or direct port | desktop, then laptop | done (2026-12-13): no difference on the desktop; the laptop is 1.6 frames/s faster |
 | [H2](#h2-x11-or-wayland) | X11 or Wayland | laptop | to do |
-| [H3](#h3-ffmpeg-6-or-9) | ffmpeg 6 or 9 | desktop | to do, next |
-| [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | to do |
+| [H3](#h3-ffmpeg-6-or-9) | ffmpeg 6 or 9 | desktop | capture done (2026-12-13): no difference. For the cast, see H4 |
+| [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | desktop done (2026-12-13): works, two differences with ffmpeg 9. The file's minute to do on the laptop |
 | [H5](#h5-x264-or-vaapi) | x264 or VAAPI | both | to do |
 | [H6](#h6-the-cast-of-the-screen) | the two PCs, casting the screen | both | blocked: no Wayland grab |
 
@@ -188,17 +193,31 @@ session on the login screen; `echo $XDG_SESSION_TYPE` says which one runs.
 
 ### H3. ffmpeg 6 or 9
 
-On the desktop, on one port. An ffmpeg 6.1 in a container
-(`distrobox create --image ubuntu:24.04`) runs against the same kernel and USB.
-`vitactl.py` runs inside too, and must see `/dev/video*`, the sound card and
-`/dev/hidraw*`.
+The question: is ffmpeg 9 why the desktop gives 57 frames/s at 960x544? **No**
+(2026-12-13, on the direct port, with sound, two recordings of 30 s a turn):
 
-- **Do:** H1's loop at 960x544 only, then the test pattern (C2), with each
-  version. Compare the processor time of `watch`'s ffmpeg over 60 s too.
-- **What to look for:** 57.2 frames/s with sound today, against the laptop's 58.8.
-  If ffmpeg 6.1 changes nothing, the controller and the kernel are left: starting
-  the desktop on a Linux Mint live USB stick would tell them apart, as it brings
-  the laptop's system to the desktop's hardware.
+| | 1st turn | 2nd turn | processor, of one core |
+|---|---|---|---|
+| ffmpeg 6.1.1 (the laptop's own build) | 57.3 and 57.3 | 57.3 and 57.3 | 21 % |
+| ffmpeg 9.0.2 | 57.2 and 57.3 | 57.3 and 57.3 | 22 % |
+
+The frames go missing in the same way with both, 1 in 21. Encoding has no part in
+it: ffmpeg 9 only receiving the video gives 57 too. The Vita was on its lock
+screen, so the sound was silent.
+
+ffmpeg 6.1 ran in a container, against the desktop's own kernel and USB.
+`vitactl.py` runs inside too, and sees the Vita without more setting up:
+
+```bash
+distrobox create --yes --name vitasync-ffmpeg6 --image docker.io/library/ubuntu:24.04
+distrobox enter vitasync-ffmpeg6 -- sudo apt-get update
+distrobox enter vitasync-ffmpeg6 -- sudo apt-get install -y ffmpeg python3 alsa-utils
+distrobox enter vitasync-ffmpeg6 -- python3 ~/vitasync-test/src/linux/vitactl.py status
+```
+
+- **To go further:** starting the desktop on a Linux Mint live USB stick would tell
+  the controller and the kernel apart, as it brings the laptop's system to the
+  desktop's hardware. At stake are 1.6 frames/s, at this size only.
 - **On the laptop too,** after any change to an ffmpeg command: the same line has
   to work with both versions.
 - **Record:** rates, processor time, any warning in
@@ -207,6 +226,42 @@ On the desktop, on one port. An ffmpeg 6.1 in a container
 ### H4. A cast without the screen
 
 Casting a file or the test pattern needs no X11, so both PCs can do it today.
+
+**On the desktop** (2026-12-13, direct port, ffmpeg 9.0.2, plugin and app
+2.0.0-dev), against the laptop's known figures:
+
+| | laptop | desktop |
+|---|---|---|
+| C1, the link | 38 MB/s | 43.7 MB/s |
+| C2, the test pattern | pass | pass: 57.8 pictures shown a second, no error |
+| C3, stop and start | pass | pass |
+| C9, the sound | pass | pass |
+| **C10, sound after the picture** | -19 to -10 ms | **fail: 127 to 148 ms** (3 runs) |
+| **C25, a keyframe after a loss** | 25 to 216 ms | **fail: up to 669 ms** (3 runs); **pass since the fix: 66 to 318 ms** (2 runs) |
+| A 1080p60 H.264 file for a minute | to do | 60.0 pictures shown a second, no error, no underrun |
+| ffmpeg's processor time meanwhile | to do | 69 % of a core |
+
+Both failures were then measured on the cast's ffmpeg command alone, without the
+Vita, on each PC:
+
+| | laptop, ffmpeg 6.1.1 | desktop, ffmpeg 9.0.2 |
+|---|---|---|
+| A file's sound leaves ffmpeg before its picture by | 160 ms | 25 ms |
+| A keyframe comes after the request, at most | 140 ms | 522 ms |
+| The same with `-stats_period 0.05` | 141 ms | 317 ms |
+
+- **Keyframes: fixed.** ffmpeg 9 reads the requests once per "stats period", half
+  a second by default. `cast_ffmpeg_cmd` now sets it to 0.05 s, which changes
+  nothing for ffmpeg 6.1.
+- **Sound: not fixed yet** ([TODO.md](../TODO.md)). `vitactl.py` holds a file's
+  sound back 160 ms, to make up for the lead it had with ffmpeg 6. Meanwhile, with
+  ffmpeg 9, cast a file with `--av-offset 30`: the sound then comes 1 to 13 ms
+  after the picture (4 starts), without an underrun over a minute.
+- **The version or the PC?** Both changed at once here. The half second is
+  ffmpeg's own default, so the keyframes are down to the version. For the sound,
+  it is the likely cause, not a proven one. Versions 7 and 8 weren't tried.
+
+To run it again, or on another PC:
 
 - **Do:** VitaSync Cast open on the Vita. C1, C2, C3, C9, C10 and C25, then one
   minute of the same 60 fps H.264 file on each PC, with `vitactl.py status`

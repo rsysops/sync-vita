@@ -29,7 +29,7 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "linux"))
 import vitactl  # noqa: E402
 
-WIN_W, WIN_H = 800, 450
+WIN_W, WIN_H = 800, 450     # on a screen 1920 wide; as much of any other
 NOISE_S = 0.15          # how long the noise stays
 BLACK_S = (0.45, 0.75)  # then black, for a random time: under 2 flashes a second
 FOUND_S = 0.4           # later than this, the access unit isn't the flash's
@@ -91,9 +91,11 @@ class Flasher:
             raise SystemExit("no X11 display")
         s = x.XDefaultScreen(d)
         depth = x.XDefaultDepth(d, s)
+        share = x.XDisplayWidth(d, s) / 1920
+        w, h = self.w, self.h = round(WIN_W * share), round(WIN_H * share)
         self.win = x.XCreateSimpleWindow(
-            d, x.XDefaultRootWindow(d), (x.XDisplayWidth(d, s) - WIN_W) // 2,
-            (x.XDisplayHeight(d, s) - WIN_H) // 2, WIN_W, WIN_H, 0, 0, 0)
+            d, x.XDefaultRootWindow(d), (x.XDisplayWidth(d, s) - w) // 2,
+            (x.XDisplayHeight(d, s) - h) // 2, w, h, 0, 0, 0)
 
         class Attributes(ctypes.Structure):     # XSetWindowAttributes
             _fields_ = [("background_pixmap", ulong), ("background_pixel", ulong),
@@ -107,17 +109,17 @@ class Flasher:
         a = Attributes(override_redirect=1)
         x.XChangeWindowAttributes(d, self.win, 1 << 9, ctypes.byref(a))
         self.gc = x.XCreateGC(d, self.win, 0, None)
-        self.pixels = ctypes.create_string_buffer(random.Random(1).randbytes(WIN_W * WIN_H * 4))
+        self.pixels = ctypes.create_string_buffer(random.Random(1).randbytes(w * h * 4))
         img = x.XCreateImage(d, x.XDefaultVisual(d, s), depth, 2, 0, self.pixels,
-                             WIN_W, WIN_H, 32, 0)       # 2: ZPixmap
-        self.noise = x.XCreatePixmap(d, self.win, WIN_W, WIN_H, depth)
-        x.XPutImage(d, self.noise, self.gc, img, 0, 0, 0, 0, WIN_W, WIN_H)
+                             w, h, 32, 0)       # 2: ZPixmap
+        self.noise = x.XCreatePixmap(d, self.win, w, h, depth)
+        x.XPutImage(d, self.noise, self.gc, img, 0, 0, 0, 0, w, h)
         x.XMapRaised(d, self.win)
         x.XSync(d, 0)
 
     def flash(self):
         t = time.monotonic()
-        self.x.XCopyArea(self.d, self.noise, self.win, self.gc, 0, 0, WIN_W, WIN_H, 0, 0)
+        self.x.XCopyArea(self.d, self.noise, self.win, self.gc, 0, 0, self.w, self.h, 0, 0)
         self.x.XSync(self.d, 0)
         return t
 
@@ -187,12 +189,18 @@ def match(flashes, units):
 def measure_pc(encoder="x264", sound=True, count=60):
     """{delays_ms, flashes, units_per_s, units}: the sound is the PC's own
     output (--also-local), so no output is made or switched."""
+    grab = None
+    if vitactl.on_wayland():
+        grab = vitactl.WaylandGrab(FPS)
+        grab.wait_ready()
     cmd = vitactl.cast_ffmpeg_cmd(None, FPS, BITRATE, encoder,
-                                  key_requests=vitactl.ffmpeg_takes_key_requests())
+                                  key_requests=vitactl.ffmpeg_takes_key_requests(),
+                                  screen_fd=grab.video if grab else None)
     flasher = Flasher()
     stop, units, flashes = threading.Event(), [], []
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL)
+                            stderr=subprocess.DEVNULL,
+                            pass_fds=(grab.video,) if grab else ())
     sound_proc = subprocess.Popen(vitactl.cast_sound_cmd(True), stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL) if sound else None
@@ -215,6 +223,8 @@ def measure_pc(encoder="x264", sound=True, count=60):
             if p:
                 p.kill()
                 p.wait()
+        if grab:
+            grab.stop()
         flasher.close()
     return {"delays_ms": [d * 1000 for d in match(flashes, units)], "flashes": count,
             "units_per_s": rate, "units": units}

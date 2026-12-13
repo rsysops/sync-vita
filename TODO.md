@@ -166,10 +166,12 @@ and wheel. Still to do:
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.
-- **Wayland** (tried 2026-12-13, [docs/HARDWARE.md](docs/HARDWARE.md#h2-x11-or-wayland)).
-  Casting a file works, as do the controls. Left to do:
-  - Grabbing a Wayland screen (the desktop's ScreenCast portal and PipeWire).
-  - Touches on an area of the screen need `xinput` (X11).
+- **Wayland:** casting the whole screen works on KDE
+  ([docs/HARDWARE.md](docs/HARDWARE.md#h6-the-cast-of-the-screen)). Left to do:
+  - An area of the screen, or a single window: touches are put on an area with
+    `xinput` (X11). KWin may do it through its D-Bus settings for a touchscreen.
+  - Cinnamon: its portal has no ScreenCast. Try again when Mint adds it.
+  - GNOME and several screens: not tried.
 - **The Vita's keyboard** (target KEYBOARD) hides the PC's picture while
   it shows (the dialog covers the screen; the picture behind is frozen).
   It draws at about 24 frames/s with `watch` running (C16, 2026-12-08),

@@ -67,7 +67,7 @@ on 2026-12-13.
 | `pull` | 15 MB/s | 14.6 (the same file) | 14.7 (the same file) |
 | Input (swipes, taps, volume buttons) | works | works | not tried |
 | Cast of a file or the test pattern | works | not tried | works, see [H4](#h4-a-cast-without-the-screen) |
-| Cast of the screen | works | can't yet | can't yet |
+| Cast of the screen | works | not tried | works, see [H6](#h6-the-cast-of-the-screen) |
 
 The hub's ports tried were `1-6.1` and `1-6.3`; the direct one, `5-2`, belongs to
 the processor. H1's figures (the direct port, and the laptop at 960x544) are three
@@ -125,7 +125,7 @@ The order matters: H1 first, since a slow port would spoil what follows.
 | [H3](#h3-ffmpeg-6-or-9) | ffmpeg 6 or 9 | desktop | capture done (2026-12-13): no difference. For the cast, see H4 |
 | [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | done (2026-12-13): both work, after two fixes for ffmpeg 9 |
 | [H5](#h5-x264-or-vaapi) | x264 or VAAPI | both | done (2026-12-13): VAAPI halves the load on both, and works on AMD |
-| [H6](#h6-the-cast-of-the-screen) | the two PCs, casting the screen | both | blocked: no Wayland grab |
+| [H6](#h6-the-cast-of-the-screen) | the two PCs, casting the screen | both | done (2026-12-13): works on the desktop's Wayland, as fast as on the laptop's X11 |
 
 ### H1. The USB port
 
@@ -181,14 +181,16 @@ and app as the X11 tests of that day:
 | Input to the Vita: I2, I3 | pass | pass |
 | The link: C1 | 38.4 MB/s | 38 |
 | Cast of the test pattern or a file: C2, C3, C9, C10, C25 | pass | pass: 57.2 to 58.0 pictures shown a second, sound 10 ms after the picture |
-| **Cast of the screen** | works | **black, with only the mouse pointer**, the whole screen or an area. `cast start` now refuses it, and says why |
+| **Cast of the screen** | works | **black, with only the mouse pointer**, the whole screen or an area. `cast start` now refuses it, and says why; it works on KDE ([H6](#h6-the-cast-of-the-screen)) |
 | The Vita's taps on the desktop | work | work, on the window that was tapped; the pointer hides, as with any touchscreen |
 | Long press, right stick, left stick | work | work |
 | **The Vita's keyboard, typing on the PC** | right | **wrong letters** (a US keyboard's, on a French one); **right since the fix** |
 | B2 | pass | fails: no Vita pointer in X11 |
 
 - **The screen:** `x11grab` reads Xwayland, which only has the windows of X11
-  programs, each on its own, and none of the desktop.
+  programs, each on its own, and none of the desktop. The way round it is the
+  desktop's own screen sharing (H6), which Cinnamon 6.6 doesn't offer to programs
+  (`xdg-desktop-portal-xapp` 1.1.3 has no ScreenCast).
 - **The keyboard:** `setxkbmap` asks Xwayland too, and gets `us` whatever the
   desktop's layout. Under Wayland, `vitactl.py` now reads the desktop's own
   settings (Cinnamon, GNOME, KDE), else `localectl`: it finds `fr` on both PCs, and
@@ -347,19 +349,55 @@ Not tried: the desktop processor's own graphics (`renderD129`) with the Vita.
 
 ### H6. The cast of the screen
 
-The whole lag, the sound's offset and C11, as in C27. It waits for
-`vitactl.py` to grab a Wayland screen. Until then the desktop's lag can't be
-measured: `testing/cast_latency.py pc` draws and grabs with X11 too.
+Done on the desktop (2026-12-13), build 200: `vitactl.py` now reads a Wayland
+screen through the desktop's own screen sharing (the ScreenCast portal, then
+PipeWire), in `src/linux/wayland_grab.py`.
 
-Two differences to expect then: the desktop's screen has four times the
-laptop's pixels to copy and scale down, and its compositor isn't Cinnamon's.
+| | laptop, X11 | desktop, Wayland |
+|---|---|---|
+| The screen | 1920x1080 | 3840x2160, HDR on |
+| The PC's part of the lag (`cast_latency.py pc`), x264 | 47 ms | 42 |
+| The same, VAAPI | 29 | 41 |
+| Pictures shown a second, x264 | 59.4 (C11) | 59.2 (C11, over a video); 60.2 (30 s of a moving pattern) |
+| The same, VAAPI at `--qp 24` | not tried | 60.0 |
+| Sound after the picture (`--av-offset 80`) | 2 to 26 ms | 17 to 42 |
+| A still screen, 2 minutes | not tried | 59.1 a second, nothing dropped; 6 lost pictures repaired in 34 to 132 ms |
+| Load, in % of one core | not measured the same way | reading and scaling the screen 42 to 48, KWin 16 to 18; ffmpeg 24 with x264, 3 with VAAPI |
+
+- **The lag is about 105 ms,** by adding the Vita's part measured on the laptop
+  (61) and USB (1 to 2, estimated). **The film can't confirm it:** with the TV and
+  the Vita side by side, the Vita is only 25 to 45 ms behind (12 pictures). The TV
+  has a delay of its own, which hides the rest.
+- **Colours:** within 3 levels out of 255 of a chart's, with HDR on.
+- **The approval:** KDE asks which screen to share the first time, and remembers.
+  Refused, or left for a minute, the cast doesn't start, says why, and has changed
+  nothing. Sharing stopped from KDE's tray ends the cast; the next one doesn't ask.
+- **KDE can offer a virtual screen** in that window, though only real ones are asked
+  for. `cast start` refuses it and doesn't remember it.
+- **By hand:** taps in the corners, the long press, the sticks and the Vita's
+  keyboard (`azerty éà 123`) all work. KDE puts the touches on the only screen by
+  itself.
+- **The gyroscope works both ways.** As a DualShock 4 (`GYRO = PAD`): 124 reports a
+  second on all three axes, and it moves in Steam; not tried in a game. As a mouse
+  (`GYRO = MOUSE`): the right way, and comfortable at 10 across and 5 up and down.
+  The pointer moves in the desktop's scaled pixels: with a 4K screen at 250 %
+  (1536 wide), the same `GYRO_SPEED_X` should cross the screen in a fifth less of a
+  turn than on the laptop's 1920 (worked out, not measured).
+- **The Vita unplugged during a cast:** it ends, the sound output is put back, and
+  nothing is left running.
+- **The laptop under X11 hasn't changed** with the new code: B2, C2, C5, C6, C7, C9,
+  C10, C11, C25 and C28 pass.
+- **The sound's offset** was measured with a clip played by `ffplay`, whose own
+  offset isn't known. So `CAST_AV_OFFSET_MS` stays at 80.
+
+Not tried: several screens, GNOME, and a screen with other proportions than 16:9,
+where taps would be off by the width of the bars.
 
 ## What the desktop can't do yet
 
 | | why |
 |---|---|
-| Cast its screen | the grab is X11 only (`x11grab`), and no X11 session is installed |
-| Put touches on an area of the screen | done with `xinput`, which isn't installed and needs X11 |
+| Cast an area of its screen | touches are put on an area with `xinput`, which needs X11; so `cast start` refuses it |
 | Run C5, C6, C7 and C28 | the runner skips them under Wayland: see [H2](#h2-x11-or-wayland) |
 | Pass B2 | it looks for the Vita's pointers in X11 |
 | Use VAAPI on its second graphics chip | `renderD128` is written in `vitactl.py` |

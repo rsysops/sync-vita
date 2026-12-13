@@ -136,7 +136,8 @@ gives each picture 5 access units later (83 ms); during a cast, 2 (9fbbcd5).
 
 ### What is left
 
-The decoder's 35 ms, the display's 17 and the PC's 47. The leads that remain
+The decoder's 35 ms, the display's 17 and the PC's 47 (42 on the desktop PC, under
+Wayland: [H6](HARDWARE.md#h6-the-cast-of-the-screen)). The leads that remain
 are in [TODO.md](../TODO.md). The display's wait comes from pictures that
 leave the PC unevenly: the grab is even (99 % within 14 to 20 ms of the one
 before), what leaves ffmpeg isn't (48 to 74 %).
@@ -382,9 +383,9 @@ The kernel has little memory to spare, and that shaped the plugin:
 
 ## Not measured yet
 
-- Other PCs: only the capture and the cast of a file, on a second one
-  ([HARDWARE.md](HARDWARE.md#results-so-far)). It got 57 frames/s at 960x544,
-  where the laptop gets 59, for a reason not found yet.
+- Other PCs: only a second one ([HARDWARE.md](HARDWARE.md#results-so-far)). It
+  captures 57 frames/s at 960x544, where the laptop gets 59, for a reason not found
+  yet.
 - The whole lag of today's cast by camera: only 13430eb was filmed.
 - A button or a touch on the Vita, to the PC.
 - How late a capture is when watched live on the PC.

@@ -134,7 +134,8 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
   plugin's cast protocol (a yellow screen says which is too old, or that
   the plugin isn't loaded, otherwise).
 - **The PC:** the udev rule installed (`src/linux/70-vitasync.rules`),
-  ffmpeg, an X11 session (`xinput`), PulseAudio or PipeWire (`pactl`).
+  ffmpeg, PulseAudio or PipeWire (`pactl`), and an X11 session with `xinput`, or a
+  Wayland one on KDE.
   **Under Wayland, the runner skips C5, C6, C7 and C28:** it can't detach the
   Vita's mouse and keyboard there, so the test clicks and keys would reach the
   desktop. What else changes is in [HARDWARE.md](HARDWARE.md#h2-x11-or-wayland).
@@ -700,7 +701,7 @@ Commits: 31971b9, ac3b73c, 02a55bf.
   the counters 60 s apart; then back to the test pattern.
 - **Pass:** at least 50 pictures shown a second, no drop for a full queue,
   no sound underrun; the cast's log names the touchscreen's and pointer's
-  X ids; after the cast, the PC's default output is the one it was.
+  X ids (under Wayland, "placed by the desktop"); after the cast, the PC's default output is the one it was.
 - **Record:** the counters.
 
 ### C12. The app in the background releases everything (semi)
@@ -1038,7 +1039,8 @@ Commits: this test's own.
 
 - **Do:** three parts.
   - **The PC's:** `testing/cast_latency.py pc`, without a cast, the desktop
-    otherwise still. A small window flashes about twice a second.
+    otherwise still. A small window flashes about twice a second. Under Wayland it
+    reads the screen as the cast does, so the desktop may ask which one first.
   - **The Vita's:** with the app built by `./build-cast.sh TIMING=1`, cast
     the screen for a minute with something moving on it, then pull the app's
     log and read its "timing:" lines.
@@ -1146,6 +1148,7 @@ Commits: the menu's (cast protocol 9).
 | `src/linux/vitactl.py`: input commands | I1 to I4, I6, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
 | `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25, C27, C28 |
+| `src/linux/wayland_grab.py` | C11, C25 and C27 on a Wayland desktop, and the approval by hand: refused, left for a minute, accepted, stopped from the tray ([H6](HARDWARE.md#h6-the-cast-of-the-screen)) |
 | `src/linux/70-vitasync.rules` | B2, F1, C24 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |

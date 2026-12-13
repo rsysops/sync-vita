@@ -18,3 +18,4 @@ VitaSync:
         - vsc_input
         - vsc_motion
         - vsc_status
+        - vsc_select

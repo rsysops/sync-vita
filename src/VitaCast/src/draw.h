@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 /* The idle screen's pixels: what the app shows when no picture comes (the
- * state, hints) and its spinner. Plain C on an A8B8G8R8 buffer of
+ * state, hints) and its spinner; and the menu over a cast (menu.c). Plain C on an A8B8G8R8 buffer of
  * VIDEO_WIDTH x VIDEO_HEIGHT, no Vita calls: it also builds on the PC for
  * a preview. screen.c puts it on the Vita's screen. */
 
@@ -43,5 +43,38 @@ void draw_screen(uint32_t *fb, int pitch, enum screen_kind kind, const char *det
 
 /* Draws the spinner at time ms over what is in its square. */
 void draw_spinner(uint32_t *fb, int pitch, unsigned int ms);
+
+/* ---- The menu over a cast ---- */
+
+#define MENU_PROFILES	32	/* names it can list (CAST_PROFILES_MAX) */
+#define MENU_W		480
+#define MENU_H_MAX	488
+#define MENU_X		((960 - MENU_W) / 2)
+
+/* Rows: the profiles, then, if there is any, "remember", then "quit". */
+struct menu_view {
+	int count;			/* profiles; 0: they can't be changed */
+	char name[MENU_PROFILES][32];
+	int current;			/* the one in use, -1: none of them */
+	int remember;			/* the next casts start with it */
+	int sel;			/* the row the bar is on */
+	int waiting;			/* its choice is on its way to the PC */
+	char note[124];			/* under the rows; empty: none */
+	int note_bad;			/* it's a problem */
+};
+
+/* How many rows it has; the last one quits. */
+int menu_rows(const struct menu_view *v);
+
+/* Draws the whole panel, opaque, MENU_W pixels a line; returns its height
+ * (MENU_H_MAX at most). On screen it goes to MENU_X, menu_top(height). */
+int draw_menu(uint32_t *panel, const struct menu_view *v);
+int menu_top(int height);
+
+/* The row at (x, y) on the screen, MENU_BLANK elsewhere in the panel, or
+ * MENU_OUTSIDE. */
+#define MENU_BLANK	-1
+#define MENU_OUTSIDE	-2
+int menu_row_at(const struct menu_view *v, int x, int y);
 
 #endif

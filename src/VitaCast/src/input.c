@@ -11,6 +11,7 @@
 #include "kbd.h"
 #include "live.h"
 #include "log.h"
+#include "menu.h"
 
 #define TICK_US		(4 * 1000)
 /* A press, tap or long press lasts at least this long (16 ms): the plugin
@@ -105,9 +106,9 @@ void input_set_map(const struct cast_input_map *in, unsigned int len)
 /* The app can't read PS (in user mode its bit means "intercepted"): the
  * plugin reports it in vsc_input's return value (build 168+). While a
  * stream plays, the shell is kept from taking it (no LiveArea, no quick
- * menu), so it only reaches the PC. START + SELECT still quits the app,
- * and the lock goes when the stream stops. With an older plugin PS stays
- * the Vita's. */
+ * menu), so it only reaches the PC. START + SELECT opens the app's own
+ * menu (menu.h), and the lock goes when the stream stops. With an older
+ * plugin PS stays the Vita's. */
 #define PS_LOCK		(SCE_SHELL_UTIL_LOCK_TYPE_PS_BTN_2 | SCE_SHELL_UTIL_LOCK_TYPE_QUICK_MENU)
 
 static int ps_known;		/* the plugin reports PS */
@@ -455,6 +456,42 @@ static void press_sources(struct build *b, const struct cast_input_map *m, uint3
 	prev_on = on;
 }
 
+/* ---- START + SELECT: the app's menu ---- */
+
+#define COMBO		(1u << CAST_SRC_START | 1u << CAST_SRC_SELECT)
+#define COMBO_HOLD_US	(1000 * 1000)
+#define COMBO_TICKS	12	/* about 50 ms: a game reads the pad once a frame */
+
+static SceUInt64 combo_since;	/* both went down; 0: they aren't */
+static int combo_replay;	/* ticks left of the press sent afterwards */
+
+/* Held for 1 s, the two open the menu. Meanwhile the PC gets neither: the
+ * desktop profile would keep Alt+Tab down and change windows. Let go
+ * sooner, they weren't for the menu: both go to the PC then, as a short
+ * press. (The one that went down first was already sent, until the other
+ * joined it.) on: the controls down, changed to what the PC gets. */
+static void combo_tick(uint32_t *on)
+{
+	SceUInt64 now = now_us();
+
+	if (combo_replay) {
+		combo_replay--;
+		*on |= COMBO;
+	} else if ((*on & COMBO) == COMBO) {
+		if (!combo_since)
+			combo_since = now;
+		if (now - combo_since >= COMBO_HOLD_US) {
+			combo_since = 0;
+			menu_open();
+		}
+		*on &= ~COMBO;
+	} else if (combo_since) {
+		combo_since = 0;
+		combo_replay = COMBO_TICKS - 1;
+		*on |= COMBO;
+	}
+}
+
 /* ---- Sticks as the pointer or the wheel (relative mouse) ---- */
 
 #define STICK_DEAD	14	/* of 128: a stick at rest reads a few off centre */
@@ -786,6 +823,7 @@ static void read_controls(struct vsc_input *in)
 	on |= rear_corners() << CAST_SRC_REAR_UL;
 	if (ps_down)
 		on |= 1u << CAST_SRC_PS;
+	combo_tick(&on);
 	press_sources(&b, m, on);
 	gyro(&m->entry[CAST_SRC_GYRO]);
 	motion_set_deadband(m->entry[CAST_SRC_GYRO].kind != CAST_T_ON);
@@ -835,6 +873,8 @@ static void reset_controls(void)
 	scroll_dir = pan_dir = 0;
 	memset(hold, 0, sizeof(hold));
 	prev_on = 0;
+	combo_since = 0;
+	combo_replay = 0;
 }
 
 /* Whether a control the PC would get is down: a button, a rear corner or
@@ -843,7 +883,8 @@ static void reset_controls(void)
  * and LONGPRESS are none. A control set to none never reaches the PC, so
  * there's nothing to wait for: a hand resting on a rear corner mapped to
  * none (desktop) kept the controls from the PC after the keyboard closed
- * (2026-12-11). */
+ * (2026-12-11). START + SELECT count in any map: they'd open the menu
+ * again. */
 static int anything_down(void)
 {
 	const struct cast_input_map *m = &maps[map_cur];
@@ -861,6 +902,8 @@ static int anything_down(void)
 	on |= rear_corners() << CAST_SRC_REAR_UL;
 	if (ps_down)
 		on |= 1u << CAST_SRC_PS;
+	if ((on & COMBO) == COMBO)
+		return 1;
 	for (i = 0; i < CAST_SRC_COUNT; i++)
 		if ((on & (1u << i)) && m->entry[i].kind != CAST_T_NONE)
 			return 1;
@@ -875,23 +918,24 @@ static int input_thread(SceSize args, void *argp)
 {
 	struct vsc_input in;
 	int sending = 0;
-	int held_back = 0;	/* controls not sent: the keyboard, or typing */
-	int wait_release = 0;	/* after the keyboard: until all is let go */
+	int held_back = 0;	/* controls not sent: the keyboard, the menu, or typing */
+	int wait_release = 0;	/* after the keyboard or the menu: until all is let go */
 
 	(void)args;
 	(void)argp;
 	while (!quit) {
 		if (live_streaming()) {
 			ps_lock(ps_known);
-			if (kbd_is_open()) {
-				/* The dialog takes the controls: the PC gets
-				 * everything released, once. */
+			if (kbd_is_open() || menu_is_open()) {
+				/* The dialog or the menu takes the controls:
+				 * the PC gets everything released, once. */
 				if (!held_back) {
 					reset_controls();
 					neutral(&in);
 					send_input(&in);
 					held_back = 1;
 				}
+				menu_tick();
 				wait_release = 1;
 			} else if (type_len) {
 				neutral(&in);
@@ -899,8 +943,8 @@ static int input_thread(SceSize args, void *argp)
 				send_input(&in);
 				held_back = 1;
 			} else if (wait_release && anything_down()) {
-				/* The press that closed the dialog: not for
-				 * the PC. */
+				/* The press that closed the dialog or the
+				 * menu: not for the PC. */
 				if (held_back) {
 					neutral(&in);
 					send_input(&in);
@@ -917,6 +961,7 @@ static int input_thread(SceSize args, void *argp)
 			sending = 1;
 		} else {
 			ps_lock(0);
+			menu_close();
 			if (sending) {
 				reset_controls();
 				type_len = 0;

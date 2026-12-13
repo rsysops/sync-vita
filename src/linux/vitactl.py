@@ -73,7 +73,10 @@ running):
   vitactl.py cast --bench [SECONDS]    measure the link to the Vita (default 10 s)
 
   The map file is ~/.config/vitasync/cast-map.conf: [default], then profiles
-  that change some of its lines, as in cast-map.example.conf. A line is
+  that change some of its lines, as in cast-map.example.conf. On the Vita,
+  START + SELECT held for 1 s during a cast opens a menu that changes the
+  profile too (plugin and app 2.0.0-dev of protocol 9); with its "Remember"
+  on, `cast start` without --map takes the last profile used. A line is
   CONTROL = TARGET. Controls: CROSS CIRCLE TRIANGLE SQUARE L R SELECT START
   UP DOWN LEFT RIGHT REAR_UL REAR_UR REAR_LL REAR_LR LONGPRESS (a finger held
   still on the screen), LSTICK RSTICK (on, none, MOUSE: moves the pointer,
@@ -2251,8 +2254,7 @@ def run_file_command(cmd, args):
 CAST_IF = 6
 CAST_REQ_STATS = 0x01
 CAST_REQ_VERSION = 0x02                 # protocol 6 (plugin 2.0.0, build 200)
-CAST_PROTOCOL = 7                       # 7: smooth and horizontal wheel
-CAST_STATS_SIZE = 96
+CAST_STATS_SIZE = 96                    # 100 from protocol 9: the menu's choice
 CAST_VERSION = struct.Struct("<HH28s32s")   # plugin build, reserved, plugin, app
 CAST_APP_OLDER = "older"                # the last app passed no version
 CAST_MSG_MAGIC = 0x31435356            # "VSC1"
@@ -2312,7 +2314,8 @@ class VitaCast(VitaUsb):
         if self.protocol is None:
             raw = self.control_in(CAST_REQ_STATS, 64)
             self.protocol = struct.unpack_from("<H", raw)[0] if len(raw) >= 2 else 0
-        raw = self.control_in(CAST_REQ_STATS, CAST_STATS_SIZE if self.protocol >= 2 else 64)
+        raw = self.control_in(CAST_REQ_STATS, 64 if self.protocol < 2 else
+                              CAST_STATS_SIZE + (4 if self.protocol >= CAST_PROTOCOL_MENU else 0))
         if len(raw) < 64:
             raise VitaError(f"cast: short stats ({len(raw)} bytes)")
         (proto, state, transfers, nbytes, errors, last, queued, bad, drop_full,
@@ -2322,10 +2325,13 @@ class VitaCast(VitaUsb):
         else:   # plugin builds 138-144
             app = dict.fromkeys(APP_STATS, 0)
             app.update(zip(APP_STATS_V1, struct.unpack_from("<IIIIiIII", raw, 32)))
+        # What was picked in the app's menu: (its number, 0 for none; the choice).
+        choice = tuple(raw[96:98]) if len(raw) >= CAST_STATS_SIZE + 4 else (0, 0)
         return {"protocol": proto, "online": bool(state & 1), "app": bool(state & 2),
                 "transfers": transfers, "bytes": nbytes, "errors": errors,
                 "last_error": last & 0xFFFFFFFF, "queued": queued, "bad": bad,
-                "dropped_full": drop_full, "dropped_no_app": drop_no_app, "app_stats": app}
+                "dropped_full": drop_full, "dropped_no_app": drop_no_app, "app_stats": app,
+                "choice": choice}
 
     def version(self):
         """The plugin's and the last app's versions (CAST_REQ_VERSION):
@@ -3117,7 +3123,10 @@ def cast_run(opts):
             print(f"map: {cur_map['name']}; keyboard: {kbd_layout}", flush=True)
             versions = c.version()
             ds4 = Ds4Sync()
-            ds4.sync(cur_map, c.stats()["protocol"])
+            st = c.stats()
+            menu = ProfileMenu(c, st["choice"][0])
+            menu.send(cur_map)
+            ds4.sync(cur_map, st["protocol"])
             app_was = True
             buf, abuf = bytearray(), bytearray()
             aus = keys = sent_bytes = audio_msgs = 0
@@ -3190,6 +3199,9 @@ def cast_run(opts):
                             os.remove(state_file("cast-map.req"))
                             c.send_msg(MSG_INPUT_MAP, map_pack(cur_map))
                             print(f"map: {cur_map['name']}", flush=True)
+                            if cur_map.get("remember"):     # `cast map`, not `map learn`
+                                menu.note_profile(cur_map)
+                            menu.send(cur_map)
                         except (OSError, ValueError, KeyError) as e:
                             print(f"map request: {e}", flush=True)
                         ds4.sync(cur_map, c.protocol)
@@ -3197,10 +3209,15 @@ def cast_run(opts):
                         next_poll = now + 0.1
                         st = c.stats()
                         asker.poll(st["app_stats"]["dropped"], now)
+                        new_map = menu.poll(st["choice"], cur_map)
+                        if new_map:
+                            cur_map = new_map
+                            ds4.sync(cur_map, c.protocol)
                         if st["app"] and not app_was:
                             # The app came back with its default map.
                             c.send_msg(MSG_INPUT_MAP, map_pack(cur_map))
                             c.send_msg(MSG_KEYMAP, keymap_pack(kbd_layout))
+                            menu.send(cur_map)
                             print(f"app back: map {cur_map['name']} sent again", flush=True)
                         if st["app"] and (not app_was or not versions["app"]):
                             versions = c.version()     # the app gave its version
@@ -3208,6 +3225,7 @@ def cast_run(opts):
                         if now < next_stats:
                             continue
                         next_stats = now + 0.5
+                        menu.check_file(cur_map)
                         st.update({"time": time.time(), "pid": os.getpid(),
                                    "source": source or "screen", "encoder": encoder,
                                    "bitrate": bitrate, "qp": qp, "fps": fps, "aus": aus,
@@ -3344,7 +3362,9 @@ def cmd_cast_start(args):
     if cast_pid():
         print("cast already running (vitactl.py cast stop first)")
         return
-    opts["map"] = map_load(map_spec)    # a bad map file fails here
+    remembered = None if map_spec else remembered_profile()
+    opts["map"] = map_load(map_spec) if not remembered else \
+        map_load(remembered, profile_only=True)     # a bad map file fails here
     opts["kbd_layout"] = keymap_layout(kbd_layout)
     with VitaCast() as c:   # fails here, in the foreground, if the plugin can't cast
         versions = versions_with(c.version())
@@ -3375,7 +3395,8 @@ def cmd_cast_start(args):
         "sound from the PC's output (also playing on the PC)" if opts["also_local"] else
         "sound from the PSVita output" + (" (now the default)" if opts["default_sink"] else ""))
     print(f"casting {source or 'the screen'} at {fps} fps, {quality} ({encoder}), {sound}, "
-          f"controls: map {opts['map']['name']}; `vitactl.py status` shows how it goes")
+          f"controls: map {opts['map']['name']}{', remembered' if remembered else ''}; "
+          "`vitactl.py status` shows how it goes")
 
 
 def cmd_cast_stop():
@@ -3696,11 +3717,11 @@ def map_build(sections, profile, path=None, label=None):
             "gyro_speed_y": numbers["GYRO_SPEED_Y"]}
 
 
-def map_load(spec=None):
+def map_load(spec=None, profile_only=False):
     """The map for SPEC: None (the map file's [default], or the built-in
     map without a file), a profile of the map file, or a file of its own
-    (its [default])."""
-    if spec and (os.sep in spec or os.path.isfile(spec)):
+    (its [default]), unless PROFILE_ONLY."""
+    if spec and not profile_only and (os.sep in spec or os.path.isfile(spec)):
         if not os.path.isfile(spec):
             raise VitaError(f"no map file {spec}")
         m = map_build(map_file_read(spec), "default", spec, os.path.basename(spec))
@@ -3735,6 +3756,156 @@ def map_print(m):
           f", MOVE_THRESHOLD = {m['move']}, STICK_SPEED = {m.get('stick_speed', 20)}"
           f", GYRO_SPEED_X = {m.get('gyro_speed_x', 20)}"
           f", GYRO_SPEED_Y = {m.get('gyro_speed_y', 20)}")
+
+
+# ---- the app's menu (START + SELECT held for 1 s; protocol 9) ----
+#
+# The menu lists the map file's profiles: the runner sends their names
+# (struct cast_profiles) and the app answers with an index through the
+# plugin (cast_stats), so only this side reads the file. Its "Remember"
+# switch keeps the profile in use for the next `cast start` without --map,
+# in CAST_STATE_FILE: the map file is the user's own.
+
+MSG_PROFILES = 6
+CAST_PROTOCOL_MENU = 9
+CAST_PROFILES = struct.Struct("<HBBBBBx120s")   # version, count, current, flags, answer, refused, error
+CAST_PROFILES_VERSION, CAST_PROFILES_MAX, CAST_PROFILE_NAME = 1, 32, 32
+CAST_PROFILE_NONE = 0xFF
+CHOICE_REMEMBER_ON, CHOICE_REMEMBER_OFF = 0x40, 0x41
+CAST_STATE_FILE = os.path.join(os.path.dirname(CAST_MAP_FILE), "cast-state.json")
+
+
+def cast_remember_read():
+    """{"remember": bool, "profile": name or None}; off if the file is
+    missing or damaged."""
+    try:
+        with open(CAST_STATE_FILE) as f:
+            st = json.load(f)
+        profile = st.get("profile")
+        return {"remember": st.get("remember") is True,
+                "profile": profile if isinstance(profile, str) else None}
+    except (OSError, ValueError, AttributeError):
+        return {"remember": False, "profile": None}
+
+
+def cast_remember_write(remember, profile):
+    os.makedirs(os.path.dirname(CAST_STATE_FILE), exist_ok=True)
+    tmp = CAST_STATE_FILE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"remember": remember, "profile": profile}, f)
+    os.replace(tmp, CAST_STATE_FILE)
+
+
+def remembered_profile():
+    """The profile `cast start` takes without --map, or None for the usual
+    one. A profile that's gone from the map file is only warned about."""
+    st = cast_remember_read()
+    if not st["remember"] or not st["profile"]:
+        return None
+    if st["profile"] not in map_profiles():
+        print(f"warning: the remembered profile [{st['profile']}] isn't in {CAST_MAP_FILE} "
+              "any more: default instead")
+        return None
+    return st["profile"]
+
+
+def map_profiles():
+    """The map file's profiles: default, then the others in the file's
+    order. Only default without a file; VitaError if it can't be read."""
+    if not os.path.exists(CAST_MAP_FILE):
+        return ["default"]
+    return list(dict.fromkeys(["default", *map_file_read(CAST_MAP_FILE)]))
+
+
+def map_profile_of(m):
+    """The map file's profile that map M is, or None (a file of its own,
+    `map learn`'s)."""
+    if m["spec"] is None:
+        return "default"
+    return m["profile"] if m["spec"].lower() == m["profile"] and m["spec"] != "learn" else None
+
+
+def vita_ascii(text, size):
+    """TEXT as the app's font can show it, NUL-terminated in SIZE bytes."""
+    plain = unicodedata.normalize("NFKD", text)
+    plain = "".join(c for c in plain if not unicodedata.combining(c))
+    return plain.encode("ascii", "replace")[:size - 1]
+
+
+def profiles_pack(names, current, remember, answer=0, error=None):
+    names = names[:CAST_PROFILES_MAX]
+    index = names.index(current) if current in names else CAST_PROFILE_NONE
+    return CAST_PROFILES.pack(CAST_PROFILES_VERSION, len(names), index, int(remember), answer,
+                              int(error is not None), vita_ascii(error or "", 120)) + \
+        b"".join(vita_ascii(n, CAST_PROFILE_NAME).ljust(CAST_PROFILE_NAME, b"\0") for n in names)
+
+
+class ProfileMenu:
+    """The runner's side of the app's menu."""
+
+    def __init__(self, cast, seq):
+        self.cast = cast
+        self.answered = seq     # an earlier cast's choice isn't for this one
+        self.names = ["default"]
+        self.stamp = None
+
+    @staticmethod
+    def file_stamp():
+        try:
+            st = os.stat(CAST_MAP_FILE)
+            return st.st_mtime_ns, st.st_size
+        except OSError:
+            return None
+
+    def send(self, cur_map, answer=0, error=None):
+        self.stamp = self.file_stamp()
+        try:
+            self.names = map_profiles()
+        except VitaError as e:      # a line it can't read: the names it had
+            print(f"profiles: {e}", flush=True)
+        self.cast.send_msg(MSG_PROFILES, profiles_pack(
+            self.names, map_profile_of(cur_map), cast_remember_read()["remember"], answer, error))
+
+    def check_file(self, cur_map):
+        """New names when the map file changed."""
+        if self.file_stamp() != self.stamp:
+            self.send(cur_map)
+
+    def note_profile(self, m):
+        """The profile just changed to M's: the one to remember, if the
+        switch is on."""
+        profile = map_profile_of(m)
+        if profile and cast_remember_read()["remember"]:
+            cast_remember_write(True, profile)
+
+    def poll(self, choice, cur_map):
+        """Does what was picked in the menu and answers the app. Returns the
+        new map, or None if it stays."""
+        seq, what = choice
+        if not seq or seq == self.answered:
+            return None
+        self.answered = seq
+        new_map = error = None
+        try:
+            if what in (CHOICE_REMEMBER_ON, CHOICE_REMEMBER_OFF):
+                on = what == CHOICE_REMEMBER_ON
+                cast_remember_write(on, map_profile_of(cur_map) if on else None)
+                print(f"menu: remember the profile: {'on' if on else 'off'}", flush=True)
+            elif what >= len(self.names):
+                raise VitaError("this profile isn't in the map file any more")
+            elif cur_map["spec"] == "learn":
+                raise VitaError("vitactl.py map learn is running on the PC")
+            else:
+                new_map = map_load(self.names[what], profile_only=True)
+                self.cast.send_msg(MSG_INPUT_MAP, map_pack(new_map))
+                print(f"map: {new_map['name']} (picked on the Vita)", flush=True)
+                self.note_profile(new_map)
+        except (VitaError, OSError) as e:
+            # The file's name is enough on the Vita's screen.
+            error = str(e).replace(os.path.dirname(CAST_MAP_FILE) + os.sep, "")
+            print(f"menu: {e}", flush=True)
+        self.send(new_map or cur_map, seq, error)
+        return new_map
 
 
 # The text typed on the Vita's keyboard (target KEYBOARD) reaches the PC as
@@ -3942,6 +4113,7 @@ def cmd_cast_map(args):
     if len(args) != 1:
         raise VitaError("usage: cast map PROFILE|FILE | cast map --show [PROFILE|FILE]")
     m = map_load(args[0])
+    m["remember"] = True        # if the menu's switch is on
     if not map_send_request(m):
         raise VitaError("the cast didn't take the map within 3 s (cast.log may say why)")
     print(f"cast: map {m['name']} sent")

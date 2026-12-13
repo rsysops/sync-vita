@@ -6,6 +6,7 @@
 #include "input.h"
 #include "live.h"
 #include "log.h"
+#include "menu.h"
 #include "screen.h"
 #include "timing.h"
 #include "video.h"
@@ -202,6 +203,9 @@ static int reader(SceSize args, void *argp)
 			break;
 		case CAST_MSG_KEYMAP:
 			input_set_keymap((const void *)msg_buf, (unsigned int)n);
+			break;
+		case CAST_MSG_PROFILES:
+			menu_set_profiles((const void *)msg_buf, (unsigned int)n);
 			break;
 		default:
 			break;

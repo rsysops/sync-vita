@@ -801,6 +801,92 @@ def t_c8(ctx):
                                     f"{out.splitlines()[-1] if out else rc}; --show: {show}")
 
 
+@test("C28", "The app's menu: the profile from the Vita", app=True)
+def t_c28(ctx):
+    st = cast_state() or start_cast(ctx, "--test", "--map", ctx["default_map"])
+    if not st or st["protocol"] < vitactl.CAST_PROTOCOL_MENU:
+        return SKIP, "the plugin can't pass the menu's choices on (cast protocol 9 needed)"
+    names = vitactl.map_profiles()
+    if len(names) < 2:
+        return SKIP, f"only one profile in {vitactl.CAST_MAP_FILE}"
+    state_file = vitactl.CAST_STATE_FILE
+    before = open(state_file).read() if os.path.exists(state_file) else None
+    remember = vitactl.cast_remember_read()["remember"]
+    the_map = lambda: ((cast_state() or {}).get("map") or {}).get("name")
+    open_menu = lambda: (vc_ok("hold", "START", "SELECT", "1300"), time.sleep(0.3))
+
+    def press(button, times=1):
+        for _ in range(times):
+            vc_ok("press", button, "80")
+            time.sleep(0.15)
+
+    def strays(reports):
+        """What the PC got, releases apart."""
+        pads = [hid_events.pad(d)[:2] for _, i, d in reports if i == hid_events.PAD]
+        keys = [hid_events.keyboard(d) for _, i, d in reports if i == hid_events.KEYBOARD]
+        return ([hex(b) for b, _ in pads if b] + [f"hat {h}" for _, h in pads if h & 15 != 8]
+                + [k for k in keys if k[0] or any(k[1])])
+
+    vc_ok("cast", "map", ctx["default_map"])
+    time.sleep(0.5)
+    try:
+        with Floated(), hid_events.Capture() as cap:
+            # A map of its own is no profile: the bar starts on the first.
+            open_menu()
+            press("DOWN")
+            press("CROSS")
+            time.sleep(1)
+            picked = the_map()
+            # Again, on the profile in use: down to "Remember", over and back.
+            open_menu()
+            press("DOWN", len(names) - 1)
+            press("CROSS")
+            time.sleep(0.6)
+            over = vitactl.cast_remember_read()
+            press("CROSS")
+            time.sleep(0.6)
+            back = vitactl.cast_remember_read()["remember"]
+            press("CIRCLE")
+            time.sleep(0.8)
+            kept = the_map()
+            # A tap on the first row (draw.c's sizes; no scrolling up to 7).
+            shown = min(len(names), 7)
+            top = (544 - (74 + 32 * shown + 13 + 2 * 32 + 38)) // 2
+            vc_ok("cast", "map", names[1])
+            open_menu()
+            vc_ok("touch", "480", str(top + 74 + 16))
+            time.sleep(1)
+            tapped = the_map()
+            leaked = strays(cap.reports) + (
+                ["touch"] if any(hid_events.touch(d)[0] for _, d in cap.of(hid_events.TOUCH))
+                else [])
+            # Too short for the menu: the PC gets both, then the cross.
+            vc_ok("cast", "map", ctx["default_map"])
+            time.sleep(0.3)
+            mark = len(cap.reports)
+            vc_ok("press", "START", "SELECT", "300")
+            time.sleep(0.3)
+            press("CROSS")
+        pads = [hid_events.pad(d)[0] for _, i, d in cap.reports[mark:] if i == hid_events.PAD]
+        short = any(b & 0xC00 == 0xC00 for b in pads) and any(b & 1 for b in pads)
+    finally:
+        vc("press", "CIRCLE")       # closes a menu left open
+        vc("cast", "map", ctx["default_map"])
+        if before is not None:
+            with open(state_file, "w") as f:
+                f.write(before)
+        elif os.path.exists(state_file):
+            os.remove(state_file)
+    switch = over["remember"] != remember and back == remember and (
+        remember or over["profile"] == names[1])
+    first = tapped == names[0] if len(names) <= 7 else True
+    ok = picked == names[1] and kept == picked and first and switch and not leaked and short
+    return (PASS if ok else FAIL), (f"picked {names[1]}: map {picked}, {kept} after closing with "
+                                    f"circle, {tapped} after a tap on {names[0]}; remember {remember} -> {over} -> {back}; reached the "
+                                    f"PC meanwhile: {leaked or 'nothing'}; short START + SELECT "
+                                    f"and the cross after it reach the PC: {short}")
+
+
 @test("C9", "The cast's sound", app=True)
 def t_c9(ctx):
     ensure_watch(ctx, audio=True)

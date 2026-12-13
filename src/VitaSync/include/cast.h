@@ -73,6 +73,12 @@ int vsc_input(const struct vsc_input *in);
  * it just before) or cast_input_tick. Returns 0, or < 0. */
 int vsc_motion(const struct cast_hid_motion *m);
 
+/* What the user picked in the app's menu (cast_proto.h: a profile's index
+ * or CAST_CHOICE_*; protocol 9): the PC reads it in struct cast_stats.
+ * Returns its number, 1 to 255, which the PC's answer names (struct
+ * cast_profiles). */
+int vsc_select(unsigned int choice);
+
 /* The plugin's version and what it's doing (struct vsc_status:
  * cast_proto.h). Needs no vsc_open. Returns 0, or < 0. */
 int vsc_status(struct vsc_status *out);

@@ -30,6 +30,7 @@ int vsc_report(const struct vsc_app_stats *stats);
 int vsc_close(void);
 int vsc_input(const struct vsc_input *in);
 int vsc_motion(const struct cast_hid_motion *m);	/* protocol 8 */
+int vsc_select(unsigned int choice);			/* protocol 9: the menu */
 
 /* The plugin's state: needs no vsc_open. Returns 0, or < 0. Plugins from
  * before 2.0.0 don't have it. */

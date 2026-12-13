@@ -2,7 +2,7 @@
 # VitaSyncCast syscalls the app imports. Regenerate when VitaSync.yml changes.
 modules:
   VitaSync:
-    nid: 0x45319279
+    nid: 0xbcbc9927
     libraries:
       VitaSyncCast:
         nid: 0x95df1871
@@ -16,3 +16,4 @@ modules:
           vsc_input: 0xd2a9c8fb
           vsc_motion: 0x1e8141ea
           vsc_status: 0xc22ae07b
+          vsc_select: 0x4ba391ec

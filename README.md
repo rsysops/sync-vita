@@ -261,6 +261,15 @@ connected, and whether `watch` is capturing. Then:
   ./src/linux/vitactl.py cast map --show            # what each control does now
   ```
 
+  Or from the Vita, while casting: hold START + SELECT for 1 s. The app's
+  menu lists the profiles; ↑ and ↓ move, × picks one, ○ closes (or tap).
+  The picture goes on behind it, and the PC gets none of the controls
+  meanwhile. Turn on **Remember for next casts** there to start the next
+  casts with the profile in use: each later change, from the menu or with
+  `cast map PROFILE`, replaces it. `cast start --map` still wins, for that
+  cast only. The menu needs the plugin, the app and `vitactl.py` of
+  2.0.0-dev (cast protocol 9).
+
   Key names are Linux's (`KEY_ESC`, `KEY_LEFTALT+KEY_TAB`), so they name
   places on a **US keyboard**: on AZERTY, `KEY_Q` types "a". Esc, Enter, Tab,
   Space, the arrows, F1-F12 and the modifiers are the same everywhere.
@@ -276,8 +285,8 @@ connected, and whether `watch` is capturing. Then:
   which the PC gets as Enter, and ○ or the collapse button types it all
   (app 2.0.0-dev+). It covers the whole screen while it
   shows (the sound goes on), and the controls don't reach the PC, nor does
-  the press that closes it. To quit the app from it, close it first, then
-  hold START + SELECT. The text goes as key
+  the press that closes it. To open the app's menu from it, close it
+  first. The text goes as key
   presses, so `cast start` tells the app the PC's layout: the first one
   `setxkbmap -query` gives (fr or us; others type as us), or
   `--kbd-layout fr|us`. On fr, accents come through as on the PC (é, è, à,
@@ -318,8 +327,12 @@ connected, and whether `watch` is capturing. Then:
   - a game that uses an old SDL of the system (2.30.0, Ubuntu 24.04's)
     gets the buttons but no gyroscope. Steam and the SDL it gives its games
     (SDL 3.4, checked) get both.
-- **On the Vita:** hold START + SELECT for 1 s to quit the app (the PC sees
-  those presses too, unless the map turns them off). While pictures come,
+- **On the Vita:** hold START + SELECT for 1 s: during a cast it opens the
+  app's menu (the controls profile, and **Quit the app**); without one, it
+  quits. Of the two, the PC only gets the one pressed first, until the
+  other joins it: press START first on the desktop (Esc rather than
+  Alt+Tab in the `desktop` profile). Let go sooner, both go to the PC as a
+  short press, for the games that use them. While pictures come,
   the PS button goes to the PC only (`MODE` by default, Steam's guide
   button; Super in the `desktop` profile), not to LiveArea: quit the app
   or stop the cast to have it back (plugin build 168+, app 01.02+). The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.

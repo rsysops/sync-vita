@@ -15,9 +15,11 @@
  * A control mapped to KEYBOARD opens the Vita's own keyboard (kbd.c): its
  * text is typed on the PC. KEYBOARD_LINES opens it over several lines.
  *
- * While pictures come, PS goes to the PC (input.c), not to LiveArea.
+ * While pictures come, PS goes to the PC (input.c), not to LiveArea, and
+ * START + SELECT held for 1 s opens a menu (menu.c): the controls profile,
+ * and quitting the app. Without a cast, the same two buttons quit.
  *
- * Events and counters go to LOG_FILE. Hold START + SELECT for 1 s to quit.
+ * Events and counters go to LOG_FILE.
  */
 #include <psp2/ctrl.h>
 #include <psp2/io/fcntl.h>
@@ -33,6 +35,7 @@
 #include "kbd.h"
 #include "live.h"
 #include "log.h"
+#include "menu.h"
 #include "screen.h"
 #include "video.h"
 #include "vsc.h"
@@ -64,10 +67,11 @@ void log_line(const char *fmt, ...)
 		sceIoWrite(log_fd, buf, n);
 }
 
+static SceUInt64 held_since;
+
 /* START + SELECT held for QUIT_HOLD_US. */
 static int quit_requested(void)
 {
-	static SceUInt64 held_since;
 	SceCtrlData pad;
 
 	memset(&pad, 0, sizeof(pad));
@@ -194,15 +198,35 @@ static void wait_report(struct vsc_app_stats *rep)
 	}
 }
 
+/* While a stream plays, START + SELECT opens the menu, which can quit;
+ * otherwise, or without the input thread, they quit. */
+static int live_quit(int menu)
+{
+	if (menu_quit_chosen())
+		return 1;
+	if (menu && live_streaming()) {
+		held_since = 0;
+		return 0;
+	}
+	return quit_requested();
+}
+
 static void play_live(void)
 {
 	struct vsc_app_stats rep;
 	uint32_t last_shown = 0;
-	int live = 0, ticking = 0;
+	int live = 0, ticking = 0, menu = 1;
 	int ret = audio_init();
 
 	if (ret < 0)
 		log_line("no sound: audio_init = 0x%08X", ret);
+	ret = menu_start();		/* before the threads that use it */
+	if (ret < 0) {
+		log_line("no menu: menu_start = 0x%08X", ret);
+		menu = 0;
+	} else {
+		video_set_overlay(menu_paint);
+	}
 	ret = live_start();
 	if (ret < 0) {
 		char detail[64];
@@ -213,12 +237,14 @@ static void play_live(void)
 		ticking = 1;	/* no decoder thread to do it */
 	}
 	ret = input_start();
-	if (ret < 0)
+	if (ret < 0) {
 		log_line("no controls to the PC: input_start = 0x%08X", ret);
+		menu = 0;
+	}
 	ret = kbd_start();
 	if (ret < 0)
 		log_line("no keyboard: kbd_start = 0x%08X", ret);
-	while (!quit_requested()) {
+	while (!live_quit(menu)) {
 		live_get_stats(&rep);
 		vsc_report(&rep);
 		/* Pictures shown since the last report, or the keyboard open
@@ -247,7 +273,7 @@ static void play_live(void)
 		if (ticking) {
 			SceUInt64 until = now_us() + REPORT_US;
 
-			while (now_us() < until && !quit_requested()) {
+			while (now_us() < until && !live_quit(menu)) {
 				screen_tick();
 				sceKernelDelayThread(SCREEN_TICK_US);
 			}
@@ -258,6 +284,7 @@ static void play_live(void)
 	kbd_stop();
 	input_stop();
 	live_stop();
+	menu_stop();
 	audio_fini();
 	live_get_stats(&rep);
 	vsc_report(&rep);

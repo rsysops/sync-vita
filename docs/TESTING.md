@@ -92,6 +92,7 @@ The last run each test passed in, filled in after each run (see
 | C25 | 2026-12-12 | 77b6876 | 200 |
 | C26 | — | — | — |
 | C27 | 2026-12-12 | 13430eb | 200 |
+| C28 | — | — | — |
 
 ## How to use it
 
@@ -687,12 +688,14 @@ Commits: 31971b9, ac3b73c, 02a55bf.
 Commits: 02a55bf, 29988a8.
 
 - **Do:** with a cast and `testing/hid_events.py 15 --pad` running, the
-  user holds ×, then START + SELECT for 1 s as well (the app quits), and
-  only then lets go; then opens the app again. (Until build 162 this was
-  done with PS, which goes to the PC during a cast since build 168.)
-- **Pass:** when the app quits, one gamepad report with no button, with
-  every button released at once; the cast goes on after coming back (the
-  map is sent again: the cast's log says "app back").
+  user holds ×, then START + SELECT for 1 s as well (the app's menu
+  opens), and only then lets go; then picks "Quit the app", and opens the
+  app again. (Until build 162 this was done with PS, which goes to the PC
+  during a cast since build 168; until the menu, START + SELECT quit.)
+- **Pass:** when the menu opens, one gamepad report with no button, with
+  every button released at once, and nothing after it; the cast goes on
+  after coming back (the map is sent again: the cast's log says "app
+  back").
 - **Then, the counters:** PS is locked while pictures come, so the app
   goes to the background just before a cast starts: `cast stop`, wait
   3 s, then `$VITACTL press PS & sleep 0.1; $VITACTL cast start --test`.
@@ -765,7 +768,8 @@ Commits: 0dcf032, the `KEYBOARD_LINES` one (○ types the text).
   lacks (ñ on fr), then ↵. Open it again, type `two`, and close it with
   ○. Open it again, type, and close it with the ✕ at the top left, by
   hand (a `vitactl.py touch` there doesn't close it). Open it once more
-  and hold START + SELECT for 2 s, then hold them again.
+  and hold START + SELECT for 2 s, then hold them again and pick "Quit the
+  app" in the menu.
 - **Pass:** the editor gets exactly the text typed, minus ñ (in the PC's
   layout, which `cast start` writes to its log as "keyboard: fr"), then
   `two`; the ✕ types nothing; while the keyboard shows, the sound goes on
@@ -773,7 +777,7 @@ Commits: 0dcf032, the `KEYBOARD_LINES` one (○ types the text).
   taps); after it closes, the picture moves again at once and the press
   that closed it doesn't reach the PC (○ is Backspace in `desktop`:
   nothing is erased). The first START + SELECT closes the keyboard (START
-  counts as OK, empty text: nothing typed), the second quits the app. The
+  counts as OK, empty text: nothing typed), the second opens the menu. The
   app's log has "keyboard: open", "keyboard: closed (result 0x00000000,
   button 2, N characters ...)" (button 1 for ○; result 0x00000001,
   button 0 for the ✕) and "keyboard: typed N characters, 1 skipped ...
@@ -792,7 +796,7 @@ button, which the plugin's read of the controls doesn't see.
 - **Do:** `cast start` with the default map, the app in front; run
   `testing/js_events.py 60` on the PC. On the Vita, press PS, then hold it
   2 s, then hold ✕ 2 s. Then `cast stop`, wait 2 s, and hold PS 2 s. Then
-  `cast start` again, quit with START + SELECT, and press PS.
+  `cast start` again, quit with START + SELECT and the menu, and press PS.
 - **Pass:** during the cast, `js_events.py` shows button 12 (MODE) for
   each PS press (about 2 s for the hold) and 0 (SOUTH) for ✕; the Vita
   stays on the picture: no LiveArea, no stop symbol, no quick menu. After
@@ -997,7 +1001,8 @@ Needs no `test.h264` in `ux0:data/VitaSyncCast/`: the app would play it.
   plugins), then open the app. Then quit, restart normally, and read the
   app's log before opening it again.
 - **Pass:** a yellow screen, "The VitaSync plugin isn't loaded", with the
-  line `config.txt` needs, and no status row; START + SELECT quits; no
+  line `config.txt` needs, and no status row; START + SELECT quits (no
+  menu without a cast); no
   C2-12828-1 error (calling a syscall the plugin doesn't have crashes the
   app: `vsc.h`). The log has "no plugin cast", and its "stubs:" line shows
   `E3A0F000` second for both calls (`EF000000` when the plugin has them).
@@ -1057,6 +1062,34 @@ compositor (17 ms) is done with it. A phone also reads its sensor from top
 to bottom, so the screen at the bottom of the frame is seen up to some 10 ms
 later: film them side by side.
 
+### C28. The app's menu: the profile from the Vita (auto, the rest semi)
+
+Commits: the menu's (cast protocol 9).
+
+- **Do:** with a map file that has another profile than `[default]`:
+  `cast map` a map of its own, `hold START SELECT 1300` (the menu opens),
+  `press DOWN`, `press CROSS`; open it again, go down to "Remember for next
+  casts", `press CROSS` twice, `press CIRCLE`; open it again and `touch`
+  the first row; then `press START SELECT 300` and `press CROSS`. The
+  runner puts the map and the remembered profile back.
+- **Pass:** the cast's map is the file's second profile, and stays after ○;
+  the tap makes it `default`, and the menu closes (seen 2026-12-13: it
+  said "The PC didn't answer" at once and stayed open);
+  `~/.config/vitasync/cast-state.json` follows the switch, over and back;
+  none of these presses reaches the PC while the menu shows; the short
+  START + SELECT does (gamepad buttons 10 and 11 in one report) and opens
+  nothing: the cross after it reaches the PC too.
+- **By hand, after a change to the menu** (semi): on the desktop with a
+  video playing, the menu shows over the picture, which goes on, and is
+  gone at once when closed; a tap on a row picks it, a tap outside closes;
+  `ds4` makes the DualShock 4 appear (`status`), another profile takes it
+  away; a bad line in the profile picked shows in the menu, with its
+  number; "Quit the app" quits; START + SELECT held 1 s again quits too.
+  Without a cast, the same hold quits. With "Remember" on, `cast stop` then
+  `cast start` says "map NAME, remembered".
+- **Record:** the runner's line; what the user sees. The app's log has
+  "menu: open", "menu: choice ..." and "profiles: ... (the menu's choice)".
+
 ## Normal, not failures
 
 - **Video:** about 60 frames/s at every size; at 960x544 with the system's
@@ -1081,8 +1114,10 @@ later: film them side by side.
 - **X with floated devices** (what the runner does) loses touch ends and
   some button releases, though the reports are right (seen 2026-12-07):
   which is why the C tests read hidraw, not X.
-- **The quit combo** (START + SELECT, 1 s) also reaches the PC as whatever
-  they're mapped to (Esc and Alt+Tab with the `desktop` profile). Without
+- **START + SELECT** (1 s: the app's menu, or quitting without a cast):
+  during a cast the PC gets a short press of the one that went down first
+  (Esc or Alt+Tab with the `desktop` profile), and both, when they're let
+  go, if that was sooner than 1 s. Without
   a cast running (or with a plugin older than build 168), PS alone only
   puts the app in the background: to replace its eboot, peel off its
   LiveArea page too. During a cast PS goes to the PC (C17).
@@ -1095,13 +1130,13 @@ later: film them side by side.
 | `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
-| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 to C19, C24 to C26 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C27 |
+| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 to C19, C24 to C26, C28 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C28 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, I6, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
-| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25, C27 |
+| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25, C27, C28 |
 | `src/linux/70-vitasync.rules` | B2, F1, C24 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |

@@ -72,6 +72,9 @@ static struct vsc_app_stats app_stats;
 /* The version of the last app that opened the stream since boot (empty:
  * none; VSC_APP_OLDER: an app older than 2.0.0); kept after it quits. */
 static char app_version[32];
+/* The last choice in the app's menu (vsc_select): its number (low byte, 0:
+ * none) and the choice, in one word so the PC never reads half of it. */
+static volatile unsigned int choice;
 
 static volatile unsigned int st_transfers, st_errors, st_bad;
 static volatile unsigned int st_dropped_full, st_dropped_no_app;
@@ -640,6 +643,12 @@ void cast_get_stats(struct cast_stats *out)
 	out->dropped_full = (uint16_t)st_dropped_full;
 	out->dropped_no_app = (uint16_t)st_dropped_no_app;
 	out->app = app_stats;
+	{
+		unsigned int c = choice;
+
+		out->choice_seq = (uint8_t)c;
+		out->choice = (uint8_t)(c >> 8);
+	}
 }
 
 /* out: zeroed, size bytes. */
@@ -793,6 +802,20 @@ int vsc_close(void)
 	app_open = 0;
 	EXIT_SYSCALL(state);
 	return 0;
+}
+
+int vsc_select(unsigned int which)
+{
+	unsigned int seq;
+	uint32_t state;
+
+	ENTER_SYSCALL(state);
+	seq = (choice & 0xFF) + 1;	/* one caller: the app's input thread */
+	if (seq > 0xFF)
+		seq = 1;
+	choice = seq | (which & 0xFF) << 8;
+	EXIT_SYSCALL(state);
+	return (int)seq;
 }
 
 int vsc_status(struct vsc_status *uout)

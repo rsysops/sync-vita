@@ -1,0 +1,352 @@
+/* The menu over a cast: see menu.h. */
+#include <psp2/ctrl.h>
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/touch.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <string.h>
+#include "draw.h"
+#include "log.h"
+#include "menu.h"
+
+#define QUIT_HOLD_US	(1000 * 1000)
+#define REPEAT_FIRST_US	(400 * 1000)	/* up or down held: the first repeat */
+#define REPEAT_US	(100 * 1000)
+#define ANSWER_US	(3 * 1000 * 1000)	/* the PC has this long to answer a choice */
+#define COMBO		(SCE_CTRL_START | SCE_CTRL_SELECT)
+
+static SceUID lock = -1;
+static volatile int is_open, quit;
+
+/* What the menu shows (lock): the reader writes the profiles, the input
+ * thread the rest; the decoder copies it whole. */
+static struct menu_view view;
+static unsigned int view_gen;		/* counts its changes */
+static int have_profiles;		/* the PC sent some */
+static int pending_seq;			/* the choice the PC hasn't answered, 0: none */
+static int pending_profile;		/* it is a profile: the menu closes on the answer */
+static SceUInt64 pending_since;
+
+/* The panel as drawn, in ordinary memory: blending reads it back, which is
+ * slow in video memory. Decoder thread only. */
+static uint32_t panel[MENU_W * MENU_H_MAX];
+static unsigned int panel_gen;
+static int panel_h;
+
+/* Input thread only. */
+static unsigned int prev_buttons;
+static SceUInt64 repeat_at, combo_since;
+static int combo_armed;			/* START + SELECT were let go since it opened */
+static int touch_was, touch_first, touch_last;	/* the rows under the finger */
+
+static void take(void)
+{
+	if (lock >= 0)
+		sceKernelLockMutex(lock, 1, NULL);
+}
+
+static void give(void)
+{
+	if (lock >= 0)
+		sceKernelUnlockMutex(lock, 1);
+}
+
+/* With the lock. */
+static void set_note(const char *s, int bad)
+{
+	snprintf(view.note, sizeof(view.note), "%s", s);
+	view.note_bad = bad;
+	view_gen++;
+}
+
+int menu_start(void)
+{
+	memset(&view, 0, sizeof(view));
+	view.current = -1;
+	is_open = quit = have_profiles = pending_seq = 0;
+	lock = sceKernelCreateMutex("vsc_menu", 0, 0, NULL);
+	return lock < 0 ? lock : 0;
+}
+
+void menu_stop(void)
+{
+	is_open = 0;
+	if (lock >= 0)
+		sceKernelDeleteMutex(lock);
+	lock = -1;
+}
+
+int menu_is_open(void)
+{
+	return is_open;
+}
+
+int menu_quit_chosen(void)
+{
+	return quit;
+}
+
+/* Why the profiles can't be changed, or a word of help (with the lock). */
+static void default_note(void)
+{
+	if (!vsc_present(vsc_select))
+		set_note("Changing the controls here needs a newer VitaSync plugin.", 1);
+	else if (!have_profiles)
+		set_note("Changing the controls here needs a newer vitactl.py on the PC.", 1);
+	else if (view.count < 2)
+		set_note("To add profiles, run on the PC: vitactl.py map edit", 0);
+	else
+		set_note("", 0);
+}
+
+void menu_set_profiles(const struct cast_profiles *p, unsigned int len)
+{
+	unsigned int i, n;
+	int answered;
+
+	if (len < sizeof(*p) || p->version != CAST_PROFILES_VERSION) {
+		log_line("profiles: version %u, %u bytes: ignored", len >= 2 ? p->version : 0, len);
+		return;
+	}
+	n = p->count;
+	if (n > (len - sizeof(*p)) / CAST_PROFILE_NAME)
+		n = (len - sizeof(*p)) / CAST_PROFILE_NAME;
+	if (n > CAST_PROFILES_MAX)
+		n = CAST_PROFILES_MAX;
+
+	take();
+	/* An older plugin can't pass a choice on: no rows for them. */
+	if (vsc_present(vsc_select)) {
+		int was_quit = view.sel == menu_rows(&view) - 1;
+		int was_remember = view.count && view.sel == view.count;
+
+		for (i = 0; i < n; i++)
+			snprintf(view.name[i], sizeof(view.name[i]), "%.*s",
+				 CAST_PROFILE_NAME - 1, p->name[i]);
+		if (is_open && n != (unsigned int)view.count)
+			view.sel = was_quit ? (int)n + 1 : was_remember ? (int)n :
+				   view.sel > (int)n - 1 ? (int)n - 1 : view.sel;
+		view.count = (int)n;
+		view.current = p->current < n ? p->current : -1;
+		view.remember = !!(p->flags & CAST_PROFILES_REMEMBER);
+	}
+	have_profiles = 1;
+	answered = pending_seq && p->answer == pending_seq;
+	if (answered) {
+		pending_seq = 0;
+		view.waiting = 0;
+		if (p->refused) {
+			char error[sizeof(p->error) + 1];
+
+			snprintf(error, sizeof(error), "%.*s", (int)sizeof(p->error), p->error);
+			log_line("menu: refused by the PC: %s", error);
+			set_note(error, 1);
+		} else {
+			default_note();
+			if (pending_profile)
+				is_open = 0;
+		}
+	}
+	view_gen++;
+	give();
+	log_line("profiles: %u, in use %d, remember %d%s", n, p->current < n ? p->current : -1,
+		 !!(p->flags & CAST_PROFILES_REMEMBER), answered ? " (the menu's choice)" : "");
+}
+
+static unsigned int buttons_now(void)
+{
+	SceCtrlData pad;
+
+	memset(&pad, 0, sizeof(pad));
+	return sceCtrlPeekBufferPositive(0, &pad, 1) < 0 ? 0 : pad.buttons;
+}
+
+void menu_open(void)
+{
+	if (is_open || lock < 0)
+		return;
+	take();
+	pending_seq = 0;
+	view.waiting = 0;
+	view.sel = view.current >= 0 ? view.current : 0;
+	default_note();
+	give();
+	prev_buttons = buttons_now();	/* what opened it is no press in it */
+	combo_armed = 0;
+	combo_since = repeat_at = 0;
+	touch_was = -1;			/* a finger already there: not a tap */
+	is_open = 1;
+	log_line("menu: open");
+}
+
+void menu_close(void)
+{
+	if (!is_open)
+		return;
+	is_open = 0;
+	log_line("menu: closed");
+}
+
+static void do_quit(const char *how)
+{
+	if (quit)
+		return;
+	log_line("menu: quit (%s)", how);
+	take();
+	set_note("Quitting...", 0);
+	give();
+	quit = 1;
+}
+
+/* The row's action: profiles, remember, quit (draw.h). */
+static void choose(int row)
+{
+	int seq, profile;
+	unsigned int choice;
+
+	take();
+	view.sel = row;
+	view_gen++;
+	if (row == menu_rows(&view) - 1) {
+		give();
+		do_quit("chosen");
+		return;
+	}
+	if (pending_seq || row < 0 || row > view.count) {
+		give();
+		return;
+	}
+	profile = row < view.count;
+	choice = profile ? (unsigned int)row :
+		 view.remember ? CAST_CHOICE_REMEMBER_OFF : CAST_CHOICE_REMEMBER_ON;
+	seq = vsc_select(choice);	/* with the lock: the answer waits for it */
+	if (seq > 0) {
+		pending_seq = seq;
+		pending_profile = profile;
+		pending_since = now_us();
+		view.waiting = 1;
+		set_note("", 0);
+	} else {
+		set_note("The plugin didn't take the choice.", 1);
+	}
+	give();
+	log_line("menu: choice 0x%02X, number %d", choice, seq);
+}
+
+static void move(int by)
+{
+	int rows;
+
+	take();
+	rows = menu_rows(&view);
+	view.sel = (view.sel + by + rows) % rows;
+	view_gen++;
+	give();
+}
+
+/* A tap: the same row when the finger comes down and when it leaves. */
+static void touch_tick(void)
+{
+	SceTouchData t;
+	int down, row = MENU_OUTSIDE;
+
+	memset(&t, 0, sizeof(t));
+	down = sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0;
+	if (touch_was < 0) {
+		if (!down)
+			touch_was = 0;
+		return;
+	}
+	if (down) {
+		take();
+		row = menu_row_at(&view, t.report[0].x / 2, t.report[0].y / 2);
+		give();
+		if (!touch_was)
+			touch_first = row;
+		touch_last = row;
+	} else if (touch_was && touch_first == touch_last) {
+		if (touch_first == MENU_OUTSIDE)
+			menu_close();
+		else if (touch_first >= 0)
+			choose(touch_first);
+	}
+	touch_was = down;
+}
+
+void menu_tick(void)
+{
+	unsigned int b, pressed, dir;
+	SceUInt64 now = now_us();
+
+	if (!is_open || quit)
+		return;
+	b = buttons_now();
+	pressed = b & ~prev_buttons;
+	prev_buttons = b;
+
+	if ((b & COMBO) != COMBO) {
+		combo_since = 0;
+		if (!(b & COMBO))
+			combo_armed = 1;
+	} else if (combo_armed) {
+		if (!combo_since)
+			combo_since = now;
+		if (now - combo_since >= QUIT_HOLD_US) {
+			do_quit("START + SELECT held again");
+			return;
+		}
+	}
+
+	dir = b & (SCE_CTRL_UP | SCE_CTRL_DOWN);
+	if (pressed & (SCE_CTRL_UP | SCE_CTRL_DOWN)) {
+		move(pressed & SCE_CTRL_UP ? -1 : 1);
+		repeat_at = now + REPEAT_FIRST_US;
+	} else if (dir && repeat_at && now >= repeat_at) {
+		move(dir & SCE_CTRL_UP ? -1 : 1);
+		repeat_at = now + REPEAT_US;
+	} else if (!dir) {
+		repeat_at = 0;
+	}
+
+	if (pressed & SCE_CTRL_CIRCLE) {
+		menu_close();
+		return;
+	}
+	if (pressed & SCE_CTRL_CROSS) {
+		choose(view.sel);
+		return;
+	}
+	touch_tick();
+
+	take();
+	now = now_us();		/* a tap may just have set pending_since */
+	if (pending_seq && now - pending_since > ANSWER_US) {
+		pending_seq = 0;
+		view.waiting = 0;
+		set_note("The PC didn't answer.", 1);
+		log_line("menu: no answer from the PC");
+	}
+	give();
+}
+
+void menu_paint(uint32_t *fb, int pitch)
+{
+	static struct menu_view v;
+	int x0, y0, y;
+
+	if (!is_open)
+		return;
+	take();
+	if (panel_gen != view_gen || !panel_h) {
+		v = view;
+		panel_gen = view_gen;
+		give();
+		panel_h = draw_menu(panel, &v);
+	} else {
+		give();
+	}
+	x0 = MENU_X;
+	y0 = menu_top(panel_h);
+	for (y = 0; y < panel_h; y++)
+		memcpy(fb + (y0 + y) * pitch + x0, panel + y * MENU_W, MENU_W * 4);
+}

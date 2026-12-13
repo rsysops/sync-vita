@@ -53,6 +53,11 @@ void video_wait_shown(void);
  * Not counted as a picture shown (main.c reads those as "a cast runs"). */
 void video_draw(void (*paint)(uint32_t *fb, int pitch, void *arg), void *arg);
 
+/* paint(fb, pitch) draws over each decoded picture just before it is shown
+ * (the menu: menu.c); it must be quick, and not read fb back (video
+ * memory). NULL: nothing does. Set before the first picture. */
+void video_set_overlay(void (*paint)(uint32_t *fb, int pitch));
+
 /* Fills the screen with one colour (0xAABBGGRR). */
 void video_fill(uint32_t abgr);
 

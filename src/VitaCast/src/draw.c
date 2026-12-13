@@ -1,4 +1,4 @@
-/* The idle screen's pixels: see draw.h. */
+/* The idle screen's and the menu's pixels: see draw.h. */
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -301,7 +301,7 @@ void draw_screen(uint32_t *fb, int pitch, enum screen_kind kind, const char *det
 	if (st)
 		status_row(fb, pitch, st);
 	text(fb, pitch, &font_small, MARGIN, FOOTER_Y, l->dim, "PS: LiveArea");
-	text_centred(fb, pitch, &font_small, FOOTER_Y, l->dim, "Hold START + SELECT for 1 s to quit");
+	text_centred(fb, pitch, &font_small, FOOTER_Y, l->dim, "START + SELECT for 1 s: quit (in a cast: menu)");
 	text(fb, pitch, &font_small, W - MARGIN - text_width(&font_small, version), FOOTER_Y,
 	     l->dim, version);
 }
@@ -328,4 +328,248 @@ void draw_spinner(uint32_t *fb, int pitch, unsigned int ms)
 		level = 0.15f + 0.85f * level * level * level;
 		disc(fb, pitch, dx0, dy0, DOT_R, C_SPIN, level * 255);
 	}
+}
+
+/* ---- The menu over a cast ---- */
+
+#define M_TOP		0x10305C	/* the panel: the idle screen's blue */
+#define M_BOTTOM	0x081A34
+#define M_EDGE		0x5C84B8
+#define M_BAR		0x2C62A8
+#define M_PAD		20		/* from the panel's edge to its text */
+#define M_HEAD		74		/* above the rows: the title and "Controls" */
+#define M_ROW		32
+#define M_GAP		13		/* the rule between the profiles and the rest */
+#define M_SHOWN		7		/* profiles on screen at once */
+#define M_NOTE_LINE	22
+#define M_NOTE_LINES	3
+#define M_FOOT		38
+
+int menu_rows(const struct menu_view *v)
+{
+	return v->count > 0 ? v->count + 2 : 1;
+}
+
+/* The first profile on screen: the list scrolls to keep the bar in it. */
+static int menu_first(const struct menu_view *v)
+{
+	int first = v->sel - M_SHOWN / 2;
+
+	if (first > v->count - M_SHOWN)
+		first = v->count - M_SHOWN;
+	return first < 0 ? 0 : first;
+}
+
+static int menu_shown(const struct menu_view *v)
+{
+	return v->count < M_SHOWN ? v->count : M_SHOWN;
+}
+
+/* The top of a row in the panel, or -1 if it is scrolled out. */
+static int menu_row_y(const struct menu_view *v, int row)
+{
+	int first = menu_first(v);
+
+	if (!v->count)
+		return M_HEAD;
+	if (row >= v->count)
+		return M_HEAD + menu_shown(v) * M_ROW + M_GAP + (row - v->count) * M_ROW;
+	if (row < first || row >= first + menu_shown(v))
+		return -1;
+	return M_HEAD + (row - first) * M_ROW;
+}
+
+/* The next line of s, at most max pixels wide, broken at a space if it can
+ * be: its length; *next: where the one after starts. */
+static int wrap(const char *s, int max, const char **next)
+{
+	int w = 0, n = 0, space = 0;
+
+	for (; s[n]; n++) {
+		w += glyph(&font_small, s[n])->adv;
+		if (w > max)
+			break;
+		if (s[n] == ' ')
+			space = n;
+	}
+	if (s[n] && space)
+		n = space;
+	else if (s[n] && !n)
+		n = 1;
+	for (*next = s + n; **next == ' '; ++*next)
+		;
+	return n;
+}
+
+static int menu_note_lines(const struct menu_view *v)
+{
+	const char *s = v->note;
+	int lines = 0;
+
+	for (; *s && lines < M_NOTE_LINES; lines++)
+		wrap(s, MENU_W - 2 * M_PAD, &s);
+	return lines;
+}
+
+static int menu_height(const struct menu_view *v)
+{
+	int lines = menu_note_lines(v);
+
+	return menu_row_y(v, menu_rows(v) - 1) + M_ROW +
+	       (lines ? 8 + lines * M_NOTE_LINE : 0) + M_FOOT;
+}
+
+int menu_top(int height)
+{
+	return (H - height) / 2;
+}
+
+static void box(uint32_t *p, int x0, int y0, int w, int h, uint32_t rgb)
+{
+	int x, y;
+
+	for (y = y0; y < y0 + h; y++)
+		for (x = x0; x < x0 + w; x++)
+			p[y * MENU_W + x] = abgr(rgb);
+}
+
+/* s, cut with "..." if it is wider than max. */
+static void text_cut(uint32_t *p, const struct font *f, int x, int y, uint32_t rgb,
+		     const char *s, int max)
+{
+	char cut[64];
+	size_t n = strlen(s);
+
+	if (text_width(f, s) <= max) {
+		text(p, MENU_W, f, x, y, rgb, s);
+		return;
+	}
+	if (n > sizeof(cut) - 4)
+		n = sizeof(cut) - 4;
+	do {
+		memcpy(cut, s, n);
+		memcpy(cut + n, "...", 4);
+	} while (n-- && text_width(f, cut) > max);
+	text(p, MENU_W, f, x, y, rgb, cut);
+}
+
+static void text_right(uint32_t *p, int y, uint32_t rgb, const char *s)
+{
+	text(p, MENU_W, &font_small, MENU_W - M_PAD - 12 - text_width(&font_small, s), y, rgb, s);
+}
+
+/* The cross (circle = 0) or circle button's shape, 12 pixels wide, centred
+ * on (cx, cy): the fonts have neither. */
+static void button(uint32_t *p, float cx, float cy, int circle, uint32_t rgb)
+{
+	int x, y;
+
+	for (y = (int)cy - 8; y <= (int)cy + 8; y++) {
+		for (x = (int)cx - 8; x <= (int)cx + 8; x++) {
+			float dx = fabsf(x + 0.5f - cx), dy = fabsf(y + 0.5f - cy);
+			float d = circle ? fabsf(sqrtf(dx * dx + dy * dy) - 5.2f) :
+				  dx > 5.2f || dy > 5.2f ? 9 : fabsf(dx - dy) * 0.7071f;
+			float cover = 1.4f - d;
+
+			if (cover <= 0)
+				continue;
+			p[y * MENU_W + x] = blend(p[y * MENU_W + x], rgb,
+						  (unsigned int)(cover > 1 ? 255 : cover * 255));
+		}
+	}
+}
+
+static void menu_row(uint32_t *p, const struct menu_view *v, int row)
+{
+	int y = menu_row_y(v, row), base = y + 23;
+	int quit = row == menu_rows(v) - 1, remember = !quit && row == v->count;
+	const char *what = quit ? "Quit the app" :
+			   remember ? "Remember for next casts" : v->name[row];
+	const char *state = "";
+	uint32_t state_rgb = C_DIM;
+
+	if (y < 0)
+		return;
+	if (row == v->sel)
+		box(p, M_PAD - 8, y, MENU_W - 2 * (M_PAD - 8), M_ROW, M_BAR);
+	if (row == v->sel && v->waiting) {
+		state = "...";
+		state_rgb = C_TITLE;
+	} else if (remember) {
+		state = v->remember ? "on" : "off";
+		state_rgb = v->remember ? C_GOOD : row == v->sel ? C_TITLE : C_DIM;
+	} else if (!quit && row == v->current) {
+		state = "in use";
+		state_rgb = C_GOOD;
+	}
+	text_cut(p, &font_body, M_PAD + 4, base, row == v->sel ? C_TITLE : C_TEXT, what,
+		 MENU_W - 2 * M_PAD - 80);
+	text_right(p, base - 1, state_rgb, state);
+}
+
+int draw_menu(uint32_t *p, const struct menu_view *v)
+{
+	int h = menu_height(v), x, y, i, first = menu_first(v), shown = menu_shown(v);
+	const char *s = v->note, *next;
+	char line[sizeof(v->note)];
+
+	for (y = 0; y < h; y++) {
+		uint32_t c = blend(abgr(M_TOP), M_BOTTOM, y * 255 / (h - 1));
+
+		for (x = 0; x < MENU_W; x++)
+			p[y * MENU_W + x] = c;
+	}
+	box(p, 0, 0, MENU_W, 2, M_EDGE);
+	box(p, 0, h - 2, MENU_W, 2, M_EDGE);
+	box(p, 0, 0, 2, h, M_EDGE);
+	box(p, MENU_W - 2, 0, 2, h, M_EDGE);
+
+	text(p, MENU_W, &font_body, M_PAD, 34, C_TITLE, "VitaSync Cast");
+	text(p, MENU_W, &font_small, M_PAD, 63, 0x9CC8FF, v->count ? "Controls" : "Menu");
+	if (v->count > shown) {		/* where in the list this is */
+		int track = shown * M_ROW, bar = track * shown / v->count;
+
+		box(p, MENU_W - 9, M_HEAD, 3, track, M_BOTTOM);
+		box(p, MENU_W - 9, M_HEAD + (track - bar) * first / (v->count - shown), 3, bar,
+		    M_EDGE);
+	}
+	for (i = 0; i < menu_rows(v); i++)
+		menu_row(p, v, i);
+	if (v->count)
+		box(p, M_PAD, M_HEAD + shown * M_ROW + M_GAP / 2, MENU_W - 2 * M_PAD, 1, M_EDGE);
+
+	y = menu_row_y(v, menu_rows(v) - 1) + M_ROW + 8;
+	for (i = 0; *s && i < M_NOTE_LINES; i++, s = next) {
+		int n = wrap(s, MENU_W - 2 * M_PAD, &next);
+
+		memcpy(line, s, n);
+		line[n] = 0;
+		text(p, MENU_W, &font_small, M_PAD, y + 16, v->note_bad ? C_WARN : C_TEXT, line);
+		y += M_NOTE_LINE;
+	}
+
+	y = h - 15;
+	button(p, M_PAD + 8, y - 5, 0, 0x9CB8F0);
+	text(p, MENU_W, &font_small, M_PAD + 24, y, C_DIM, "choose");
+	x = MENU_W - M_PAD - text_width(&font_small, "close");
+	text(p, MENU_W, &font_small, x, y, C_DIM, "close");
+	button(p, x - 16, y - 5, 1, 0xF08C84);
+	return h;
+}
+
+int menu_row_at(const struct menu_view *v, int x, int y)
+{
+	int h = menu_height(v), i;
+
+	x -= MENU_X;
+	y -= menu_top(h);
+	if (x < 0 || x >= MENU_W || y < 0 || y >= h)
+		return MENU_OUTSIDE;
+	for (i = 0; i < menu_rows(v); i++) {
+		int top = menu_row_y(v, i);
+
+		if (top >= 0 && y >= top && y < top + M_ROW)
+			return i;
+	}
+	return MENU_BLANK;
 }

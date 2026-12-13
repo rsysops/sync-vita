@@ -40,6 +40,7 @@ int module_load_result;
 
 static struct video_stats stats;
 static unsigned int since_drain;	/* pictures out since the last try */
+static void (*overlay)(uint32_t *fb, int pitch);	/* over each picture */
 
 static SceUID alloc(const char *name, SceKernelMemBlockType type,
 		    unsigned int size, unsigned int align, void **base)
@@ -137,6 +138,8 @@ static void show_picture(uint64_t pts)
 	static unsigned int early;	/* pictures in a row that waited */
 	unsigned int waited = 0;
 
+	if (overlay)
+		overlay(fb[fb_next], FB_PITCH);
 	note_shown();
 	if (pending >= 0 && early >= EARLY_MAX) {
 		early = 0;
@@ -429,6 +432,11 @@ void video_draw(void (*paint)(uint32_t *fb, int pitch, void *arg), void *arg)
 		show(fb_next);
 	}
 	unlock_video();
+}
+
+void video_set_overlay(void (*paint)(uint32_t *fb, int pitch))
+{
+	overlay = paint;
 }
 
 static void paint_fill(uint32_t *p, int pitch, void *arg)

@@ -23,6 +23,10 @@
  *           for the text typed on the Vita's system keyboard (target
  *           KEYBOARD); it follows the PC's layout. Without one, nothing
  *           is typed.
+ *   PROFILES  the controls profiles of the PC's map file and the one in use
+ *           (struct cast_profiles), for the app's menu. What is picked there
+ *           comes back through vsc_select and struct cast_stats; the PC
+ *           then sends INPUT_MAP, and PROFILES again with its answer.
  * KEYMAP and the KEYBOARD target concern only the app and vitactl.py: the
  * plugin passes every message through whatever its type, so they kept
  * protocol 5 (an older app ignores both). So did the GYRO source and the
@@ -46,12 +50,13 @@
 
 #include <stdint.h>
 
-#define CAST_PROTOCOL		8	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
+#define CAST_PROTOCOL		9	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
 				 * 4: mouse and keyboard reports, INPUT_MAP (build 156),
 				 * 5: relative mouse, sticks as pointer or wheel (build 159, 162),
 				 * 6: CAST_REQ_VERSION, the app's version (build 200),
 				 * 7: 16-bit wheel, horizontal wheel, resolution multiplier,
-				 * 8: vsc_motion, the motion report (ID 9) */
+				 * 8: vsc_motion, the motion report (ID 9),
+				 * 9: vsc_select, the menu's choice in cast_stats */
 #define VSC_PROTOCOL		5	/* vsc_open()'s return: unchanged since protocol 5 */
 #define CAST_MSG_MAGIC		0x31435356u	/* "VSC1" */
 #define CAST_MSG_MAX		(64 * 1024)	/* header included */
@@ -65,6 +70,7 @@ enum cast_msg_type {
 	CAST_MSG_STOP	= 3,
 	CAST_MSG_INPUT_MAP = 4,	/* struct cast_input_map (protocol 4) */
 	CAST_MSG_KEYMAP	= 5,	/* struct cast_keymap (app 01.01) */
+	CAST_MSG_PROFILES = 6,	/* struct cast_profiles (app 2.0.0-dev) */
 };
 
 #define CAST_F_KEYFRAME		0x01
@@ -322,6 +328,34 @@ struct cast_keymap {
 	struct cast_keymap_entry entry[];
 } __attribute__((packed));
 
+/* The controls profiles, for the app's menu (CAST_MSG_PROFILES, PC -> app):
+ * sent when a cast starts, when the map, the map file or the app changes,
+ * and to answer a choice. The app hands a choice to the plugin with
+ * vsc_select, which numbers it; the PC reads both in struct cast_stats and
+ * answers with that number. The PC keeps the map file and the maps: the app
+ * only knows the names. */
+#define CAST_PROFILES_VERSION	1
+#define CAST_PROFILES_MAX	32
+#define CAST_PROFILE_NAME	32
+#define CAST_PROFILE_NONE	0xFF	/* current: the map isn't a profile */
+#define CAST_PROFILES_REMEMBER	0x01	/* the next casts start with this profile */
+
+/* vsc_select's choices: a profile's index, or one of these. */
+#define CAST_CHOICE_REMEMBER_ON	 0x40
+#define CAST_CHOICE_REMEMBER_OFF 0x41
+
+struct cast_profiles {
+	uint16_t version;		/* CAST_PROFILES_VERSION */
+	uint8_t  count;			/* names that follow, <= CAST_PROFILES_MAX */
+	uint8_t  current;		/* index, or CAST_PROFILE_NONE */
+	uint8_t  flags;			/* CAST_PROFILES_* */
+	uint8_t  answer;		/* the number of the last choice handled, 0: none */
+	uint8_t  refused;		/* that choice couldn't be done: error says why */
+	uint8_t  reserved;
+	char     error[120];		/* ASCII, NUL-terminated */
+	char     name[][CAST_PROFILE_NAME];	/* ASCII, NUL-terminated */
+} __attribute__((packed));
+
 /* The plugin's state, for the app's idle screen (vsc_status, plugin
  * 2.0.0-dev): only the app sees it, so both protocol numbers stayed. With
  * an older plugin the call fails. */
@@ -354,6 +388,11 @@ struct cast_stats {
 	 * drops of that half second included, once it counts as gone). */
 	uint16_t dropped_no_app;
 	struct vsc_app_stats app;	/* as last reported by the app */
+	/* Protocol 9: the last choice in the app's menu (vsc_select), and its
+	 * number, 1 to 255 then 1 again; 0: none since the Vita started. */
+	uint8_t  choice_seq;
+	uint8_t  choice;
+	uint16_t reserved;
 } __attribute__((packed));
 
 /* CAST_REQ_VERSION's answer (protocol 6). Versions are the release's
@@ -381,7 +420,7 @@ _Static_assert(sizeof(struct vsc_status) == 64, "vsc_status size");
 _Static_assert(sizeof(struct cast_config) == 32, "cast_config size");
 _Static_assert(sizeof(struct vsc_info) == 32, "vsc_info size");
 _Static_assert(sizeof(struct vsc_app_stats) == 64, "vsc_app_stats size");
-_Static_assert(sizeof(struct cast_stats) == 96, "cast_stats size");
+_Static_assert(sizeof(struct cast_stats) == 100, "cast_stats size");
 _Static_assert(sizeof(struct cast_hid_gamepad) == 8, "cast_hid_gamepad size");
 _Static_assert(sizeof(struct cast_hid_touch) == 6, "cast_hid_touch size");
 _Static_assert(sizeof(struct vsc_input) == 40, "vsc_input size");
@@ -395,5 +434,7 @@ _Static_assert(sizeof(struct cast_keymap_entry) == 8, "cast_keymap_entry size");
 _Static_assert(sizeof(struct cast_keymap) + CAST_KEYMAP_MAX * 8 <= CAST_PAYLOAD_MAX,
 	       "cast_keymap fits a message");
 _Static_assert(CAST_SRC_COUNT <= CAST_MAP_MAX, "cast_src fits the map");
+_Static_assert(sizeof(struct cast_profiles) == 128, "cast_profiles size");
+_Static_assert(CAST_PROFILES_MAX <= CAST_CHOICE_REMEMBER_ON, "a choice is one thing");
 
 #endif

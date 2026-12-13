@@ -685,11 +685,12 @@ Commits: ac3b73c.
   beep together at each second), `cast start` it, `record 8` with sound,
   `testing/av_offset.py measure` the recording.
 - **Pass:** at least 4 flashes paired with beeps; sound after picture
-  within ±80 ms (the cast holds the sound back by `--av-offset`, 160 ms by
-  default for a file; the desktop's 80 is C27's). Each cast start skews a
+  within ±80 ms (the cast holds the sound back by `--av-offset`: by default 30 ms
+  for a file, 160 with an ffmpeg older than 7; the desktop's 80 is C27's). Each cast start skews a
   file's picture and sound by up to about ±25 ms.
 - **Record:** the median and the spread. If it is far from 0 over several
-  starts, change `CAST_AV_OFFSET_FILE_MS` in `vitactl.py` by that much.
+  starts, change `CAST_AV_OFFSET_FILE_MS` in `vitactl.py` by that much
+  (`CAST_AV_OFFSET_FILE_OLD_MS` with an ffmpeg older than 7).
 
 ### C11. The desktop for a minute (auto, whole run only)
 

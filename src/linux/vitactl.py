@@ -54,8 +54,9 @@ running):
                                        output instead, which keeps playing on
                                        the PC (the Vita ~0.1 s later).
                                        --av-offset: sound held back
-                                       on the Vita (default 80 ms, 160 for
-                                       a file or the test pattern; less
+                                       on the Vita (default 80 ms; for a file
+                                       or the test pattern 30, or 160 with
+                                       an ffmpeg older than 7; less
                                        with a Bluetooth headset, which
                                        adds its own delay). --kbd-layout:
                                        the PC's layout, for the text typed
@@ -2301,8 +2302,13 @@ CAST_AUDIO_BYTES = CAST_RATE // 50 * CAST_CHANNELS * 2     # 20 ms
 # picture's lag went from about 230 to 130 ms (110 now).
 CAST_AV_OFFSET_MS = 80
 # A file's or the test pattern's: one ffmpeg makes both the picture and the
-# sound, and the picture takes longer (C10: 80 gave the sound 78 ms early).
-CAST_AV_OFFSET_FILE_MS = 160
+# sound. Up to ffmpeg 6.1, the sound leaves it 160 ms before the picture (C10:
+# 80 gave the sound 78 ms early). From 7.0 on, whose steps each have a thread,
+# only 30 to 40 ms: 160 gave the sound 130 ms late, 30 puts it 2 ms before to
+# 27 after (2026-12-13: ffmpeg alone with 6.1 to 9.1, on the Vita with 9.0).
+CAST_AV_OFFSET_FILE_MS = 30
+CAST_AV_OFFSET_FILE_OLD_MS = 160
+LAVFILTER_7_0 = 10          # libavfilter's major version in ffmpeg 7.0
 CAST_SINK = "psvita_cast"
 APP_STATS_V1 = ("decoded", "shown", "errors", "dropped", "last_error",
                 "decode_avg_us", "decode_max_us", "audio_xruns")
@@ -2472,6 +2478,19 @@ def ffmpeg_takes_key_requests():
     except (OSError, subprocess.TimeoutExpired):
         return False
     return bool(re.search(r"^\s+expr\s+<string>\s+\S*T", out, re.M))
+
+
+def cast_file_av_offset():
+    """How long the Vita holds back a file's sound: it depends on ffmpeg's
+    version, told by libavfilter's (a build from git has no version number)."""
+    try:
+        out = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True,
+                             timeout=10, stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        out = ""
+    m = re.search(r"^libavfilter\s+(\d+)\.", out, re.M)
+    old = m and int(m.group(1)) < LAVFILTER_7_0
+    return CAST_AV_OFFSET_FILE_OLD_MS if old else CAST_AV_OFFSET_FILE_MS
 
 
 def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_requests=False):
@@ -3369,7 +3388,7 @@ def cmd_cast_start(args):
                                          ("source", "fps", "bitrate", "encoder", "qp"))
     if opts["av_offset"] is None:
         screen = source != "test" and not (source and os.path.exists(source))
-        opts["av_offset"] = CAST_AV_OFFSET_MS if screen else CAST_AV_OFFSET_FILE_MS
+        opts["av_offset"] = CAST_AV_OFFSET_MS if screen else cast_file_av_offset()
     if opts["also_local"]:
         if opts["default_sink"]:
             raise VitaError("--also-local and --default-sink: one or the other (the PC's own "

@@ -691,8 +691,12 @@ int audio_init(SceUdcdEndpoint *ep)
 		goto err;
 	}
 
+	/* One step above uvc_thread (0x3C), on the same core: at the same one,
+	 * it waited for up to 4 ms while that blended the overlay, and with
+	 * one request at a time the sound skipped about once a second
+	 * (2026-12-13, volume bar up). */
 	thread_id = ksceKernelCreateThread("vitasync_audio", usb_thread,
-					   0x3C, 0x1000, 0, 0x10000, 0);
+					   0x3B, 0x1000, 0, 0x10000, 0);
 	cap_thread_id = ksceKernelCreateThread("vitasync_capture", capture_thread,
 					       0x3A, 0x2000, 0, 0x10000, 0);
 	if (thread_id < 0 || cap_thread_id < 0) {

@@ -330,6 +330,12 @@ The work runs on core 0, which a game uses too. Its cost there, at 960x544
   34 ms at most between two frames. So the drift stayed under what the buffer
   absorbs. Over several hours, a skip now and then would be normal.
 
+- **No skip under an overlay either** since 2026-12-13. The thread that sends
+  the sound had the video thread's priority on the same core, and waited while
+  that one blended: about one skip a second with the volume bar up (93 in
+  4 minutes at 960x544) or the keyboard at 896x504. One step above, none in
+  2 minutes of the first and 1 of the second.
+
 ## Controls
 
 - During a cast, the app reads the buttons, sticks and touch panels every

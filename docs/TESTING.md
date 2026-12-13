@@ -1118,7 +1118,8 @@ Commits: the menu's (cast protocol 9).
   puts the app in the background: to replace its eboot, peel off its
   LiveArea page too. During a cast PS goes to the PC (C17).
 - **Long captures with sound:** no underrun or overflow in 35 minutes of
-  `watch --audio` (2026-12-13, build 200, a game's menu): the plugin's
+  `watch --audio` (2026-12-13, build 200, a game's menu), nor in 2 minutes
+  with the volume bar up: the plugin's
   buffer absorbs the two clocks' drift. Over hours, one now and then would
   be that drift (a jump of about 40 ms), not a fault.
 - **The app's log:** "log opened again (write = 0x80010013)" after the app

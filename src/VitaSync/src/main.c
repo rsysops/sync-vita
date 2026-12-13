@@ -1382,6 +1382,11 @@ static void uvc_handle_video_streaming_req_recv(const SceUdcdEP0DeviceRequest *r
 			uvc_probe_control_setting.bFrameIndex = streaming_control->bFrameIndex;
 			uvc_probe_control_setting.dwFrameInterval = streaming_control->dwFrameInterval;
 
+			/* The last video's end may not have been noticed yet
+			 * (uvc_watchdog_thread): its frame, unread for nearly
+			 * a second, must not stop this one. */
+			uvc_frame_sent_ms = (unsigned int)(ksceKernelGetSystemTimeWide() / 1000);
+			__sync_synchronize();
 			stream = 1;
 			ksceKernelSetEventFlag(uvc_event_flag_id, 1);
 			break;

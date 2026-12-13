@@ -2476,6 +2476,11 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-filter_threads", "4"]
     if not key_requests:
         cmd += ["-nostdin"]
+    else:
+        # ffmpeg 9 reads its stdin once per stats period, 0.5 s by default: a
+        # keyframe then came up to 520 ms after the request (2026-12-13).
+        # ffmpeg 6.1 reads it every 100 ms whatever the period.
+        cmd += ["-stats_period", "0.05"]
     if encoder == "vaapi":
         cmd += ["-vaapi_device", "/dev/dri/renderD128"]
     # Test and file sources are paced with the realtime filter (below), not

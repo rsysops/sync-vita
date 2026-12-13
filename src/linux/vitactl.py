@@ -797,7 +797,7 @@ def record(secs, name, before):
         deadline = t1 + 5
         while True:
             for path, start, end in ring_pieces():
-                if end > t0 and start < t1 and start not in saved:
+                if end > t0 and start < t1 + AUDIO_DELAY_S and start not in saved:
                     copy = os.path.join(tmp, f"{len(saved):04d}.mkv")
                     shutil.copyfile(path, copy)
                     saved[start] = (copy, start, end)

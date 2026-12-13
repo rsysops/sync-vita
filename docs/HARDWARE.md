@@ -34,7 +34,7 @@ Read on 2026-12-13.
 | Python | 3.12.3 | 3.15.2 |
 | ffmpeg | 6.1.1 | 9.0.2 |
 | Sound server | PipeWire 1.0.5 | PipeWire 1.6.12 |
-| H.264 encoders `vitactl.py` can use | x264; VAAPI, constant quality only | x264; VAAPI (listed by `vainfo`, not tried) |
+| H.264 encoders `vitactl.py` can use | x264; VAAPI, constant quality only | x264; VAAPI, which can also hold a bitrate (H5) |
 
 ## What differs, and what it may change
 
@@ -94,8 +94,8 @@ in directly.
 - **Why the desktop is slower isn't known.** The USB controller (both tried are
   AMD's) and the kernel are left.
 - **The file speeds aren't comparable yet:** the files weren't the same.
-- **A cast's sound comes about 130 ms after the picture with ffmpeg 9,** when
-  casting a file, unless `--av-offset 30` is given (H4).
+- **A file's sound came about 130 ms after its picture with ffmpeg 9,** until
+  `vitactl.py` took ffmpeg's version into account (H4).
 - **ffmpeg 9 no longer has ALSA's `-channels` option,** so `watch start --audio`
   failed on the desktop until `vitactl.py` stopped using it.
 
@@ -123,8 +123,8 @@ The order matters: H1 first, since a slow port would spoil what follows.
 | [H1](#h1-the-usb-port) | hub or direct port | desktop, then laptop | done (2026-12-13): no difference on the desktop; the laptop is 1.6 frames/s faster |
 | [H2](#h2-x11-or-wayland) | X11 or Wayland | laptop | to do |
 | [H3](#h3-ffmpeg-6-or-9) | ffmpeg 6 or 9 | desktop | capture done (2026-12-13): no difference. For the cast, see H4 |
-| [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | desktop done (2026-12-13): works, two differences with ffmpeg 9. The file's minute to do on the laptop |
-| [H5](#h5-x264-or-vaapi) | x264 or VAAPI | both | to do |
+| [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | desktop done (2026-12-13): works, after two fixes for ffmpeg 9. The file's minute to do on the laptop |
+| [H5](#h5-x264-or-vaapi) | x264 or VAAPI | both | desktop done (2026-12-13): the AMD chip works. Laptop to do with the same file |
 | [H6](#h6-the-cast-of-the-screen) | the two PCs, casting the screen | both | blocked: no Wayland grab |
 
 ### H1. The USB port
@@ -236,7 +236,7 @@ Casting a file or the test pattern needs no X11, so both PCs can do it today.
 | C2, the test pattern | pass | pass: 57.8 pictures shown a second, no error |
 | C3, stop and start | pass | pass |
 | C9, the sound | pass | pass |
-| **C10, sound after the picture** | -19 to -10 ms | **fail: 127 to 148 ms** (3 runs) |
+| **C10, sound after the picture** | -19 to -10 ms | **fail: 127 to 148 ms** (3 runs); **pass since the fix: -2 to 27 ms** (3 runs) |
 | **C25, a keyframe after a loss** | 25 to 216 ms | **fail: up to 669 ms** (3 runs); **pass since the fix: 66 to 318 ms** (2 runs) |
 | A 1080p60 H.264 file for a minute | to do | 60.0 pictures shown a second, no error, no underrun |
 | ffmpeg's processor time meanwhile | to do | 69 % of a core |
@@ -253,13 +253,17 @@ Vita, on each PC:
 - **Keyframes: fixed.** ffmpeg 9 reads the requests once per "stats period", half
   a second by default. `cast_ffmpeg_cmd` now sets it to 0.05 s, which changes
   nothing for ffmpeg 6.1.
-- **Sound: not fixed yet** ([TODO.md](../TODO.md)). `vitactl.py` holds a file's
-  sound back 160 ms, to make up for the lead it had with ffmpeg 6. Meanwhile, with
-  ffmpeg 9, cast a file with `--av-offset 30`: the sound then comes 1 to 13 ms
-  after the picture (4 starts), without an underrun over a minute.
-- **The version or the PC?** Both changed at once here. The half second is
-  ffmpeg's own default, so the keyframes are down to the version. For the sound,
-  it is the likely cause, not a proven one. Versions 7 and 8 weren't tried.
+- **Sound: fixed.** `vitactl.py` held a file's sound back 160 ms, to make up for
+  the lead it had with ffmpeg 6. It now takes 30 ms with ffmpeg 7 and newer. C10
+  passes: -2, 20 and 27 ms, without an underrun over a minute.
+- **The version, not the PC.** The same command on the laptop, in containers: the
+  sound leaves 155 to 160 ms before the picture with 6.1, 39 with 7.1, 38 with 8.0
+  and 30 to 33 with 9.1. Versions 7 and 8 weren't tried with the Vita. There, a
+  keyframe still takes up to 350 to 500 ms after the request, even with
+  `-stats_period`; with 9.1, 150.
+- **An empty recording** turned up in C9: `record` started within about a second of
+  `watch start` failed 14 times out of 40. ffmpeg gives its first piece no real
+  start time, whatever its version. Fixed in `vitactl.py`: 0 out of 40.
 
 To run it again, or on another PC:
 
@@ -274,12 +278,37 @@ To run it again, or on another PC:
 
 ### H5. x264 or VAAPI
 
+**On the desktop** (2026-12-13, direct port): the AMD chip encodes for the Vita. A
+minute of the same 1080p60 file each time, the app in front:
+
+| | bitrate | pictures shown a second | ffmpeg, of one core |
+|---|---|---|---|
+| x264 | 8.0 Mbit/s | 60.0 | 71 % |
+| VAAPI, `--qp 24` (the default) | 3.6 | 59.7 | 34 % |
+| VAAPI, `--qp 20` | 6.7 | 56.7 | not noted |
+| VAAPI, `--qp 16` | 12.8 | 56.1 to 56.4 (3 runs) | 33 % |
+| x264, with `watch --audio` running too | 8.0 | 59.9 | 66 %, and 20 % for `watch` |
+
+- **The picture is right** (a shot of each), with no decode error, no sound
+  underrun, and half the processor time.
+- **`--qp 16` and 20 show about 4 pictures a second fewer** than 24, though the
+  Vita decodes 60 (it skipped 16 in one of the four minutes, none in the others).
+  Why isn't known.
+- **The sound comes 31 ms before the picture** with VAAPI (one run): its picture
+  takes longer than x264's. That is within C10's limit.
+- **The chip can hold a bitrate:** asked for 8 Mbit/s, CBR and VBR gave 8.0 to 8.6,
+  on both graphics chips. Measured with ffmpeg alone, not yet with the Vita.
+- **`watch` and a cast together** are no trouble for this processor.
+
+Not tried: the processor's own graphics (`renderD129`) with the Vita, and the
+laptop with the same file.
+
 - **Choose the chip first.** `vitactl.py` always uses `/dev/dri/renderD128`: on
   the desktop that is the RX 7800 XT, and the processor's own graphics is
   `renderD129`.
 - **Do:** H4's file with x264 at 8 Mbit/s, then with `--encoder vaapi` at
-  `--qp 16` and 24. On the desktop, start with one minute and a shot: no AMD chip
-  has ever been tried with the Vita's decoder.
+  `--qp 16` and 24. Start with one minute and a shot if the
+  chip is of a kind not tried yet.
 - **Also on the desktop:** does its VAAPI hold a bitrate (`-rc_mode CBR` or
   `VBR`)? The laptop's doesn't without extra firmware. If it does, VAAPI could
   aim at `--bitrate` where the driver allows it ([TODO.md](../TODO.md)).

@@ -155,11 +155,6 @@ and wheel. Still to do:
   80 ms since 2026-12-12, 160 for a file (measured on the speaker, tests
   C27 and C10). A headset adds its own delay; a per-output
   setting, or a hint in `status`, could help.
-- **A file's sound is about 130 ms late with ffmpeg 9** (2026-12-13, test C10 on a
-  second PC). With ffmpeg 6.1 it left 160 ms before the picture, which
-  `CAST_AV_OFFSET_FILE_MS` makes up for; with 9.0 only 25 ms. `--av-offset 30`
-  puts it right. The default should follow ffmpeg's version; 7 and 8 are to be
-  measured ([docs/HARDWARE.md](docs/HARDWARE.md#h4-a-cast-without-the-screen)).
 - **What's left of the picture's lag**, about 110 ms since 2026-12-12.
   [docs/PERFORMANCE.md](docs/PERFORMANCE.md#cast-the-pictures-lag) has the
   split and what was tried. Leads left:
@@ -187,6 +182,10 @@ and wheel. Still to do:
   button and ○ take a `touch` or a `press`, but both type the text).
 - **VAAPI** on this PC's Intel driver only does constant QP, and its own
   access unit delimiters are broken (`h264_metadata` inserts them instead).
+- **VAAPI on AMD** works (2026-12-13, RX 7800 XT) and can hold a bitrate: it could
+  aim at `--bitrate` there. At `--qp 16` and 20 the Vita shows 56 pictures a
+  second, not 60, for a reason not found; `vitactl.py` always uses the first chip
+  (`renderD128`) ([docs/HARDWARE.md](docs/HARDWARE.md#h5-x264-or-vaapi)).
 
 ## Ideas (very low priority)
 

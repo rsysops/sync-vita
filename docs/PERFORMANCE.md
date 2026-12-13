@@ -242,13 +242,15 @@ the Vita before the picture, so the app holds it back on purpose, by
 | what is cast | default | sound after the picture |
 |---|---|---|
 | the PC's screen | 80 ms | 2 to 26 ms, from one cast to the next (the same from 65 to 80) |
-| a file, or the test pattern | 160 ms | -19 to -10 ms over three casts (d8a7798); each start moves it by up to 25 ms |
+| a file, or the test pattern | 160 ms up to ffmpeg 6.1 | -19 to -10 ms over three casts (d8a7798); each start moves it by up to 25 ms |
+| the same | 30 ms from ffmpeg 7 on | -2 to 27 ms over three casts, with 9.0 ([HARDWARE.md](HARDWARE.md#h4-a-cast-without-the-screen)) |
 
 - **Lower isn't better.** At 60 ms, the screen's sound came anywhere from
   34 ms before the picture to 28 after. With 80 for a file, it came 78 ms too
   early.
-- **A file needs more** because one ffmpeg makes both its picture and its
-  sound, and the picture takes longer.
+- **A file needs more with ffmpeg 6** because one ffmpeg makes both its picture
+  and its sound, and the picture takes longer. From version 7 on, each step has
+  its own thread and that lead is gone.
 - **It was 100 ms at first, then 180** from 2026-12-08, when the picture was
   about 230 ms late. It came down with the picture's lag on 2026-12-12.
 - **Clock drift:** the PC's clock and the Vita's don't run at quite the same

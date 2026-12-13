@@ -289,8 +289,8 @@ connected, and whether `watch` is capturing. Then:
   shows (the sound goes on), and the controls don't reach the PC, nor does
   the press that closes it. To open the app's menu from it, close it
   first. The text goes as key
-  presses, so `cast start` tells the app the PC's layout: the first one
-  `setxkbmap -query` gives (fr or us; others type as us), or
+  presses, so `cast start` tells the app the PC's layout: the desktop's
+  first one (fr or us; others type as us), or
   `--kbd-layout fr|us`. On fr, accents come through as on the PC (é, è, à,
   ç, ù, then ^ or ¨ before a vowel); characters the layout has no key for
   are skipped. Leave Caps Lock off on the PC.

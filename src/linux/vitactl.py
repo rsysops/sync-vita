@@ -61,7 +61,7 @@ running):
                                        adds its own delay). --kbd-layout:
                                        the PC's layout, for the text typed
                                        on the Vita's keyboard (default: the
-                                       first of setxkbmap -query)
+                                       desktop's first)
                                        --map: what the controls do (below)
                                        With watch running, x264 and watch
                                        can starve the CPU: both starts warn
@@ -2480,6 +2480,16 @@ def ffmpeg_takes_key_requests():
     return bool(re.search(r"^\s+expr\s+<string>\s+\S*T", out, re.M))
 
 
+def on_wayland():
+    """The desktop is a Wayland session. Over SSH, where XDG_SESSION_TYPE says
+    tty, its socket tells."""
+    kind = os.environ.get("XDG_SESSION_TYPE")
+    if kind in ("x11", "wayland"):
+        return kind == "wayland"
+    run = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return bool(glob.glob(os.path.join(run, "wayland-[0-9]")))
+
+
 def cast_file_av_offset():
     """How long the Vita holds back a file's sound: it depends on ffmpeg's
     version, told by libavfilter's (a build from git has no version number)."""
@@ -3386,8 +3396,13 @@ def cmd_cast_start(args):
             opts["source"] = a
     source, fps, bitrate, encoder, qp = (opts[k] for k in
                                          ("source", "fps", "bitrate", "encoder", "qp"))
+    screen = source != "test" and not (source and os.path.exists(source))
+    if screen and on_wayland():
+        # x11grab would read Xwayland: black, with only the pointer.
+        raise VitaError("a Wayland session's screen can't be cast: the Vita would show black. "
+                        "Log in to an X11 session, or cast a video file (cast start FILE) "
+                        "or the test pattern (--test)")
     if opts["av_offset"] is None:
-        screen = source != "test" and not (source and os.path.exists(source))
         opts["av_offset"] = CAST_AV_OFFSET_MS if screen else cast_file_av_offset()
     if opts["also_local"]:
         if opts["default_sink"]:
@@ -4031,23 +4046,49 @@ def keymap_pack(layout):
     return struct.pack("<HH", CAST_KEYMAP_VERSION, len(entries)) + b"".join(entries)
 
 
+def command_output(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=5,
+                              stdin=subprocess.DEVNULL).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def xkb_fields(text, *names):
+    """The first value after each name at the start of a line, "" without one."""
+    found = [re.search(rf"^\s*{re.escape(n)}[ \t]*([^,\s]*)", text, re.M) for n in names]
+    return [m.group(1) if m else "" for m in found]
+
+
+def wayland_layout():
+    """(layout, variant) from the desktop's own settings, else the system's:
+    setxkbmap asks Xwayland, which says us whatever the desktop uses."""
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    for name in ("cinnamon", "gnome"):
+        if name in desktop:
+            # [('xkb', 'fr+bepo'), ('xkb', 'us')]
+            m = re.search(r"\('xkb', '([^'+]+)\+?([^']*)'\)", command_output(
+                "gsettings", "get", f"org.{name}.desktop.input-sources", "sources"))
+            if m:
+                return m.groups()
+    if "kde" in desktop:
+        text = read_sysfs(os.path.expanduser("~/.config/kxkbrc"))
+        layout, variant = xkb_fields(text, "LayoutList=", "VariantList=")
+        if layout and re.search(r"^Use=true", text, re.M):
+            return layout, variant
+    return xkb_fields(command_output("localectl", "status"), "X11 Layout:", "X11 Variant:")
+
+
 def keymap_layout(want=None):
     """The PC's layout for the Vita's keyboard: want (--kbd-layout), else the
-    first layout of setxkbmap -query. A layout without a table types as us,
-    with a warning; so does a variant (e.g. fr(bepo)), as its base."""
+    desktop's first. A layout without a table types as us, with a warning; so
+    does a variant (e.g. fr(bepo)), as its base."""
     if want:
         if want not in KEYMAP_LAYOUTS:
             raise VitaError(f"--kbd-layout: {' or '.join(KEYMAP_LAYOUTS)}")
         return want
-    try:
-        out = subprocess.run(["setxkbmap", "-query"], capture_output=True, text=True,
-                             timeout=5).stdout
-    except (OSError, subprocess.SubprocessError):
-        out = ""
-    layout = re.search(r"^layout:\s*([^,\s]*)", out, re.M)
-    variant = re.search(r"^variant:\s*([^,\s]*)", out, re.M)
-    layout = layout.group(1) if layout else ""
-    variant = variant.group(1) if variant else ""
+    layout, variant = wayland_layout() if on_wayland() else xkb_fields(
+        command_output("setxkbmap", "-query"), "layout:", "variant:")
     if layout not in KEYMAP_LAYOUTS:
         print(f"warning: keyboard layout {layout or '(unknown)'} has no table: the Vita's "
               "keyboard types as on a US keyboard (--kbd-layout to choose)", file=sys.stderr)

@@ -121,7 +121,7 @@ The order matters: H1 first, since a slow port would spoil what follows.
 | | compares | on | status |
 |---|---|---|---|
 | [H1](#h1-the-usb-port) | hub or direct port | desktop, then laptop | done (2026-12-13): no difference on the desktop; the laptop is 1.6 frames/s faster |
-| [H2](#h2-x11-or-wayland) | X11 or Wayland | laptop | to do |
+| [H2](#h2-x11-or-wayland) | X11 or Wayland | laptop | done (2026-12-13): only the cast of the screen and the Vita's keyboard break |
 | [H3](#h3-ffmpeg-6-or-9) | ffmpeg 6 or 9 | desktop | capture done (2026-12-13): no difference. For the cast, see H4 |
 | [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | done (2026-12-13): both work, after two fixes for ffmpeg 9 |
 | [H5](#h5-x264-or-vaapi) | x264 or VAAPI | both | done (2026-12-13): VAAPI halves the load on both, and works on AMD |
@@ -171,25 +171,43 @@ with the same file on the laptop.
 On the laptop, which has both sessions: same hardware, same ffmpeg. Choose the
 session on the login screen; `echo $XDG_SESSION_TYPE` says which one runs.
 
-- **Do, in each session:**
-  - the capture: V1, V2, A1;
-  - input to the Vita: I2, I3;
-  - the cast of the test pattern: C2, C3, C9;
-  - the cast of the screen (`cast start`): a shot of what the Vita shows;
-  - by hand: the Vita's touchscreen and mouse on the PC's desktop, and its
-    keyboard (C16).
+Done on 2026-12-13 in "Cinnamon on Wayland (Experimental)", with the same plugin
+and app as the X11 tests of that day:
+
+| | X11 | Wayland |
+|---|---|---|
+| Capture: V1, V2 (960x544), V3 | pass, 59.2 to 59.7 frames/s | pass, 59.3 |
+| The Vita's sound: A1 | pass | pass |
+| Input to the Vita: I2, I3 | pass | pass |
+| The link: C1 | 38.4 MB/s | 38 |
+| Cast of the test pattern or a file: C2, C3, C9, C10, C25 | pass | pass: 57.2 to 58.0 pictures shown a second, sound 10 ms after the picture |
+| **Cast of the screen** | works | **black, with only the mouse pointer**, the whole screen or an area; `vitactl.py` says nothing |
+| The Vita's taps on the desktop | work | work, on the window that was tapped; the pointer hides, as with any touchscreen |
+| Long press, right stick, left stick | work | work |
+| **The Vita's keyboard, typing on the PC** | right | **wrong letters:** typed as on a US keyboard, on a French one |
+| B2 | pass | fails: no Vita pointer in X11 |
+
+- **The screen:** `x11grab` reads Xwayland, which only has the windows of X11
+  programs, each on its own, and none of the desktop.
+- **The keyboard:** `setxkbmap` asks Xwayland too, and gets `us` whatever the
+  desktop's layout. `--kbd-layout fr` should put it right (not tried here). The
+  real layout is in `localectl status`, and on Cinnamon in
+  `gsettings get org.cinnamon.desktop.input-sources sources`.
+- **Not tried:** touches while an area `WxH+X+Y` is cast. They should land in the
+  wrong place, since `vitactl.py` sets their matrix through `xinput`, which doesn't
+  see the Vita under Wayland ("touchscreen and mouse: not found" in the cast's
+  log). It only matters once an area can be cast.
 - **Don't run C5, C6, C7 and C28 under Wayland.** The runner keeps their clicks
   and keys off the desktop with `xinput float`, which needs X11. Under Wayland it
   finds nothing to detach and goes on, so **they would land on the open
   windows**.
-- **Expected under Wayland:**
-  - the capture and the test pattern don't change;
-  - the cast of the screen is black or incomplete: `x11grab` sees X11 windows at
-    best;
-  - with an area `WxH+X+Y`, touches land in the wrong place, since `vitactl.py`
-    sets their matrix through `xinput`;
-  - B2 fails: it counts the pointers that X11 knows.
-- **Record:** what works, what doesn't, and the message `vitactl.py` gives.
+
+To run it again, in a Wayland session:
+
+- **By the runner:** B1, B2, V1, V2, V3, A1, I2 and I3, then C1, C2, C3, C9, C10
+  and C25 with VitaSync Cast open. Stop `watch` before C1, which it halves.
+- **By hand:** `cast start --test --no-sound --map desktop`, an empty text editor
+  open on the PC, then taps, a long press, the sticks, and △ for the keyboard.
 
 ### H3. ffmpeg 6 or 9
 

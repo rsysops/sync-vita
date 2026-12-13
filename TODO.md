@@ -166,11 +166,17 @@ and wheel. Still to do:
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.
-- **Wayland:** screen capture is X11 only (`x11grab`); the keyboard's
-  layout comes from `setxkbmap` (X11), else `--kbd-layout`. Touches on an area
-  of the screen need `xinput` (X11) too. `testing/run-auto.py` should refuse
-  C5, C6, C7 and C28 there: it can't keep their clicks and keys off the desktop.
-  What to compare is in [docs/HARDWARE.md](docs/HARDWARE.md#h2-x11-or-wayland).
+- **Wayland** (tried 2026-12-13, [docs/HARDWARE.md](docs/HARDWARE.md#h2-x11-or-wayland)).
+  Casting a file works, as do the controls. Left to do:
+  - `cast start` shows a black screen without a word: it should refuse, and say
+    why.
+  - Grabbing a Wayland screen (the desktop's ScreenCast portal and PipeWire).
+  - The Vita's keyboard types as on a US one, since `setxkbmap` asks Xwayland:
+    take the layout from the desktop's settings or `localectl`. Until then,
+    `--kbd-layout`.
+  - `testing/run-auto.py` should refuse C5, C6, C7 and C28: it can't keep their
+    clicks and keys off the desktop.
+  - Touches on an area of the screen need `xinput` (X11).
 - **The Vita's keyboard** (target KEYBOARD) hides the PC's picture while
   it shows (the dialog covers the screen; the picture behind is frozen).
   It draws at about 24 frames/s with `watch` running (C16, 2026-12-08),

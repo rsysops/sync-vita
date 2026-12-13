@@ -322,9 +322,11 @@ VAAPI's bitrate, laptop then desktop: 3.1 and 3.6 Mbit/s at 24, 7.7 and 6.7 at 2
   right, with no decode error and no sound underrun.
 - **VAAPI halves the processor time** on both PCs. The laptop needs it more: x264
   takes nearly two of its cores for a 1080p file.
-- **`--qp 16` and 20 show about 4 pictures a second fewer** than 24, on both PCs,
-  though the Vita decodes 60. So the chip's maker isn't the cause, nor the bitrate
-  alone: x264 shows 59 or 60 at 8 Mbit/s. Why isn't known.
+- **`--qp 16` and 20 showed about 4 pictures a second fewer** than 24, on both PCs,
+  though the Vita decodes 60. **Fixed since, on the laptop:** 59.5 at 16 with another
+  film, against 55.9 without the fix
+  ([filler](PERFORMANCE.md#filler-after-vaapis-pictures)). Not yet measured again on
+  the desktop.
 - **The sound comes 31 ms before the picture** with VAAPI on the desktop (one run): its picture
   takes longer than x264's. That is within C10's limit.
 - **The AMD chip can hold a bitrate:** asked for 8 Mbit/s, CBR and VBR gave 8.0 to 8.6,

@@ -2295,6 +2295,13 @@ AU_QUIET_S = 0.003      # no more bytes for this long: the access unit is comple
 AU_STALL_S = 0.05       # then the rest has this long to come
 PIPE_PAGE = 4096
 PIPE_BYTES = 1 << 20    # room for any access unit (Linux's limit for a user)
+# After each access unit, a filler NAL unit (type 12: decoders skip it). The
+# Vita's decoder seems to read about 1 KB ahead: without more data after a
+# picture, it often kept it until the next one came, 17 ms later, when they
+# were tiny (a still desktop) or large (--qp 16: 56 shown a second, not 60).
+# VAAPI's only: x264's gain nothing. Measured 2026-12-13: 256 bytes don't
+# help, 1024 do, 16384 no more.
+AU_FILLER = b"\x00\x00\x00\x01\x0c" + b"\xff" * 2042 + b"\x80"
 # One receive each (fits the plugin's buffer, ends on a short packet). Not
 # messages: the plugin counts them as bad, which the bench ignores.
 CAST_BENCH_BLOCK = CAST_MSG_MAX - 1
@@ -3292,6 +3299,8 @@ def cast_run(opts):
                     c.seq = (c.seq + 1) & 0xFFFFFFFF
                     lost_at = time.monotonic()
                     return
+                if opts["encoder"] == "vaapi":
+                    au += AU_FILLER
                 key = c.send_au(au, time.monotonic_ns() // 1000)
                 aus += 1
                 keys += key

@@ -186,15 +186,9 @@ and wheel. Still to do:
 - **VAAPI on AMD** works (2026-12-13, RX 7800 XT) and can hold a bitrate: it could
   aim at `--bitrate` there. `vitactl.py` always uses the first chip
   (`renderD128`).
-- **VAAPI at `--qp 16` and 20: 56 pictures a second on the Vita, not 60,** on Intel
-  as on AMD, though all are decoded. 24, the default, gives 59.5. Not explained
-  ([docs/HARDWARE.md](docs/HARDWARE.md#h5-x264-or-vaapi)).
-- **VAAPI could cut the lag by about 17 ms on the laptop's screen, and doesn't:**
-  the Vita's decoder then keeps 3 pictures, not 2
-  ([docs/PERFORMANCE.md](docs/PERFORMANCE.md#there-and-back)). With pictures made
-  at an even pace it keeps 2, so look first at how evenly they leave the PC, and at
-  why `drain` (`video.c`) doesn't bring it back to 2. Perhaps the same cause as the
-  56 pictures a second above.
+- **VAAPI's filler isn't measured on the desktop's AMD chip.** On the laptop it cut
+  the lag and brought `--qp 16` back to 60 pictures a second
+  ([docs/PERFORMANCE.md](docs/PERFORMANCE.md#filler-after-vaapis-pictures)).
 
 ## Ideas (very low priority)
 

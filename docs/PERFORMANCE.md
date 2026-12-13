@@ -101,26 +101,25 @@ soon as it comes.
 
 Measured on 2026-12-13 on the laptop (X11) by `testing/loop_latency.py`: a marker
 flips in the picture, the app's test build presses a button when that picture
-reaches the Vita's screen, and the PC times the button's return. Two runs of 120
-flips each, medians:
+reaches the Vita's screen, and the PC times the button's return. Medians, over
+several runs of 40 to 120 flips; VAAPI with its [filler](#filler-after-vaapis-pictures):
 
 | | x264 | VAAPI, `--qp 24` |
 |---|---|---|
-| The PC's screen, 60 pictures a second | 99 and 97 ms (106 in a first try) | 105 and 96 |
-| The PC's screen, 30 a second | 130 and 131 | 163 and 163 |
-| Pictures made by the script, 60 a second | 70 and 69 | 64 and 64 |
-| Pictures made by the script, 30 a second | 102 and 103 | 92 and 93 |
+| The PC's screen, 60 pictures a second | 91 to 106 ms | 82 to 102 |
+| The PC's screen, 30 a second | 130 and 131 | 133 to 140 |
+| Pictures made by the script, 60 a second | 69 to 72 | 63 |
+| Pictures made by the script, 30 a second | 102 and 103 | 91 and 92 |
 
 - **The way back is a few milliseconds of it.** A real button adds 8 ms on average
   (up to 17), as the Vita reads its buttons once per refresh; the marker skips that.
 - **The screen costs about 30 ms** more than pictures handed straight to ffmpeg: the
   compositor, the wait for the next grab, and the copy.
-- **30 pictures a second is slower,** by 32 ms with x264 and by 60 with VAAPI. The
+- **30 pictures a second is slower,** by 30 to 50 ms, with both encoders. The
   decoder keeps 2 pictures whatever their rate: 33 ms at 60 a second, 67 at 30.
-- **VAAPI gains 5 ms on pictures made by the script, and nothing on the screen,**
-  although the PC's part is about 18 ms shorter. The decoder then keeps 3 pictures,
-  not 2 (50 ms instead of 34 in the app's log), which takes the gain back. Why isn't
-  known; with evenly spaced pictures it keeps 2. See [TODO.md](../TODO.md).
+- **VAAPI gains about 8 ms on x264,** on the screen as on the script's pictures. On
+  the screen one run differs from the next by 10 ms or more, so only alternating
+  runs show it: 87 ms on average over five, against 96 for x264.
 
 ### What helped
 
@@ -188,6 +187,32 @@ buffer.
 | `-g 60` | a keyframe each second, so a loss never lasts longer |
 | 8 Mbit/s, with a buffer of a quarter of a second (`--bitrate`) | keeps keyframes from growing too large |
 
+### Filler after VAAPI's pictures
+
+The Vita's decoder needs some data after a picture before it lets it go: 256 bytes
+aren't enough, 1024 are, 16384 do no more. Short of it, the decoder often kept 3
+pictures, not 2, and the app's empty access units, sent to bring it back, each cost
+a refresh: 56 pictures shown a second, not 60. So `vitactl.py` ends each of VAAPI's
+access units with 2 KB of filler (NAL type 12, which decoders skip), 0.12 MB/s in all.
+
+Measured on the laptop on 2026-12-13, there and back, alternating runs:
+
+| | without | with |
+|---|---|---|
+| The screen, `--qp 24` (5 runs each) | 101 ms | 87 |
+| The screen, `--qp 16` (3 runs each) | 102 | 91 |
+| The screen, 30 pictures a second (2 runs each) | 164 | 136 |
+| A still picture (2 runs each) | 77 | 62 |
+| Moving pictures, `--qp 20` (2 runs each) | 69 | 62 |
+| Moving pictures, `--qp 10` (1 run each) | 76 | 64 |
+| A 1080p60 film, `--qp 16`: shown a second | 55.9 | 59.5 |
+
+- **x264 gains nothing from it,** and gets none.
+- **The delimiter of the next picture** (6 bytes) works too when pictures are tiny,
+  not when they are large. An end-of-stream mark, or several slices, do nothing.
+- **The test pattern stays at 56 to 57 with VAAPI:** its pictures leave the PC in
+  uneven pairs (`realtime` filter), which the filler can't help.
+
 ### x264 or VAAPI
 
 `--encoder vaapi` encodes on the Intel graphics chip instead of the
@@ -201,10 +226,10 @@ processor. Measured on 2026-12-12 with the same 60 fps video:
 | Refreshes with nothing new, per second | 1.8 | 2.5 to 3.3 |
 | Controls the bitrate | yes | no, only a constant quality (`--qp`) |
 
-VAAPI gains 6 ms on the PC. On the Vita (two casts each), its pictures wait
-less (2 ms, not 6) but the decoder holds them longer (43 to 47 ms, not 41), so
-little is gained there. Cutting them into slices, as x264 does, changes
-nothing. Its real advantage is the load it takes off the processor. x264 stays
+VAAPI gained 6 ms on the PC. On the Vita (two casts each), its pictures waited
+less (2 ms, not 6) but the decoder held them longer (43 to 47 ms, not 41), so
+little was gained there, until the [filler](#filler-after-vaapis-pictures).
+Its main advantage is the load it takes off the processor. x264 stays
 the default because it keeps to a bitrate and works on any PC.
 
 On this chip, controlling the bitrate needs Intel's HuC firmware: not tried,

@@ -502,6 +502,8 @@ Open problems are listed in [TODO.md](TODO.md).
   of them run by `testing/run-auto.py`, which writes a report.
 - [docs/PERFORMANCE.md](docs/PERFORMANCE.md): the lag, encoding, sound and frame
   rates as measured, what improved them and what didn't.
+- [docs/HARDWARE.md](docs/HARDWARE.md): the PCs VitaSync was tried on, and the
+  plan to compare them (USB port, X11 or Wayland, ffmpeg, encoder).
 - `.claude/skills/vita-testing/`: a Claude Code skill that tests homebrew
   builds on the Vita with all this. Copy the folder to `~/.claude/skills/`
   (in a release: unzip `vita-testing-skill.zip` there);

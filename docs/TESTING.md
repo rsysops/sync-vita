@@ -29,7 +29,8 @@ eyes or ears, or the user's hands.
 ## Last passes
 
 The last run each test passed in, filled in after each run (see
-[How to use it](#how-to-use-it)). "—": no pass recorded yet.
+[How to use it](#how-to-use-it)). "—": no pass recorded yet. All on the
+laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 
 | test | last pass | commit | plugin build |
 |---|---|---|---|
@@ -134,6 +135,9 @@ The last run each test passed in, filled in after each run (see
   the plugin isn't loaded, otherwise).
 - **The PC:** the udev rule installed (`src/linux/70-vitasync.rules`),
   ffmpeg, an X11 session (`xinput`), PulseAudio or PipeWire (`pactl`).
+  **Under Wayland, don't run C5, C6, C7 and C28:** the runner can't detach the
+  Vita's mouse and keyboard there, so the test clicks and keys would reach the
+  desktop. What else changes is in [HARDWARE.md](HARDWARE.md#h2-x11-or-wayland).
 - **The setup:**
 
   ```bash
@@ -1152,5 +1156,6 @@ Commits: the menu's (cast protocol 9).
 - **Old commits with nothing left to test:** the Windows app and its
   tutorial (removed in 87a059f), the renames (07becda, eb87ce9), the build
   scripts (5e1bec9, a14b6cf) beyond B1, the docs and TODO commits.
-- **Other desktops:** Wayland (the cast captures X11 only), and VAAPI on
-  other GPUs than this PC's Intel.
+- **Other PCs:** Wayland (the cast captures X11 only), other USB ports and
+  VAAPI on other GPUs than this PC's Intel. [HARDWARE.md](HARDWARE.md) plans
+  them.

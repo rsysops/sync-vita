@@ -29,6 +29,9 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   - The chip for rectangles narrower than the screen: it puts the chroma on
     the wrong rows (the destination's `leftover_stride`, perhaps halved for
     the chroma). And at 896x504 and 864x488, where it would have to scale.
+- **57 frames/s at 960x544 on a second PC** (60 on the laptop), behind a hub on
+  its motherboard. The plan to find the cause, and to compare the two PCs, is in
+  [docs/HARDWARE.md](docs/HARDWARE.md) (H1 first).
 
 ## VitaShell's USB transfer: a rare ~30 s hang
 
@@ -162,7 +165,10 @@ and wheel. Still to do:
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.
 - **Wayland:** screen capture is X11 only (`x11grab`); the keyboard's
-  layout comes from `setxkbmap` (X11), else `--kbd-layout`.
+  layout comes from `setxkbmap` (X11), else `--kbd-layout`. Touches on an area
+  of the screen need `xinput` (X11) too. `testing/run-auto.py` should refuse
+  C5, C6, C7 and C28 there: it can't keep their clicks and keys off the desktop.
+  What to compare is in [docs/HARDWARE.md](docs/HARDWARE.md#h2-x11-or-wayland).
 - **The Vita's keyboard** (target KEYBOARD) hides the PC's picture while
   it shows (the dialog covers the screen; the picture behind is frozen).
   It draws at about 24 frames/s with `watch` running (C16, 2026-12-08),

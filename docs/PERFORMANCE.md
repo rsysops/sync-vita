@@ -42,7 +42,9 @@ screen and sound on the PC (`watch`, `record`).
 ## The setup
 
 Every figure comes from one PC and one Vita. A cast's lag and load depend on
-the PC, above all on its processor: another one will give other figures.
+the PC, above all on its processor: another one will give other figures. A first
+test on a second PC, and the plan to compare them, are in
+[HARDWARE.md](HARDWARE.md).
 
 | PC | | what it does in a cast |
 |---|---|---|
@@ -373,6 +375,9 @@ The kernel has little memory to spare, and that shaped the plugin:
 
 ## Not measured yet
 
+- Other PCs: only the capture, once, on a second one
+  ([HARDWARE.md](HARDWARE.md#results-so-far)). It got 57 frames/s at 960x544,
+  behind a USB hub.
 - The whole lag of today's cast by camera: only 13430eb was filmed.
 - A button or a touch on the Vita, to the PC.
 - How late a capture is when watched live on the PC.

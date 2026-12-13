@@ -426,8 +426,9 @@ def start_ffmpeg(size, audio, stop=()):
     # stays bounded.
     # With --audio, the Vita's sound card is a second input: ALSA stamps its
     # packets with the wall clock too, so the pieces carry both in sync.
+    # (Stereo is ALSA's default; its -channels option is gone from ffmpeg 9.)
     sound_in = ["-f", "alsa", "-thread_queue_size", "1024", "-sample_rate", "48000",
-                "-channels", "2", "-i", AUDIO_DEVICE] if audio else []
+                "-i", AUDIO_DEVICE] if audio else []
     sound_out = ["-map", "1:a", "-c:a", "pcm_s16le"] if audio else []
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning", "-nostdin", "-y",
            "-f", "v4l2", "-ts", "mono2abs", "-input_format", "nv12",

@@ -123,8 +123,8 @@ The order matters: H1 first, since a slow port would spoil what follows.
 | [H1](#h1-the-usb-port) | hub or direct port | desktop, then laptop | done (2026-12-13): no difference on the desktop; the laptop is 1.6 frames/s faster |
 | [H2](#h2-x11-or-wayland) | X11 or Wayland | laptop | to do |
 | [H3](#h3-ffmpeg-6-or-9) | ffmpeg 6 or 9 | desktop | capture done (2026-12-13): no difference. For the cast, see H4 |
-| [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | desktop done (2026-12-13): works, after two fixes for ffmpeg 9. The file's minute to do on the laptop |
-| [H5](#h5-x264-or-vaapi) | x264 or VAAPI | both | desktop done (2026-12-13): the AMD chip works. Laptop to do with the same file |
+| [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | done (2026-12-13): both work, after two fixes for ffmpeg 9 |
+| [H5](#h5-x264-or-vaapi) | x264 or VAAPI | both | done (2026-12-13): VAAPI halves the load on both, and works on AMD |
 | [H6](#h6-the-cast-of-the-screen) | the two PCs, casting the screen | both | blocked: no Wayland grab |
 
 ### H1. The USB port
@@ -227,19 +227,19 @@ distrobox enter vitasync-ffmpeg6 -- python3 ~/vitasync-test/src/linux/vitactl.py
 
 Casting a file or the test pattern needs no X11, so both PCs can do it today.
 
-**On the desktop** (2026-12-13, direct port, ffmpeg 9.0.2, plugin and app
-2.0.0-dev), against the laptop's known figures:
+**Both PCs on 2026-12-13,** plugin and app 2.0.0-dev; the desktop on its direct
+port, with ffmpeg 9.0.2:
 
 | | laptop | desktop |
 |---|---|---|
-| C1, the link | 38 MB/s | 43.7 MB/s |
-| C2, the test pattern | pass | pass: 57.8 pictures shown a second, no error |
+| C1, the link | 38.4 MB/s | 43.7 MB/s |
+| C2, the test pattern, with `watch` | pass: 57.2 to 58.0 pictures shown a second, no error | pass: 57.8, no error |
 | C3, stop and start | pass | pass |
 | C9, the sound | pass | pass |
-| **C10, sound after the picture** | -19 to -10 ms | **fail: 127 to 148 ms** (3 runs); **pass since the fix: -2 to 27 ms** (3 runs) |
-| **C25, a keyframe after a loss** | 25 to 216 ms | **fail: up to 669 ms** (3 runs); **pass since the fix: 66 to 318 ms** (2 runs) |
-| A 1080p60 H.264 file for a minute | to do | 60.0 pictures shown a second, no error, no underrun |
-| ffmpeg's processor time meanwhile | to do | 69 % of a core |
+| **C10, sound after the picture** | pass: -3 and 12 ms | **fail: 127 to 148 ms** (3 runs); **pass since the fix: -2 to 27 ms** (3 runs) |
+| **C25, a keyframe after a loss** | pass: 17 to 234 ms | **fail: up to 669 ms** (3 runs); **pass since the fix: 66 to 318 ms** (2 runs) |
+| A 1080p60 H.264 file for a minute | 59.2 pictures shown a second, no error, no underrun | 60.0 pictures shown a second, no error, no underrun |
+| ffmpeg's processor time meanwhile | 180 % of a core | 69 % of a core |
 
 Both failures were then measured on the cast's ffmpeg command alone, without the
 Vita, on each PC:
@@ -261,6 +261,9 @@ Vita, on each PC:
   and 30 to 33 with 9.1. Versions 7 and 8 weren't tried with the Vita. There, a
   keyframe still takes up to 350 to 500 ms after the request, even with
   `-stats_period`; with 9.1, 150.
+- **C2 and C25 now count for 20 s,** not 5. C2 failed now and then on the laptop
+  (54.5 pictures a second, 55 wanted), with the earlier `vitactl.py` too: the app's
+  counters move by 30 at a time, so 5 s could be 6 off.
 - **An empty recording** turned up in C9: `record` started within about a second of
   `watch start` failed 14 times out of 40. ffmpeg gives its first piece no real
   start time, whatever its version. Fixed in `vitactl.py`: 0 out of 40.
@@ -278,30 +281,34 @@ To run it again, or on another PC:
 
 ### H5. x264 or VAAPI
 
-**On the desktop** (2026-12-13, direct port): the AMD chip encodes for the Vita. A
-minute of the same 1080p60 file each time, the app in front:
+Measured on both PCs on 2026-12-13: a minute of the same 1080p60 file each time,
+the app in front.
 
-| | bitrate | pictures shown a second | ffmpeg, of one core |
-|---|---|---|---|
-| x264 | 8.0 Mbit/s | 60.0 | 71 % |
-| VAAPI, `--qp 24` (the default) | 3.6 | 59.7 | 34 % |
-| VAAPI, `--qp 20` | 6.7 | 56.7 | not noted |
-| VAAPI, `--qp 16` | 12.8 | 56.1 to 56.4 (3 runs) | 33 % |
-| x264, with `watch --audio` running too | 8.0 | 59.9 | 66 %, and 20 % for `watch` |
+| | laptop (UHD 620): pictures shown a second | ffmpeg, of one core | desktop (RX 7800 XT): pictures shown a second | ffmpeg, of one core |
+|---|---|---|---|---|
+| x264, 8 Mbit/s | 59.2 | 180 % | 60.0 | 71 % |
+| VAAPI, `--qp 24` (the default) | 59.5 | 92 % | 59.7 | 34 % |
+| VAAPI, `--qp 20` | 56.3 | 91 % | 56.7 | not noted |
+| VAAPI, `--qp 16` | 56.1 | 104 % | 56.1 to 56.4 (3 runs) | 33 % |
+| x264, with `watch --audio` running too | not tried | | 59.9 | 66 %, and 20 % for `watch` |
 
-- **The picture is right** (a shot of each), with no decode error, no sound
-  underrun, and half the processor time.
-- **`--qp 16` and 20 show about 4 pictures a second fewer** than 24, though the
-  Vita decodes 60 (it skipped 16 in one of the four minutes, none in the others).
-  Why isn't known.
-- **The sound comes 31 ms before the picture** with VAAPI (one run): its picture
+VAAPI's bitrate, laptop then desktop: 3.1 and 3.6 Mbit/s at 24, 7.7 and 6.7 at 20,
+14.6 and 12.8 at 16.
+
+- **The AMD chip encodes for the Vita,** which had never been tried: the picture is
+  right, with no decode error and no sound underrun.
+- **VAAPI halves the processor time** on both PCs. The laptop needs it more: x264
+  takes nearly two of its cores for a 1080p file.
+- **`--qp 16` and 20 show about 4 pictures a second fewer** than 24, on both PCs,
+  though the Vita decodes 60. So the chip's maker isn't the cause, nor the bitrate
+  alone: x264 shows 59 or 60 at 8 Mbit/s. Why isn't known.
+- **The sound comes 31 ms before the picture** with VAAPI on the desktop (one run): its picture
   takes longer than x264's. That is within C10's limit.
-- **The chip can hold a bitrate:** asked for 8 Mbit/s, CBR and VBR gave 8.0 to 8.6,
+- **The AMD chip can hold a bitrate:** asked for 8 Mbit/s, CBR and VBR gave 8.0 to 8.6,
   on both graphics chips. Measured with ffmpeg alone, not yet with the Vita.
-- **`watch` and a cast together** are no trouble for this processor.
+- **`watch` and a cast together** are no trouble for the desktop's processor.
 
-Not tried: the processor's own graphics (`renderD129`) with the Vita, and the
-laptop with the same file.
+Not tried: the desktop processor's own graphics (`renderD129`) with the Vita.
 
 - **Choose the chip first.** `vitactl.py` always uses `/dev/dri/renderD128`: on
   the desktop that is the RX 7800 XT, and the processor's own graphics is

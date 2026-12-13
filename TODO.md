@@ -183,9 +183,11 @@ and wheel. Still to do:
 - **VAAPI** on this PC's Intel driver only does constant QP, and its own
   access unit delimiters are broken (`h264_metadata` inserts them instead).
 - **VAAPI on AMD** works (2026-12-13, RX 7800 XT) and can hold a bitrate: it could
-  aim at `--bitrate` there. At `--qp 16` and 20 the Vita shows 56 pictures a
-  second, not 60, for a reason not found; `vitactl.py` always uses the first chip
-  (`renderD128`) ([docs/HARDWARE.md](docs/HARDWARE.md#h5-x264-or-vaapi)).
+  aim at `--bitrate` there. `vitactl.py` always uses the first chip
+  (`renderD128`).
+- **VAAPI at `--qp 16` and 20: 56 pictures a second on the Vita, not 60,** on Intel
+  as on AMD, though all are decoded. 24, the default, gives 59.5. Not explained
+  ([docs/HARDWARE.md](docs/HARDWARE.md#h5-x264-or-vaapi)).
 
 ## Ideas (very low priority)
 

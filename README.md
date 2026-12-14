@@ -198,7 +198,7 @@ connected, and whether `watch` is capturing. Then:
   an Intel GPU at a constant quality, `--qp` (default 24, lower is better).
   `--fps` sets the frame rate (default 60). The Vita shows each picture about
   0.1 s after the PC
-  ([where that time goes](docs/PERFORMANCE.md#cast-the-pictures-lag)).
+  ([where that time goes](docs/PERFORMANCE.md#casting-pc-to-vita)).
   `watch` and an x264 cast together can starve the PC's CPU (the sound crackles, the picture falls
   behind): `cast start` and `watch start` warn; stop `watch` when you don't
   need it, or use `--encoder vaapi`.
@@ -372,7 +372,7 @@ window: choose a real screen, then Share. It remembers; `--pick-screen` asks aga
 
 | `--size` | frames/s |
 |---|---|
-| 960x544 (default) | 60 (58 while the system's keyboard or volume bar shows) |
+| 960x544 (default) | 57 to 59, depending on the PC (up to 1 less while the system's keyboard or volume bar shows) |
 | 896x504 | 60 |
 | 864x488 | 60 |
 | 480x272 | 60 |
@@ -517,8 +517,10 @@ Open problems are listed in [TODO.md](TODO.md).
 - [docs/TESTING.md](docs/TESTING.md): the tests to run on a real Vita
   (start-up, video, sound, input, files, VitaShell alongside, casting), most
   of them run by `testing/run-auto.py`, which writes a report.
-- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): the lag, encoding, sound and frame
-  rates as measured, what improved them and what didn't.
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): the lag of a cast, step by step, and
+  the frame rates of a capture, on two PCs.
+- [docs/NOTES.md](docs/NOTES.md): the details behind them, what improved them and
+  what didn't.
 - [docs/HARDWARE.md](docs/HARDWARE.md): the PCs VitaSync was tried on, and the
   plan to compare them (USB port, X11 or Wayland, ffmpeg, encoder).
 - `.claude/skills/vita-testing/`: a Claude Code skill that tests homebrew

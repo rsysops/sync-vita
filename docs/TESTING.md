@@ -1037,10 +1037,14 @@ Needs no `test.h264` in `ux0:data/VitaSyncCast/`: the app would play it.
 
 Commits: this test's own.
 
-- **Do:** three parts.
+- **Do:** these parts.
   - **The PC's:** `testing/cast_latency.py pc`, without a cast, the desktop
     otherwise still. A small window flashes about twice a second. Under Wayland it
     reads the screen as the cast does, so the desktop may ask which one first.
+    The same with `--no-encode` stops before the encoder.
+  - **The encoding:** `testing/cast_latency.py encode FILE`, with a 60 fps video.
+    No window and no Vita. The flash above isn't right for it: its noise takes
+    x264 about twice as long as a video.
   - **The Vita's:** with the app built by `./build-cast.sh TIMING=1`, cast
     the screen for a minute with something moving on it, then pull the app's
     log and read its "timing:" lines.
@@ -1064,7 +1068,7 @@ Commits: this test's own.
   file, which takes another path through ffmpeg).
 
 The results so far are in
-[PERFORMANCE.md](PERFORMANCE.md#cast-the-pictures-lag). Film the two screens
+[PERFORMANCE.md](PERFORMANCE.md#casting-pc-to-vita). Film the two screens
 side by side: a phone reads its sensor from top to bottom, so a screen at the
 bottom of the frame is seen up to some 10 ms later.
 

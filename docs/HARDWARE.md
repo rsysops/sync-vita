@@ -5,7 +5,7 @@ measurements on other PCs, to learn which figures come from the Vita and which
 from the PC: its USB port, its session type (X11 or Wayland), its ffmpeg, its
 processor and its graphics.
 
-The laptop's figures are explained in [PERFORMANCE.md](PERFORMANCE.md), and the
+The laptop's figures are explained in [NOTES.md](NOTES.md), and the
 tests named here (V2, C2...) are in [TESTING.md](TESTING.md).
 
 - [The PCs](#the-pcs)
@@ -82,7 +82,7 @@ in directly.
 - **The laptop's old figure, 60, came from recordings of 4 s** (V2). Repeated with
   today's build, such short ones gave 59.0 to 59.7, so they can't show a
   difference this small. Its 35-minute capture had already given 59.2
-  ([PERFORMANCE.md](PERFORMANCE.md#capture-sound)).
+  ([NOTES.md](NOTES.md#capture-sound)).
 - **The frames go missing at regular intervals:** about 1 in 21 on the desktop,
   1 in 50 to 70 on the laptop. That looks like each frame taking a little longer
   to send than the 16.7 ms between two pictures (worked out from the rates
@@ -325,7 +325,7 @@ VAAPI's bitrate, laptop then desktop: 3.1 and 3.6 Mbit/s at 24, 7.7 and 6.7 at 2
 - **`--qp 16` and 20 showed about 4 pictures a second fewer** than 24, on both PCs,
   though the Vita decodes 60. **Fixed since, on the laptop:** 59.5 at 16 with another
   film, against 55.9 without the fix
-  ([filler](PERFORMANCE.md#filler-after-vaapis-pictures)). Not yet measured again on
+  ([filler](NOTES.md#filler-after-vaapis-pictures)). Not yet measured again on
   the desktop.
 - **The sound comes 31 ms before the picture** with VAAPI on the desktop (one run): its picture
   takes longer than x264's. That is within C10's limit.
@@ -391,6 +391,29 @@ PipeWire), in `src/linux/wayland_grab.py`.
   C10, C11, C25 and C28 pass.
 - **The sound's offset** was measured with a clip played by `ffplay`, whose own
   offset isn't known. So `CAST_AV_OFFSET_MS` stays at 80.
+
+**Both PCs on the same day** (2026-12-14, build 200, the desktop on its direct port,
+medians unless said otherwise). The steps are explained in
+[PERFORMANCE.md](PERFORMANCE.md#casting-pc-to-vita):
+
+| | laptop, X11 | desktop, Wayland |
+|---|---|---|
+| Drawn to ready to encode (`cast_latency.py pc --no-encode`), 6 and 3 runs | 29.0 to 35.2 ms | 34.0 to 35.9 |
+| Encoding a 60 fps video (`cast_latency.py encode`), x264 | 11 ms | 4 |
+| The same, VAAPI | 3 | 6 |
+| On the Vita, average over 3 minutes | 58.3 ms | 52.8 |
+| Pictures shown a second | 58.5 | 59.8 |
+| There and back (`loop_latency.py --screen`), x264, 3 runs | 92.7 to 96.9 ms | 100.9 to 103.8 |
+| The same, VAAPI at `--qp 24`, 3 runs | 83.4 to 90.4 | 98.6 to 102.7 |
+| The same at 30 pictures a second, x264, 2 runs | 128.5 and 134.4 | 140.0 and 141.4 |
+| Capture at 960x544, with sound, 3 runs | 58.8 frames/s | 57.2 to 57.3 |
+| Capture at the three smaller sizes, 3 runs each | 59.9 | 59.9 |
+
+- **Which PC is faster isn't clear:** the desktop by the sum of the steps, the laptop by
+  the round trip. Both gaps are under 10 ms, about what the sum is accurate to.
+- **The clip was played** by VLC on the laptop, and by `ffplay` on the desktop, on its
+  processor.
+- **The desktop's captures were of the lock screen,** silent; the laptop's of LiveArea.
 
 Not tried: several screens, GNOME, and a screen with other proportions than 16:9,
 where taps would be off by the width of the bars.

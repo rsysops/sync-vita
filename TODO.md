@@ -21,7 +21,7 @@ sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
   are read by DMA and the opaque bands drawn by the conversion chip: the
   keyboard takes 119 ms of core 0 a second (657 before), the volume bar still
   302 (378 before), nearly all of it blending
-  ([docs/PERFORMANCE.md](docs/PERFORMANCE.md#the-systems-overlay)). Its
+  ([docs/NOTES.md](docs/NOTES.md#the-systems-overlay)). Its
   3.9 ms a frame are mostly reads and writes of the frame's uncached memory.
   Leads:
   - Copying the frame's rows under the overlay to cached memory and back by
@@ -156,7 +156,7 @@ and wheel. Still to do:
   C27 and C10). A headset adds its own delay; a per-output
   setting, or a hint in `status`, could help.
 - **What's left of the picture's lag**, about 110 ms since 2026-12-12.
-  [docs/PERFORMANCE.md](docs/PERFORMANCE.md#cast-the-pictures-lag) has the
+  [docs/NOTES.md](docs/NOTES.md#cast-the-pictures-lag) has the
   split and what was tried. Leads left:
   - The decoder holds each picture 35 ms. Perhaps for a time rather than a
     number of pictures; not proven.
@@ -188,7 +188,7 @@ and wheel. Still to do:
   (`renderD128`).
 - **VAAPI's filler isn't measured on the desktop's AMD chip.** On the laptop it cut
   the lag and brought `--qp 16` back to 60 pictures a second
-  ([docs/PERFORMANCE.md](docs/PERFORMANCE.md#filler-after-vaapis-pictures)).
+  ([docs/NOTES.md](docs/NOTES.md#filler-after-vaapis-pictures)).
 
 ## Ideas (very low priority)
 

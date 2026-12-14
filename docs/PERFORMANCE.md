@@ -26,22 +26,27 @@ flowchart LR
   end
 ```
 
-| step | laptop | desktop |
-|---|---|---|
-| 1. Capture and scale | 32 ms | 36 ms |
-| 2. Encode (x264, 8 Mbit/s) | 11 | 4 |
-| 3. USB (estimated) | 1 to 2 | 1 to 2 |
-| 4. Queue | 1 | under 1 |
-| 5. Decode | 6 | 6 |
-| 6. Decoder's buffer (2 frames) | 34 | 33 |
-| 7. Wait for the display | 17 | 13 |
-| **Total** | **about 103 ms** | **about 94 ms** |
-| Screen to Vita and back, timed in one go | 93 to 97 | 101 to 104 |
-| Frames shown a second | 58.5 | 59.8 |
+Time in ms, by the resolution of the PC's screen (544p is 960x544, the Vita's own):
 
-The last time also includes a button's signal back to the PC. The steps were timed
-separately, so a total is only good to about 10 ms: call the two PCs equal.
+| step | laptop<br>544p | laptop<br>720p | laptop<br>1080p | desktop<br>544p | desktop<br>720p | desktop<br>1080p | desktop<br>4K |
+|---|---|---|---|---|---|---|---|
+| 1. Capture and scale | 27 | 26 | 32 | 12 | 16 | 18 | 36 |
+| 2. Encode (x264, 8 Mbit/s) | 11 | 11 | 11 | 4 | 4 | 4 | 4 |
+| 3. USB (estimated) | 1 to 2 | 1 to 2 | 1 to 2 | 1 to 2 | 1 to 2 | 1 to 2 | 1 to 2 |
+| 4. Queue | 1 | 1 | 1 | < 1 | < 1 | < 1 | < 1 |
+| 5. Decode | 6 | 6 | 6 | 6 | 6 | 6 | 6 |
+| 6. Decoder's buffer (2 frames) | 34 | 34 | 34 | 33 | 33 | 33 | 33 |
+| 7. Wait for the display | 17 | 17 | 17 | 13 | 13 | 13 | 13 |
+| **Total, about** | **98** | **97** | **103** | **70** | **74** | **76** | **94** |
+| Screen to Vita and back, timed in one go | – | – | 93 to 97 | – | – | – | 101 to 104 |
+| Frames shown a second | – | – | 58.5 | – | – | – | 59.8 |
 
+Only step 1 was timed at every resolution. The others were timed at 1080p on the laptop
+and 4K on the desktop, and repeated in the other columns: the picture is always shrunk
+to 960x544 before them. The time there and back also includes a button's signal to the PC.
+
+- **Cast from a 1080p screen rather than 4K:** about 18 ms less. Going lower gains
+  little: a total is only good to about 10 ms.
 - **`--encoder vaapi`** (the graphics chip) is about 9 ms faster on the laptop, and no
   faster on the desktop. It takes load off the processor on both.
 - **Sound** comes 2 to 42 ms after the picture.

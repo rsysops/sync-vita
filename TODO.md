@@ -163,6 +163,19 @@ and wheel. Still to do:
   - The pictures leave the PC unevenly, so some wait for the display (17 ms).
     Not tried: timing the grab on the Vita's vblank.
   - Not measured: a button or a touch on the Vita to the PC.
+- **Bypassing the PC's compositor, in a real game.** Measured on the laptop only, on
+  a black test window without the Vita (2026-12-14): 30 ms to capture and scale,
+  not 37. To test:
+  - **On the laptop (Cinnamon, X11):** a game full screen, then borderless, cast to
+    the Vita: the lag, the pictures shown a second, any tearing. With the setting
+    off, then on:
+    `gsettings set org.cinnamon.muffin unredirect-fullscreen-windows true`.
+    Off, only a window that asks for the bypass (`_NET_WM_BYPASS_COMPOSITOR`) gets
+    it; on, one that redraws constantly does too. Either way it has to cover the
+    whole screen, panel included; borderless is then the same as full screen.
+  - **On the desktop (KDE, Wayland):** whether a full-screen game comes sooner than
+    a windowed one. Not looked into: the cast gets its picture from KWin there, so
+    there may be nothing to bypass.
 - **Learning a gamepad target** in `map learn`: it only learns keys and
   mouse buttons (no gamepad on the PC to press); gamepad targets go through
   the file or `map edit`.

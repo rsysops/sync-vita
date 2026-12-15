@@ -142,13 +142,90 @@ pictures for a time rather than up to a number; that isn't proven.
 The decoder's own delay depends on the stream's source. From the test file it
 gives each picture 5 access units later (83 ms); during a cast, 2 (9fbbcd5).
 
+### Shortening the display's wait (dropped)
+
+A decoded picture waits 13 to 17 ms for the Vita's next refresh (step 7 in
+[PERFORMANCE.md](PERFORMANCE.md#casting-pc-to-vita)). Two ways to shorten that wait
+were tried on the laptop on 2026-12-15. Neither one was built.
+
+**Showing the picture at once is refused.** In an app, `sceDisplaySetFrameBuf` with
+`SCE_DISPLAY_SETBUF_IMMEDIATE` returned `0x80290006`
+(`SCE_DISPLAY_ERROR_INVALID_UPDATETIMING`) every time, 600 times out of 600, and the
+screen stayed black. Apps can use only `NEXTFRAME`.
+
+**Timing the PC's pictures on the Vita's refresh gains 7 ms at best.**
+- **The setup:**
+  - The PC refreshes at 60.00 Hz and the Vita at 59.94 Hz, each on its own clock, so a
+    picture can come ready at any point between two Vita refreshes.
+  - The `TIMING=1` app flips button Z at each refresh.
+  - `loop_latency.py --sync MS` hands its own pictures to ffmpeg MS ms after each
+    refresh, as the PC sees it.
+  - The runs used x264 and the marker in the middle row (`--middle`), 120 flips a run.
+- **The clock:** the Vita refreshed every 16.683 ms, and the refresh's timing stayed
+  within 0.6 ms during a run.
+
+| pictures sent | there and back, medians |
+|---|---|
+| as today, not timed | 78.4 to 79.9 ms (4 runs) |
+| 4 ms after a refresh | 73.2 to 73.5 (4 runs) |
+| 6 ms after | 71.1 to 71.7 (4 runs): the best |
+| 8 ms after | 84.4: one refresh later |
+
+- **The Vita's wait** for its screen dropped from 14 to 15 ms down to 7, and the lag
+  varied much less: 90 % of runs within 69 to 74 ms, against 70 to 87. The pictures
+  shown a second didn't change.
+- **At 6 ms, a few pictures already missed the refresh,** so a real version would aim
+  at 4 to 5 ms. That means about 5 to 7 ms gained.
+- **This is a best case:** the script makes each picture just when it's wanted.
+
+**Why it was dropped.** A real cast must also grab the screen at that moment, and that
+depends on the PC (the X11 and Wayland gains below are estimates, not measured):
+- **On X11, the screen can be copied at any moment**, so nothing is lost by choosing
+  the moment. But x11grab keeps its own clock, so this would need a grabber of our
+  own, which costs more CPU: it must pipe the full-size screen into ffmpeg and draw
+  the cursor. The gain would be about 5 to 7 ms.
+- **On Wayland it can't be:** KWin hands over a picture right after drawing it, on
+  the PC's own refresh. As the two clocks drift apart, holding that picture until the
+  Vita's moment costs 0 to 16.7 ms, about 8 ms on average at 60 Hz. That cancels the
+  gain, and the lag doesn't get steadier. At 120 Hz it would gain about 3 ms.
+- **Either way it needs a protocol change.** The app's counters
+  (`struct vsc_app_stats`) are full, so reporting the refresh means a new plugin, a
+  new app and a new `vitactl.py`.
+
+That's several evenings of work for about 5 ms, on X11 only. The desktop gains more
+elsewhere: casting a 1080p screen rather than 4K saves about 18 ms, for free.
+
+**If it's picked up again:**
+- The app measures how long each ready picture waits for its refresh, and reports
+  that wait with the refresh period. This needs a new call to the plugin, added the
+  way `vsc_select` was, and protocol 10, with a larger `cast_stats`.
+- Every half second, `vitactl.py` moves its sending time to keep that wait at about
+  5 ms. This also follows the slow drift between the two clocks.
+- On X11, a grabber of our own (XShm) copies the screen at that moment.
+- On Wayland, pacing `wayland_grab.py`'s `feed()` is worth it only at 120 Hz or more.
+
+**A lead not tried, for the desktop:** run the game in gamescope at 960x544, and cast
+its own picture stream rather than the 4K desktop. Capture and scale would then cost
+what they cost at 960x544: 12 ms rather than 36. These points are unchecked:
+- that the desktop has gamescope;
+- that its stream can be read the way KWin's is;
+- how fresh its pictures are.
+
+Patching gamescope's timer to follow the Vita's refresh would add the sync too.
+
+**Tools kept:**
+- `loop_latency.py --middle` and `--sync MS`;
+- in the `TIMING=1` app, the button Z flip at each refresh and the timing of the
+  middle row.
+
 ### What is left
 
 The decoder's 35 ms, the display's 17 and the PC's 47 (42 on the desktop PC, under
 Wayland: [H6](HARDWARE.md#h6-the-cast-of-the-screen)). The leads that remain
 are in [TODO.md](../TODO.md). The display's wait comes from pictures that
 leave the PC unevenly: the grab is even (99 % within 14 to 20 ms of the one
-before), what leaves ffmpeg isn't (48 to 74 %).
+before), what leaves ffmpeg isn't (48 to 74 %). Shortening it was tried and
+dropped: [above](#shortening-the-displays-wait-dropped).
 
 ## Cast: encoding
 

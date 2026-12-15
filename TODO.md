@@ -160,40 +160,11 @@ and wheel. Still to do:
   split and what was tried. Leads left:
   - The decoder holds each picture 35 ms. Perhaps for a time rather than a
     number of pictures; not proven.
-  - The pictures leave the PC unevenly, so some wait for the display (17 ms).
-    Not tried: timing the grab on the Vita's vblank.
+  - The display's wait (13 to 17 ms) stays. Showing a picture at once is refused,
+    and timing the PC's pictures on the Vita's refresh would gain about 5 ms, on X11
+    only. Both were dropped on 2026-12-15:
+    [docs/NOTES.md](docs/NOTES.md#shortening-the-displays-wait-dropped).
   - Not measured: a button or a touch on the Vita to the PC.
-  - **Showing a picture at once is refused.** `sceDisplaySetFrameBuf` with
-    `SCE_DISPLAY_SETBUF_IMMEDIATE` returns `0x80290006`
-    (`SCE_DISPLAY_ERROR_INVALID_UPDATETIMING`) in an app, every time (600 of 600,
-    2026-12-15): the screen stays black. Only `NEXTFRAME` is left.
-  - **Sending each picture just after the Vita's vblank: measured, not built.** The
-    `TIMING=1` app flips button Z at each vblank, and `loop_latency.py --sync MS`
-    hands its own pictures to ffmpeg MS ms after each one, as the PC sees them
-    (2026-12-15, laptop, x264, marker in the middle row with `--middle`, 120 flips a
-    run). The Vita's refresh came out at 16.683 ms (59.94 Hz), its phase steady
-    within 0.6 ms a run.
-
-    | sent | there and back, medians |
-    |---|---|
-    | as today, not timed | 78.4 to 79.9 ms (4 runs) |
-    | 4 ms after a vblank | 73.2 to 73.5 (4 runs) |
-    | 6 ms after | 71.1 to 71.7 (4 runs): the best |
-    | 8 ms after | 84.4: one refresh later |
-
-    - About 7 ms gained at best. The Vita's wait for its screen drops from 14 to 15
-      ms to 7, and the delay varies much less (90 % within 69 to 74 ms, against 70
-      to 87). Pictures shown a second are unchanged. At 6 ms a few pictures
-      already miss the vblank, so a real version would aim at 4 to 5 ms: about
-      5 ms gained.
-    - A best case: the script makes each picture when it's wanted. A real cast
-      would hold back the picture it grabbed (the PC refreshes at 60 Hz), which
-      costs freshness on the desktop. On the laptop, x11grab keeps its own clock
-      and would have to be replaced.
-    - To build it: the app reports its vblanks to `vitactl.py` (a protocol
-      change); `wayland_grab.py`'s `feed()` paces on them; X11 needs another
-      grab. Several evenings, for about 5 ms. Left for later; the 4K screen at
-      1080p gains more for nothing.
 - **Bypassing the PC's compositor, in a real game.** Measured on the laptop only, on
   a black test window without the Vita (2026-12-14): 30 ms to capture and scale,
   not 37. To test:

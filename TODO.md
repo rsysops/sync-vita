@@ -163,6 +163,16 @@ and wheel. Still to do:
   - The pictures leave the PC unevenly, so some wait for the display (17 ms).
     Not tried: timing the grab on the Vita's vblank.
   - Not measured: a button or a touch on the Vita to the PC.
+  - **Showing a picture at once is refused.** `sceDisplaySetFrameBuf` with
+    `SCE_DISPLAY_SETBUF_IMMEDIATE` returns `0x80290006`
+    (`SCE_DISPLAY_ERROR_INVALID_UPDATETIMING`) in an app, every time (600 of 600,
+    2026-12-15): the screen stays black. Only `NEXTFRAME` is left.
+  - **Next lead: send each picture just before the Vita's vblank.** The app would
+    tell the PC when its vblanks come, and the PC would time its pictures on them,
+    to cut the 13 to 17 ms of step 7. Measure it with `loop_latency.py --middle`
+    (the marker in the middle row, half a refresh after the top). With the
+    `TIMING=1` app on the laptop (2026-12-15): 70.4 ms there and back with the
+    marker in the corner, 74.2 to 81.1 in the middle (3 runs).
 - **Bypassing the PC's compositor, in a real game.** Measured on the laptop only, on
   a black test window without the Vita (2026-12-14): 30 ms to capture and scale,
   not 37. To test:

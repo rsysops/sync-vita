@@ -13,8 +13,13 @@
 #define UNITS		32	/* units remembered: more than the decoder holds */
 #define PERIOD_US	(10 * 1000 * 1000)
 #define VBLANK_US	16683	/* 59.94 Hz */
+/* From a vblank to the scan of the middle row: half a refresh, the panel's
+ * own timing being unknown. */
+#define MID_US		(VBLANK_US / 2)
 
-enum { QUEUE, COPY, DECODE, HELD, EARLY, VBLANK, TOTAL, STEPS };
+/* VBLANK and TOTAL: to the vblank that shows the picture. MID and
+ * TOTAL_MID: half a refresh more, to the scan of the middle row. */
+enum { QUEUE, COPY, DECODE, HELD, EARLY, VBLANK, TOTAL, MID, TOTAL_MID, STEPS };
 
 static struct {
 	uint64_t arrived;
@@ -39,13 +44,17 @@ static uint64_t period_start;
 static volatile uint32_t vblank_at;
 static SceUID vblank_thread = -1, log_thread = -1;
 /* A report, for log_thread to write. */
-static char lines[4][256];
+static char lines[4][384];
 static volatile int lines_ready;
 
 /* testing/loop_latency.py's marker: a square in the picture's top left
  * corner, one half white and the other black, then the other way round.
- * Two opposite halves, so that no ordinary picture is taken for it. */
+ * Two opposite halves, so that no ordinary picture is taken for it. With
+ * --middle, at the left of the middle row instead: seen there half a refresh
+ * after the vblank. What changes when a picture becomes ready within a
+ * refresh shows there, not in the top rows, which are scanned first. */
 #define MARKER_Y	32
+#define MARKER_MID_Y	(VIDEO_HEIGHT / 2)
 #define MARKER_LEFT_X	16
 #define MARKER_RIGHT_X	48
 #define MARKER_WHITE	180
@@ -54,14 +63,32 @@ static volatile int lines_ready;
 
 static volatile uint16_t marker_set;	/* for the picture set last */
 static volatile uint16_t marker_seen;	/* for the one on screen */
+static volatile int marker_mid;		/* the marker is in the middle row */
 
-static uint16_t marker_read(const uint32_t *pixels, unsigned int pitch)
+static int marker_at(const uint32_t *pixels, unsigned int pitch, unsigned int y,
+		     int *found)
 {
-	const uint32_t *line = pixels + MARKER_Y * pitch;
+	const uint32_t *line = pixels + y * pitch;
 	unsigned int left = (line[MARKER_LEFT_X] >> 8) & 0xFF;	/* green */
 	unsigned int right = (line[MARKER_RIGHT_X] >> 8) & 0xFF;
 
-	return left > MARKER_WHITE && right < MARKER_BLACK ? MARKER_BUTTON : 0;
+	*found = (left > MARKER_WHITE && right < MARKER_BLACK) ||
+		 (right > MARKER_WHITE && left < MARKER_BLACK);
+	return left > MARKER_WHITE && right < MARKER_BLACK;
+}
+
+static uint16_t marker_read(const uint32_t *pixels, unsigned int pitch)
+{
+	int found, on = marker_at(pixels, pitch, MARKER_Y, &found);
+
+	if (found) {
+		marker_mid = 0;
+	} else {
+		on = marker_at(pixels, pitch, MARKER_MID_Y, &found);
+		if (found)
+			marker_mid = 1;
+	}
+	return on ? MARKER_BUTTON : 0;
 }
 
 uint16_t timing_buttons(void)
@@ -74,9 +101,17 @@ static int vblank_main(SceSize args, void *argp)
 	(void)args;
 	(void)argp;
 	for (;;) {		/* the app's exit ends it */
+		uint16_t latched;
+
 		sceDisplayWaitVblankStart();
 		vblank_at = (uint32_t)now_us();
-		marker_seen = marker_set;	/* it has just reached the screen */
+		latched = marker_set;	/* it has just reached the screen */
+		if (!marker_mid) {
+			marker_seen = latched;
+			continue;
+		}
+		sceKernelDelayThread(MID_US);
+		marker_seen = latched;
 	}
 	return 0;
 }
@@ -170,10 +205,12 @@ static void report(uint64_t now)
 		return;		/* the last one is still being written */
 	snprintf(lines[0], sizeof(lines[0]),
 		 "timing: %.1f pictures/s; ms avg/max: queue %.1f/%.1f, copy %.1f/%.1f, "
-		 "decode %.1f/%.1f, held %.1f/%.1f, early %.1f/%.1f, vblank %.1f/%.1f, total %.1f/%.1f",
+		 "decode %.1f/%.1f, held %.1f/%.1f, early %.1f/%.1f, vblank %.1f/%.1f, total %.1f/%.1f; "
+		 "to the middle row %.1f/%.1f, total %.1f/%.1f",
 		 st.pictures * 1e6 / (double)(now - period_start),
 		 avg[QUEUE], max[QUEUE], avg[COPY], max[COPY], avg[DECODE], max[DECODE],
-		 avg[HELD], max[HELD], avg[EARLY], max[EARLY], avg[VBLANK], max[VBLANK], avg[TOTAL], max[TOTAL]);
+		 avg[HELD], max[HELD], avg[EARLY], max[EARLY], avg[VBLANK], max[VBLANK], avg[TOTAL], max[TOTAL],
+		 avg[MID], max[MID], avg[TOTAL_MID], max[TOTAL_MID]);
 	snprintf(lines[1], sizeof(lines[1]),
 		 "timing: %u units, waiting behind each %.2f (max %u), in the plugin %.2f",
 		 st.taken, st.waiting / t, st.waiting_max, st.queued / t);
@@ -201,8 +238,8 @@ static struct {
 void timing_shown(uint64_t pts, int replaced, unsigned int waited,
 		  const void *pixels, unsigned int pitch)
 {
-	uint64_t now = now_us(), shown_at;
-	uint32_t since = (uint32_t)now - vblank_at;
+	uint64_t now = now_us(), shown_at, mid_at;
+	uint32_t since = ((uint32_t)now - vblank_at) % VBLANK_US;
 	int i;
 
 	marker_set = marker_read(pixels, pitch);
@@ -216,7 +253,8 @@ void timing_shown(uint64_t pts, int replaced, unsigned int waited,
 		report(now);
 	if (units[pts % UNITS].pts != pts)
 		return;
-	shown_at = now + VBLANK_US - since % VBLANK_US;
+	shown_at = now + VBLANK_US - since;
+	mid_at = shown_at + MID_US;
 	last.us[QUEUE] = (int64_t)(units[pts % UNITS].taken - units[pts % UNITS].arrived);
 	last.us[COPY] = (int64_t)(units[pts % UNITS].t0 - units[pts % UNITS].taken);
 	last.us[DECODE] = (int64_t)(units[pts % UNITS].t1 - units[pts % UNITS].t0);
@@ -224,6 +262,8 @@ void timing_shown(uint64_t pts, int replaced, unsigned int waited,
 	last.us[EARLY] = waited;
 	last.us[VBLANK] = (int64_t)(shown_at - now);
 	last.us[TOTAL] = (int64_t)(shown_at - units[pts % UNITS].arrived);
+	last.us[MID] = (int64_t)(mid_at - now);
+	last.us[TOTAL_MID] = (int64_t)(mid_at - units[pts % UNITS].arrived);
 	last.valid = 1;
 }
 

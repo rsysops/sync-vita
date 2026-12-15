@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How late a cast is, there and back, without a person or a camera.
 
-loop_latency.py [--screen] [--count N] [--encoder x264|vaapi] [--fps N] [--qp N] [--bitrate 8M]
+loop_latency.py [--screen | --middle] [--count N] [--encoder x264|vaapi] [--fps N] [--qp N] [--bitrate 8M]
 
 Needs VitaSync Cast built with `./build-cast.sh TIMING=1`, open on the Vita,
 and no cast running. The pictures carry a small marker in their top left
@@ -15,6 +15,10 @@ starts when a picture is handed to ffmpeg. With --screen, the PC's screen is
 cast as usual, with the marker drawn over its top left corner: the wait for
 the next grab, the copy and the desktop's compositor are in it too. That is
 the delay of a game played through the cast.
+
+With --middle, the marker is at the left of the pictures' middle row: the Vita
+scans it half a refresh after the top, so it shows what changes when a picture
+becomes ready within a refresh. The script's own pictures only.
 
 Left out: the Vita panel's own response, and what a real button adds: the
 Vita reads its buttons once per refresh of its screen, so up to 17 ms, 8 on
@@ -50,8 +54,8 @@ class Pictures:
     """Moving pictures with the marker, in place of vitactl's WaylandGrab: raw
     I420 on .video."""
 
-    def __init__(self, fps):
-        self.fps, self.state, self.flips = fps, False, []
+    def __init__(self, fps, top=0):
+        self.fps, self.top, self.state, self.flips = fps, top, False, []
         self.asked = None
         size = W * H * 3 // 2
         raw = subprocess.run(
@@ -60,21 +64,21 @@ class Pictures:
             capture_output=True, check=True).stdout
         self.frames = []
         for i in range(0, len(raw) - size + 1, size):
-            self.frames.append([self.marked(raw[i:i + size], on) for on in (False, True)])
+            self.frames.append([self.marked(raw[i:i + size], on, top) for on in (False, True)])
         self.video, self.out = os.pipe()
         vitactl.widen_pipe(self.video)
         self.ended = False
         threading.Thread(target=self.run, daemon=True).start()
 
     @staticmethod
-    def marked(picture, on):
+    def marked(picture, on, top=0):
         p = bytearray(picture)
         half = MARK // 2
         row = bytes([235 if on else 16]) * half + bytes([16 if on else 235]) * half
-        for y in range(MARK):
+        for y in range(top, top + MARK):
             p[y * W:y * W + MARK] = row
         for plane in (W * H, W * H * 5 // 4):
-            for y in range(half):
+            for y in range(top // 2, top // 2 + half):
                 p[plane + y * W // 2:plane + y * W // 2 + half] = b"\x80" * half
         return bytes(p)
 
@@ -203,7 +207,7 @@ def app_version():
         return None
 
 
-def measure(opts, screen, count):
+def measure(opts, screen, count, middle=False):
     """Runs a cast here and measures it. {delays, lost, error}"""
     result = {}
     source = None
@@ -233,7 +237,7 @@ def measure(opts, screen, count):
             os.kill(os.getpid(), signal.SIGTERM)    # cast_run stops on it
 
     if not screen:
-        source = Pictures(opts["fps"])
+        source = Pictures(opts["fps"], H // 2 - MARK // 2 if middle else 0)
         vitactl.on_wayland = lambda: True
         vitactl.WaylandGrab = lambda fps: source
     try:
@@ -260,12 +264,14 @@ def main():
     opts = {"source": None, "fps": 60, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
             "sound": False, "default_sink": False, "also_local": False,
             "av_offset": vitactl.CAST_AV_OFFSET_MS, "kbd_layout": "us"}
-    screen, count = False, COUNT
+    screen, middle, count = False, False, COUNT
     it = iter(args)
     try:
         for a in it:
             if a == "--screen":
                 screen = True
+            elif a == "--middle":
+                middle = True
             elif a == "--count":
                 count = int(next(it))
             elif a in ("--fps", "--qp"):
@@ -282,6 +288,9 @@ def main():
     except (StopIteration, ValueError):
         print(__doc__.strip())
         return 2
+    if screen and middle:
+        print("--middle goes with the script's own pictures, not --screen")
+        return 2
     if vitactl.cast_pid():
         print("a cast is running: vitactl.py cast stop first")
         return 1
@@ -289,13 +298,14 @@ def main():
         f.write("[default]\n")      # not the user's map
         f.flush()
         opts["map"] = vitactl.map_load(f.name)
-    r = measure(opts, screen, count)
+    r = measure(opts, screen, count, middle)
     if "error" in r:
         print(r["error"])
         return 1
     d = sorted(r["delays"])
     how = f"QP {opts['qp']}" if opts["encoder"] == "vaapi" else f"{opts['bitrate'] / 1e6:g} Mbit/s"
-    print(f"{'the screen' if screen else 'pictures made here'}, {opts['encoder']} {how}, "
+    where = 'the screen' if screen else 'pictures made here' + (', middle row' if middle else '')
+    print(f"{where}, {opts['encoder']} {how}, "
           f"{opts['fps']} fps: {statistics.median(d):.1f} ms there and back "
           f"(5% under {d[len(d) // 20]:.1f}, 5% over {d[-1 - len(d) // 20]:.1f}; "
           f"{len(d)} flips, {r['lost']} unanswered)")

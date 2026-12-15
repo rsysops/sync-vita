@@ -34,7 +34,8 @@ void timing_decoded(uint64_t pts, uint64_t t0);
 void timing_shown(uint64_t pts, int replaced, unsigned int waited,
 		  const void *pixels, unsigned int pitch);
 
-/* Input thread: the marker's button, to be added to the gamepad's. */
+/* Input thread: the marker's button, and button Z flipped at each vblank
+ * (testing/loop_latency.py --sync), to be added to the gamepad's. */
 uint16_t timing_buttons(void);
 
 #else

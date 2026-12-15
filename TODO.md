@@ -167,12 +167,33 @@ and wheel. Still to do:
     `SCE_DISPLAY_SETBUF_IMMEDIATE` returns `0x80290006`
     (`SCE_DISPLAY_ERROR_INVALID_UPDATETIMING`) in an app, every time (600 of 600,
     2026-12-15): the screen stays black. Only `NEXTFRAME` is left.
-  - **Next lead: send each picture just before the Vita's vblank.** The app would
-    tell the PC when its vblanks come, and the PC would time its pictures on them,
-    to cut the 13 to 17 ms of step 7. Measure it with `loop_latency.py --middle`
-    (the marker in the middle row, half a refresh after the top). With the
-    `TIMING=1` app on the laptop (2026-12-15): 70.4 ms there and back with the
-    marker in the corner, 74.2 to 81.1 in the middle (3 runs).
+  - **Sending each picture just after the Vita's vblank: measured, not built.** The
+    `TIMING=1` app flips button Z at each vblank, and `loop_latency.py --sync MS`
+    hands its own pictures to ffmpeg MS ms after each one, as the PC sees them
+    (2026-12-15, laptop, x264, marker in the middle row with `--middle`, 120 flips a
+    run). The Vita's refresh came out at 16.683 ms (59.94 Hz), its phase steady
+    within 0.6 ms a run.
+
+    | sent | there and back, medians |
+    |---|---|
+    | as today, not timed | 78.4 to 79.9 ms (4 runs) |
+    | 4 ms after a vblank | 73.2 to 73.5 (4 runs) |
+    | 6 ms after | 71.1 to 71.7 (4 runs): the best |
+    | 8 ms after | 84.4: one refresh later |
+
+    - About 7 ms gained at best. The Vita's wait for its screen drops from 14 to 15
+      ms to 7, and the delay varies much less (90 % within 69 to 74 ms, against 70
+      to 87). Pictures shown a second are unchanged. At 6 ms a few pictures
+      already miss the vblank, so a real version would aim at 4 to 5 ms: about
+      5 ms gained.
+    - A best case: the script makes each picture when it's wanted. A real cast
+      would hold back the picture it grabbed (the PC refreshes at 60 Hz), which
+      costs freshness on the desktop. On the laptop, x11grab keeps its own clock
+      and would have to be replaced.
+    - To build it: the app reports its vblanks to `vitactl.py` (a protocol
+      change); `wayland_grab.py`'s `feed()` paces on them; X11 needs another
+      grab. Several evenings, for about 5 ms. Left for later; the 4K screen at
+      1080p gains more for nothing.
 - **Bypassing the PC's compositor, in a real game.** Measured on the laptop only, on
   a black test window without the Vita (2026-12-14): 30 ms to capture and scale,
   not 37. To test:

@@ -60,10 +60,14 @@ static volatile int lines_ready;
 #define MARKER_WHITE	180
 #define MARKER_BLACK	75
 #define MARKER_BUTTON	(1u << 2)	/* BTN_C */
+/* Flips at each vblank, so that testing/loop_latency.py --sync can time its
+ * pictures on the Vita's refresh. No default control gives it. */
+#define VBLANK_BUTTON	(1u << 5)	/* BTN_Z */
 
 static volatile uint16_t marker_set;	/* for the picture set last */
 static volatile uint16_t marker_seen;	/* for the one on screen */
 static volatile int marker_mid;		/* the marker is in the middle row */
+static volatile uint16_t vblank_flip;	/* VBLANK_BUTTON, flipped at each vblank */
 
 static int marker_at(const uint32_t *pixels, unsigned int pitch, unsigned int y,
 		     int *found)
@@ -93,7 +97,7 @@ static uint16_t marker_read(const uint32_t *pixels, unsigned int pitch)
 
 uint16_t timing_buttons(void)
 {
-	return marker_seen;
+	return marker_seen | vblank_flip;
 }
 
 static int vblank_main(SceSize args, void *argp)
@@ -105,6 +109,7 @@ static int vblank_main(SceSize args, void *argp)
 
 		sceDisplayWaitVblankStart();
 		vblank_at = (uint32_t)now_us();
+		vblank_flip ^= VBLANK_BUTTON;
 		latched = marker_set;	/* it has just reached the screen */
 		if (!marker_mid) {
 			marker_seen = latched;

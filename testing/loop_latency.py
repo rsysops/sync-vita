@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """How late a cast is, there and back, without a person or a camera.
 
-loop_latency.py [--screen | --middle] [--count N] [--encoder x264|vaapi] [--fps N] [--qp N] [--bitrate 8M]
+loop_latency.py [--screen | --middle] [--sync MS] [--count N] [--encoder x264|vaapi] [--fps N] [--qp N] [--bitrate 8M]
 
 Needs VitaSync Cast built with `./build-cast.sh TIMING=1`, open on the Vita,
 and no cast running. The pictures carry a small marker in their top left
@@ -19,6 +19,11 @@ the delay of a game played through the cast.
 With --middle, the marker is at the left of the pictures' middle row: the Vita
 scans it half a refresh after the top, so it shows what changes when a picture
 becomes ready within a refresh. The script's own pictures only.
+
+With --sync MS, the script's pictures are handed to ffmpeg MS ms after each of
+the Vita's vblanks, as the PC sees them, instead of every 1/60 s: the test app
+flips button Z at each vblank. That shows what timing the PC's pictures on the
+Vita's refresh can gain; which MS is best has to be tried.
 
 Left out: the Vita panel's own response, and what a real button adds: the
 Vita reads its buttons once per refresh of its screen, so up to 17 ms, 8 on
@@ -45,17 +50,81 @@ vitactl = hid_events.vitactl
 W, H = vitactl.CAST_W, vitactl.CAST_H
 MARK = 64               # the marker's side on the Vita, in pixels (timing.c reads its middle)
 BUTTON = 1 << 2         # BTN_C
+VBLANK_BUTTON = 1 << 5  # BTN_Z, flipped by the test app at each vblank
+VBLANK_S = 1001 / 60000     # the Vita's refresh, roughly: VblankClock measures it
 FLIP_S = (0.3, 0.6)     # between two flips: longer than any lag
 COUNT = 200
 LOOP_S = 1              # of moving pictures, shown over and over
+
+
+class VblankClock:
+    """The Vita's vblanks on this PC's clock, from button Z's flips. Each flip
+    reaches the PC late by 0 to 4 ms (the app reads its buttons every 4 ms)
+    plus USB: the period comes from a fit over every flip, the phase from the
+    earliest ones of the last 2 s."""
+
+    def __init__(self):
+        self.capture = hid_events.Capture().__enter__()
+        self.seen, self.was, self.edges, self.ks = 0, None, [], []
+        self.period, self.origin, self.fitted_at, self.origins = VBLANK_S, None, 0, []
+
+    def update(self):
+        reports = self.capture.reports
+        end = len(reports)
+        for at, rid, data in reports[self.seen:end]:
+            if rid != hid_events.PAD:
+                continue
+            on = bool(hid_events.pad(data)[0] & VBLANK_BUTTON)
+            if self.was is not None and on != self.was:
+                t = self.capture.t0 + at
+                if self.edges:
+                    self.ks.append(self.ks[-1] + max(1, round((t - self.edges[-1]) / self.period)))
+                else:
+                    self.ks.append(0)
+                self.edges.append(t)
+            self.was = on
+        self.seen = end
+        now = time.monotonic()
+        if now - self.fitted_at > 0.5 and self.edges and self.edges[-1] - self.edges[0] > 2:
+            self.fitted_at = now
+            self.fit()
+
+    def fit(self):
+        ks, ts = self.ks, self.edges
+        n = len(ks)
+        mk, mt = sum(ks) / n, sum(ts) / n
+        sxx = sum((k - mk) ** 2 for k in ks)
+        self.period = sum((k - mk) * (t - mt) for k, t in zip(ks, ts)) / sxx
+        recent = [(k, t) for k, t in zip(ks, ts) if t > ts[-1] - 2]
+        self.origin = min(t - k * self.period for k, t in recent)
+        self.origins.append(self.origin)
+
+    def ready(self):
+        return self.origin is not None
+
+    def next_after(self, t):
+        """The first vblank after t, as the PC sees them."""
+        k = int((t - self.origin) // self.period) + 1
+        return self.origin + k * self.period
+
+    def about(self):
+        if not self.ready():
+            return "the Vita's vblanks: never locked (is the app the test build?)"
+        drift = (max(self.origins) - min(self.origins)) * 1000 if len(self.origins) > 2 else 0
+        return (f"the Vita's vblanks: every {self.period * 1000:.3f} ms, "
+                f"{len(self.edges)} seen, phase moved {drift:.1f} ms")
+
+    def close(self):
+        self.capture.__exit__(None, None, None)
 
 
 class Pictures:
     """Moving pictures with the marker, in place of vitactl's WaylandGrab: raw
     I420 on .video."""
 
-    def __init__(self, fps, top=0):
+    def __init__(self, fps, top=0, clock=None, offset=0.0):
         self.fps, self.top, self.state, self.flips = fps, top, False, []
+        self.clock, self.offset = clock, offset
         self.asked = None
         size = W * H * 3 // 2
         raw = subprocess.run(
@@ -83,9 +152,20 @@ class Pictures:
         return bytes(p)
 
     def run(self):
-        due, n = time.monotonic(), 0
+        due, n, vblank = time.monotonic(), 0, None
         try:
             while not self.ended:
+                if self.clock:
+                    self.clock.update()
+                if self.clock and self.clock.ready():
+                    # Each picture MS after a vblank: the next one after the
+                    # last used, or after now if that one is long gone.
+                    now = time.monotonic()
+                    if vblank is None or vblank + self.offset < now - 0.02:
+                        vblank = self.clock.next_after(now - self.offset)
+                    else:
+                        vblank = self.clock.next_after(vblank + self.clock.period / 2)
+                    due = vblank + self.offset
                 time.sleep(max(0, due - time.monotonic()))
                 flip = self.asked is not None and self.asked != self.state
                 if flip:
@@ -207,7 +287,7 @@ def app_version():
         return None
 
 
-def measure(opts, screen, count, middle=False):
+def measure(opts, screen, count, middle=False, sync=None):
     """Runs a cast here and measures it. {delays, lost, error}"""
     result = {}
     source = None
@@ -237,7 +317,9 @@ def measure(opts, screen, count, middle=False):
             os.kill(os.getpid(), signal.SIGTERM)    # cast_run stops on it
 
     if not screen:
-        source = Pictures(opts["fps"], H // 2 - MARK // 2 if middle else 0)
+        clock = VblankClock() if sync is not None else None
+        source = Pictures(opts["fps"], H // 2 - MARK // 2 if middle else 0, clock,
+                          (sync or 0) / 1000)
         vitactl.on_wayland = lambda: True
         vitactl.WaylandGrab = lambda fps: source
     try:
@@ -254,6 +336,9 @@ def measure(opts, screen, count, middle=False):
         result["error"] = str(e)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
     worker.join()
+    if source and source.clock:
+        result["clock"] = source.clock.about()
+        source.clock.close()
     if not result.get("delays") and "error" not in result:
         result["error"] = "no flip came back; the cast's log:\n" + log.getvalue()
     return result
@@ -264,7 +349,7 @@ def main():
     opts = {"source": None, "fps": 60, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
             "sound": False, "default_sink": False, "also_local": False,
             "av_offset": vitactl.CAST_AV_OFFSET_MS, "kbd_layout": "us"}
-    screen, middle, count = False, False, COUNT
+    screen, middle, sync, count = False, False, None, COUNT
     it = iter(args)
     try:
         for a in it:
@@ -272,6 +357,8 @@ def main():
                 screen = True
             elif a == "--middle":
                 middle = True
+            elif a == "--sync":
+                sync = float(next(it))
             elif a == "--count":
                 count = int(next(it))
             elif a in ("--fps", "--qp"):
@@ -288,8 +375,8 @@ def main():
     except (StopIteration, ValueError):
         print(__doc__.strip())
         return 2
-    if screen and middle:
-        print("--middle goes with the script's own pictures, not --screen")
+    if screen and (middle or sync is not None):
+        print("--middle and --sync go with the script's own pictures, not --screen")
         return 2
     if vitactl.cast_pid():
         print("a cast is running: vitactl.py cast stop first")
@@ -298,17 +385,21 @@ def main():
         f.write("[default]\n")      # not the user's map
         f.flush()
         opts["map"] = vitactl.map_load(f.name)
-    r = measure(opts, screen, count, middle)
+    r = measure(opts, screen, count, middle, sync)
     if "error" in r:
         print(r["error"])
         return 1
     d = sorted(r["delays"])
     how = f"QP {opts['qp']}" if opts["encoder"] == "vaapi" else f"{opts['bitrate'] / 1e6:g} Mbit/s"
     where = 'the screen' if screen else 'pictures made here' + (', middle row' if middle else '')
+    if sync is not None:
+        where += f", {sync:g} ms after the Vita's vblanks"
     print(f"{where}, {opts['encoder']} {how}, "
           f"{opts['fps']} fps: {statistics.median(d):.1f} ms there and back "
           f"(5% under {d[len(d) // 20]:.1f}, 5% over {d[-1 - len(d) // 20]:.1f}; "
           f"{len(d)} flips, {r['lost']} unanswered)")
+    if r.get("clock"):
+        print(r["clock"])
     return 0
 
 

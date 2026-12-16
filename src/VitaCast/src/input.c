@@ -814,6 +814,11 @@ static unsigned int rear_corners(void)
 	return corners;
 }
 
+/* Controls down as the menu or the keyboard closed: each is kept from the
+ * PC until it's let go (set_aside_held). */
+static uint32_t set_aside;		/* buttons, rear corners, PS: bits of enum cast_src */
+static int finger_aside;		/* a finger on the front panel */
+
 static void read_controls(struct vsc_input *in)
 {
 	const struct cast_input_map *m = &maps[map_cur];
@@ -846,6 +851,8 @@ static void read_controls(struct vsc_input *in)
 	on |= rear_corners() << CAST_SRC_REAR_UL;
 	if (ps_down)
 		on |= 1u << CAST_SRC_PS;
+	set_aside &= on;		/* let go: the next press is the PC's */
+	on &= ~set_aside;
 	combo_tick(&on);
 	press_sources(&b, m, on);
 	gyro(&m->entry[CAST_SRC_GYRO]);
@@ -860,6 +867,12 @@ static void read_controls(struct vsc_input *in)
 	memset(&front, 0, sizeof(front));
 	if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &front, 1) < 0)
 		front.reportNum = 0;
+	if (finger_aside) {
+		if (front.reportNum)
+			front.reportNum = 0;
+		else
+			finger_aside = 0;
+	}
 	front_touch(m, front.reportNum > 0, front.report[0].x, front.report[0].y, in, &longpress);
 	if (longpress && !longpress_was && m->entry[CAST_SRC_LONGPRESS].kind == CAST_T_KEYBOARD)
 		kbd_request_open(m->entry[CAST_SRC_LONGPRESS].code == CAST_KEYBOARD_LINES);
@@ -898,43 +911,41 @@ static void reset_controls(void)
 	prev_on = 0;
 	combo_since = 0;
 	combo_replay = 0;
+	set_aside = 0;
+	finger_aside = 0;
 }
 
-/* Whether a control the PC would get is down: a button, a rear corner or
- * PS (as the plugin last saw it, kept fresh by the sends) that the map
- * doesn't set to none, or a finger on the front panel unless both TOUCH
- * and LONGPRESS are none. A control set to none never reaches the PC, so
- * there's nothing to wait for: a hand resting on a rear corner mapped to
- * none (desktop) kept the controls from the PC after the keyboard closed
- * (2026-12-11). START + SELECT count in any map: they'd open the menu
- * again. */
-static int anything_down(void)
+/* After the menu or the keyboard: the controls down as it closed (the
+ * press that closed it, a button held through a profile switch) are set
+ * aside, each until it's let go, and the rest go to the PC at once. Until
+ * 2026-12-16 nothing went while any was down: a button held through a
+ * profile switch held back every input (C28). START + SELECT held are set
+ * aside too: they don't open the menu again. PS is as the plugin saw it at
+ * the last send: a neutral report (what the PC already has) refreshes it. */
+static void set_aside_held(void)
 {
-	const struct cast_input_map *m = &maps[map_cur];
+	struct vsc_input in;
 	SceCtrlData pad;
 	SceTouchData t;
-	uint32_t on = 0;
 	unsigned int i;
 
+	neutral(&in);
+	send_input(&in);
+	set_aside = 0;
 	memset(&pad, 0, sizeof(pad));
 	if (sceCtrlPeekBufferPositive(0, &pad, 1) >= 0) {
 		for (i = 0; i < sizeof(src_buttons) / sizeof(src_buttons[0]); i++)
 			if (pad.buttons & src_buttons[i])
-				on |= 1u << i;
+				set_aside |= 1u << i;
 	}
-	on |= rear_corners() << CAST_SRC_REAR_UL;
+	set_aside |= rear_corners() << CAST_SRC_REAR_UL;
 	if (ps_down)
-		on |= 1u << CAST_SRC_PS;
-	if ((on & COMBO) == COMBO)
-		return 1;
-	for (i = 0; i < CAST_SRC_COUNT; i++)
-		if ((on & (1u << i)) && m->entry[i].kind != CAST_T_NONE)
-			return 1;
-	if (m->entry[CAST_SRC_TOUCH].kind == CAST_T_NONE &&
-	    m->entry[CAST_SRC_LONGPRESS].kind == CAST_T_NONE)
-		return 0;
+		set_aside |= 1u << CAST_SRC_PS;
 	memset(&t, 0, sizeof(t));
-	return sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0;
+	finger_aside = sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0;
+	if (set_aside || finger_aside)
+		log_line("input: set aside until let go: 0x%08X%s", (unsigned int)set_aside,
+			 finger_aside ? ", a finger" : "");
 }
 
 static int input_thread(SceSize args, void *argp)
@@ -942,7 +953,7 @@ static int input_thread(SceSize args, void *argp)
 	struct vsc_input in;
 	int sending = 0;
 	int held_back = 0;	/* controls not sent: the keyboard, the menu, or typing */
-	int wait_release = 0;	/* after the keyboard or the menu: until all is let go */
+	int wait_release = 0;	/* the keyboard or the menu was open: set aside what's down */
 
 	(void)args;
 	(void)argp;
@@ -966,19 +977,15 @@ static int input_thread(SceSize args, void *argp)
 				type_tick(&in);
 				send_input(&in);
 				held_back = 1;
-			} else if (wait_release && anything_down()) {
-				/* The press that closed the dialog or the
-				 * menu: not for the PC. */
-				if (held_back) {
-					neutral(&in);
-					send_input(&in);
-				}
 			} else {
 				if (held_back) {
 					reset_controls();
 					held_back = 0;
 				}
-				wait_release = 0;
+				if (wait_release) {
+					set_aside_held();
+					wait_release = 0;
+				}
 				read_controls(&in);
 				send_input(&in);		/* the plugin sends what changed */
 			}

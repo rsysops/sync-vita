@@ -1088,15 +1088,21 @@ Commits: the menu's (cast protocol 9).
   `cast map` a map of its own, `hold START SELECT 1300` (the menu opens),
   `press DOWN`, `press CROSS`; open it again, go down to "Remember for next
   casts", `press CROSS` twice, `press CIRCLE`; open it again and `touch`
-  the first row; then `press START SELECT 300` and `press CROSS`. The
-  runner puts the map and the remembered profile back.
+  the first row; then `press START SELECT 300` and `press CROSS`; then, in
+  one go (one report a step, so square never goes up between them):
+  square held, the menu opened, closed with ○, ✕ pressed, square let go and
+  pressed again. The runner puts the map and the remembered profile back.
 - **Pass:** the cast's map is the file's second profile, and stays after ○;
   the tap makes it `default`, and the menu closes (seen 2026-12-13: it
   said "The PC didn't answer" at once and stayed open);
   `~/.config/vitasync/cast-state.json` follows the switch, over and back;
   none of these presses reaches the PC while the menu shows; the short
   START + SELECT does (gamepad buttons 10 and 11 in one report) and opens
-  nothing: the cross after it reaches the PC too.
+  nothing: the cross after it reaches the PC too. With square held through
+  the menu, the PC gets square, everything released as the menu opens, the
+  cross (square still held), and square again only when pressed again:
+  never ○, and nothing when square is let go (until 2026-12-16 the cross
+  was held back too, as long as square was down).
 - **By hand, after a change to the menu** (semi): on the desktop with a
   video playing, the menu shows over the picture, which goes on, and is
   gone at once when closed; a tap on a row picks it, a tap outside closes;

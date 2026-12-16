@@ -165,13 +165,6 @@ picture, sound, gamepad and touchscreen; build 156 adds a keyboard, the
 controls map and the long-press right-click, build 162 the sticks as mouse
 and wheel. Still to do:
 
-- **A control held through the menu blocks all the others.** After the menu
-  or the keyboard closes, the app sends nothing while any mapped control is
-  down (`wait_release`, `anything_down()` in `src/VitaCast/src/input.c`), so
-  the press that closed it doesn't reach the PC. Held through a profile
-  switch, a button or a finger on the screen holds back every input until
-  it's let go (seen 2026-12-15, C28). Better: set aside only the controls
-  down when the menu closed, each until it's released, and send the rest.
 - **`map learn` takes a PC click made before the Vita's control.** It reads
   the PC's input (`xinput test-xi2 --root`) from its start but flushes only
   the Vita's side before each control (`cmd_map_learn`), so a touchpad tap

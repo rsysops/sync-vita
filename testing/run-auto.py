@@ -882,8 +882,28 @@ def t_c28(ctx):
             vc_ok("press", "START", "SELECT", "300")
             time.sleep(0.3)
             press("CROSS")
-        pads = [hid_events.pad(d)[0] for _, i, d in cap.reports[mark:] if i == hid_events.PAD]
+            time.sleep(0.5)
+            # Square held through the menu, which circle closes: the cross
+            # meanwhile reaches the PC; square, only once pressed again.
+            # One report each step, with no gap (two vitactl commands would
+            # let square go between them).
+            held = len(cap.reports)
+            btn = lambda *b: vitactl.report(buttons=vitactl.parse_buttons(list(b)) if b else 0)
+            vitactl.send([(btn("SQUARE"), 0.3), (btn("SQUARE", "START", "SELECT"), 1.4),
+                          (btn("SQUARE"), 0.4), (btn("SQUARE", "CIRCLE"), 0.15),
+                          (btn("SQUARE"), 0.4), (btn("SQUARE", "CROSS"), 0.3),
+                          (btn("SQUARE"), 0.4), (btn(), 0.4), (btn("SQUARE"), 0.3),
+                          (btn(), 0.4)])
+            time.sleep(0.3)
+        pads = [hid_events.pad(d)[0] for _, i, d in cap.reports[mark:held] if i == hid_events.PAD]
         short = any(b & 0xC00 == 0xC00 for b in pads) and any(b & 1 for b in pads)
+        through = []
+        for _, i, d in cap.reports[held:]:
+            b = hid_events.pad(d)[0] if i == hid_events.PAD else None
+            if b is not None and (through or b) and (not through or through[-1] != b):
+                through.append(b)
+        # Square, all released as the menu opens, the cross, square again.
+        held_ok = through == [0x10, 0, 0x1, 0, 0x10, 0]
     finally:
         vc("press", "CIRCLE")       # closes a menu left open
         vc("cast", "map", ctx["default_map"])
@@ -895,11 +915,14 @@ def t_c28(ctx):
     switch = over["remember"] != remember and back == remember and (
         remember or over["profile"] == names[1])
     first = tapped == names[0] if len(names) <= 7 else True
-    ok = picked == names[1] and kept == picked and first and switch and not leaked and short
+    ok = (picked == names[1] and kept == picked and first and switch and not leaked and short
+          and held_ok)
     return (PASS if ok else FAIL), (f"picked {names[1]}: map {picked}, {kept} after closing with "
                                     f"circle, {tapped} after a tap on {names[0]}; remember {remember} -> {over} -> {back}; reached the "
                                     f"PC meanwhile: {leaked or 'nothing'}; short START + SELECT "
-                                    f"and the cross after it reach the PC: {short}")
+                                    f"and the cross after it reach the PC: {short}; square "
+                                    f"held through the menu, the PC got {[hex(b) for b in through]} "
+                                    f"(0x10 0x0 0x1 0x0 0x10 0x0 expected)")
 
 
 @test("C9", "The cast's sound", app=True)

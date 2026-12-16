@@ -94,7 +94,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C25 | 2026-12-16 | 7a0ceea | 200 |
 | C26 | 2026-12-15 | 674ca1e | 200 |
 | C27 | 2026-12-12 | 13430eb | 200 |
-| C28 | 2026-12-15 | 674ca1e | 200 |
+| C28 | 2026-12-16 | 0f4ebec | 200 |
 
 ## How to use it
 

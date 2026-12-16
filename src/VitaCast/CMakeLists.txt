@@ -90,6 +90,7 @@ target_link_libraries(VitaSyncCast
   SceGxm_stub
   SceCommonDialog_stub
   SceAppUtil_stub
+  SceAppMgr_stub
   SceShellSvc_stub
   m
 )

@@ -1,4 +1,5 @@
 /* The Vita's controls to the PC: see input.h. */
+#include <psp2/appmgr.h>
 #include <psp2/ctrl.h>
 #include <psp2/kernel/threadmgr.h>
 #include <psp2/motion.h>
@@ -108,8 +109,10 @@ void input_set_map(const struct cast_input_map *in, unsigned int len)
  * plugin reports it in vsc_input's return value (build 168+). While a
  * stream plays, the shell is kept from taking it (no LiveArea, no quick
  * menu), so it only reaches the PC. START + SELECT opens the app's own
- * menu (menu.h), and the lock goes when the stream stops. With an older
- * plugin PS stays the Vita's. */
+ * menu (menu.h), and the lock goes when the stream stops. The shell drops
+ * it when the app goes to the background: back during a stream, the app
+ * locks PS again (before, each PS then opened LiveArea, 2026-12-15). With
+ * an older plugin PS stays the Vita's. */
 #define PS_LOCK		(SCE_SHELL_UTIL_LOCK_TYPE_PS_BTN_2 | SCE_SHELL_UTIL_LOCK_TYPE_QUICK_MENU)
 
 static int ps_known;		/* the plugin reports PS */
@@ -144,6 +147,25 @@ static void ps_lock(int want)
 	log_line("PS button %s (0x%08X)", want ? "locked: it goes to the PC" :
 		 "unlocked: the Vita's again", ret);
 	ps_lock_state = !want ? 0 : ret < 0 ? -1 : 1;
+}
+
+/* Back from the background (or the Vita from sleep): the lock is taken
+ * again at the next tick of a stream. Unlocked first, in case the shell
+ * kept it, so that it isn't held twice. A lock that failed is tried again. */
+static void ps_lock_check_resume(void)
+{
+	SceAppMgrSystemEvent ev;
+	int ret = 0;
+
+	memset(&ev, 0, sizeof(ev));
+	if (sceAppMgrReceiveSystemEvent(&ev) < 0 ||
+	    ev.systemEvent != SCE_APPMGR_SYSTEMEVENT_ON_RESUME)
+		return;
+	if (ps_lock_state > 0)
+		ret = sceShellUtilUnlock(PS_LOCK);
+	log_line("back from the background: PS lock was %s (unlock 0x%08X)",
+		 ps_lock_state > 0 ? "on" : ps_lock_state < 0 ? "failed" : "off", ret);
+	ps_lock_state = 0;
 }
 
 /* ---- The PC's keyboard layout: which key types each character ---- */
@@ -925,6 +947,7 @@ static int input_thread(SceSize args, void *argp)
 	(void)args;
 	(void)argp;
 	while (!quit) {
+		ps_lock_check_resume();
 		if (live_streaming()) {
 			ps_lock(ps_known);
 			if (kbd_is_open() || menu_is_open()) {

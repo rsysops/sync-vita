@@ -728,6 +728,14 @@ Commits: 02a55bf, 29988a8.
 - **Pass:** "queue full" stays at 0, away and back; only "no app" grows.
   Back, `status` has one keyframe asked for by the Vita (ffmpeg 6.1 and
   newer), sent within 400 ms.
+- **Then, PS:** back from the last round, with the cast still running,
+  `$VITACTL press PS` three times, a shot after each; then `cast stop` and
+  `press PS` once more.
+- **Pass:** during the cast the picture stays (no LiveArea); after the
+  stop, LiveArea opens. The app's log has, after "log opened again", "back
+  from the background: PS lock was on" then "PS button locked: it goes to
+  the PC (0x00000000)", and "PS button unlocked" at the stop (until
+  2026-12-16 the lock was lost there: each PS opened LiveArea).
 - **Record:** the reports' times; the counters of each round.
 
 ### C13. On the desktop, by hand (semi)

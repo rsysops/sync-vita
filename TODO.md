@@ -165,15 +165,6 @@ picture, sound, gamepad and touchscreen; build 156 adds a keyboard, the
 controls map and the long-press right-click, build 162 the sticks as mouse
 and wheel. Still to do:
 
-- **PS no longer locked after a trip to the background during a cast.**
-  Seen 2026-12-15 (674ca1e, build 200), after C12's counter rounds: the app
-  locked PS at the cast's start ("PS button locked" in its log), went to the
-  background (vitactl's PS won the race), came back with Continue, and from
-  then on each PS press during the same cast opened LiveArea; the log has
-  "log opened again" and "app back" lines but no new "PS button locked".
-  A clean `cast stop` / `cast start` locked it again (C17 passed). The
-  system seems to drop the lock when the app leaves the front: take it again
-  when the app comes back during a cast.
 - **A control held through the menu blocks all the others.** After the menu
   or the keyboard closes, the app sends nothing while any mapped control is
   down (`wait_release`, `anything_down()` in `src/VitaCast/src/input.c`), so

@@ -253,7 +253,8 @@ def t_b4(ctx):
     mine = re.search(r"^vitactl +(\S+)", out, re.M)
     plugin = re.search(r"^plugin +(\S+) \(build (\d+)\)", out, re.M)
     build = build_of(status())
-    ok = (mine and plugin and plugin.group(1) == mine.group(1)
+    # A test flavour's suffix (+boot, +probe) aside, as vitactl.py itself.
+    ok = (mine and plugin and vitactl.same_release(plugin.group(1), mine.group(1))
           and int(plugin.group(2)) == build and "warning:" not in out)
     return (PASS if ok else FAIL), "; ".join(out.splitlines())
 
@@ -973,7 +974,8 @@ def t_c19(ctx):
     v = (st or {}).get("versions") or {}
     out = vc_ok("version", timeout=30)
     mine = re.search(r"^vitactl +(\S+)", out, re.M)
-    ok = mine and v.get("app") == mine.group(1) and "warning:" not in out
+    ok = (mine and v.get("app") and vitactl.same_release(v["app"], mine.group(1))
+          and "warning:" not in out)
     return (PASS if ok else FAIL), "; ".join(out.splitlines())
 
 

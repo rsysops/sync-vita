@@ -34,7 +34,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 
 | test | last pass | commit | plugin build |
 |---|---|---|---|
-| Quick pass | 2026-12-12 | 4f621f9 | 200 |
+| Quick pass | 2026-12-16 | 7a0ceea | 200 |
 | B1 | 2026-12-15 | 674ca1e | 200 |
 | B2 | 2026-12-15 | 674ca1e | 200 |
 | B3 | 2026-12-15 | 674ca1e | 200 |
@@ -66,10 +66,10 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | Y1 | 2026-12-15 | 674ca1e | 200 |
 | Y2 | 2026-12-15 | 674ca1e | 200 |
 | Y3 | 2026-12-15 | 674ca1e | 200 |
-| Y4 | 2026-12-12 | c367049 | 200 |
+| Y4 | 2026-12-16 | 7a0ceea | 200 |
 | C1 | 2026-12-15 | 674ca1e | 200 |
 | C2 | 2026-12-15 | 674ca1e | 200 |
-| C3 | 2026-12-15 | 674ca1e | 200 |
+| C3 | 2026-12-16 | 7a0ceea | 200 |
 | C4 | 2026-12-15 | 674ca1e | 200 |
 | C5 | 2026-12-15 | 674ca1e | 200 |
 | C6 | 2026-12-15 | 674ca1e | 200 |
@@ -91,7 +91,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C22 | 2026-12-15 | 674ca1e | 200 |
 | C23 | 2026-12-15 | 674ca1e | 200 |
 | C24 | 2026-12-15 | 674ca1e | 200 |
-| C25 | 2026-12-15 | 674ca1e | 200 |
+| C25 | 2026-12-16 | 7a0ceea | 200 |
 | C26 | 2026-12-15 | 674ca1e | 200 |
 | C27 | 2026-12-12 | 13430eb | 200 |
 | C28 | 2026-12-15 | 674ca1e | 200 |

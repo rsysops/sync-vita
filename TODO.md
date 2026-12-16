@@ -65,38 +65,19 @@ retake check sees, with durations, to `ur0:data/VitaSync_probe.txt`, synced
 at once. Read it with `vitactl.py pull` (or VitaShell's FTP). The `*Internal`
 udcd exports are never called: hook the public ones.
 
-## VitaShell's USB transfer fails after a cast (Error 0x8024410A)
+## Restarts during the cast tests (2026-12-16)
 
-Found 2026-12-15 (674ca1e, plugin build 200, boot flavour) during the whole
-test run (Y4). Once a cast has run in a boot, VitaShell's USB transfer fails
-until the next reboot: VitaShell shows "Error 0x8024410A", the PC sees the
-plugin step aside, then MTP (`054c:04e4`, "PS Vita Type B") instead of the
-mass storage (`054c:05d3`, "Type A"), and the plugin rightly takes USB back
-4 s later (its retake check: ours evicted, MTP back). So the plugin's yield
-works, and the step that fails is most likely `sceUsbstorVStorStart`. The
-code isn't in vitasdk's headers.
-
-Narrowed down on that day, each row on a boot where USB transfer worked
-until then, SELECT pressed in VitaShell (by hand or `vitactl.py press`, the
-same result) with `watch` running:
-
-| ran in that boot before SELECT | USB transfer |
-|---|---|
-| `watch` only | works |
-| the B, V, A, I and F auto tests | works |
-| VitaSync Cast opened and quit, no cast (the 1 MB cast queue allocated) | works |
-| `cast --bench 5` (107 MB on the cast endpoint) | works |
-| `cast start --test` for 10 s, `cast stop`, the app quit with `kill` | fails until a reboot |
-
-So something a real cast does, beyond the app's opening and the raw USB
-traffic, stays behind after `cast stop` and the app's end: the cast thread's
-receive queue in use, the cast's sound, its input (HID to the PC, PS locked),
-or the app's decoder. Y4 last passed on 2026-12-12, probably on a boot with
-no cast: whether this is a regression isn't known.
-
-**Next:** `./build-vita.sh PROBE=1`, one 10 s cast, then SELECT; the probe
-log shows which call returns 0x8024410A. Then the same with a cast without
-sound, and one without the app's input, to find which part leaves it.
+The Vita restarted by itself three times on 2026-12-16 while the Y4
+failure was being narrowed down. Twice with the cast queue still allocated
+in the app's `vsc_open` (probe build): at 20:01 when VitaSync Cast started (the probe log just
+stops, no USB call), and around 20:17, a minute after a `push` of the
+app's eboot.bin. That queue belonged to the app's process and the plugin
+kept using it after the app was killed (fixed: the cast thread allocates
+it, see `src/cast.c`), so freed memory written by USB may explain those two.
+The third, at 21:44:28, doesn't fit: it came while VitaDeploy was starting,
+on a test build with the fix, before any app had opened the stream (no
+queue allocated yet). To watch for: any restart around the Cast app's
+start, after a `kill`, or with no cast at all.
 
 ## The plugin leaves USB a few seconds after it came up
 

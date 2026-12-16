@@ -14,9 +14,16 @@
  * Only the scratch slot is allocated at boot. The FIFO (MAX_SLOTS slots,
  * 1 MiB) is allocated the first time an app opens the stream: build 141,
  * which took 4.25 MiB at boot, stopped taiHEN from starting (henlo:
- * 0x8002D011, 2026-12-07). USB callbacks only record the completion and wake
- * the thread. A request structure is reused only once SceUdcd has given it
- * back: if a detach doesn't bring it back, the thread waits for it.
+ * 0x8002D011, 2026-12-07). The thread allocates it, at vsc_open's request:
+ * allocated in the app's syscall, it was the app's, and went when the app
+ * was killed while a receive into it was still queued at SceUdcd; from
+ * then on VitaShell's USB transfer failed (USBStor_Driver's start:
+ * 0x8024410A) until a reboot, and the plugin kept using that block
+ * (2026-12-16, docs/TESTING.md Y4).
+ *
+ * USB callbacks only record the completion and wake the thread. A request
+ * structure is reused only once SceUdcd has given it back: if a detach
+ * doesn't bring it back, the thread waits for it.
  *
  * Producer (the thread) and consumer (vsc_next) share the FIFO through
  * q_tail and q_head, each written by one side only.
@@ -35,11 +42,15 @@
 
 #define EV_DONE		1	/* the receive completed */
 #define EV_WAKE		2	/* online state changed, or exiting */
+#define EV_ALLOC	4	/* vsc_open wants the FIFO */
 #define EV_MSG		1	/* (msg_ev) a message was queued */
+#define EV_ALLOCATED	2	/* (msg_ev) the thread tried to allocate it */
 
 #define IDLE_TICK_US	(1000 * 1000)
 #define APP_GONE_US	(500 * 1000)
 #define NEXT_MAX_WAIT_US (1000 * 1000)
+#define ALLOC_WAIT_US	(2000 * 1000)
+#define VSC_E_TIMEOUT	((int)0x8001003C)	/* ETIMEDOUT: no answer */
 #define MAX_SLOTS	16
 
 static SceUdcdEndpoint *ep_out;
@@ -47,6 +58,7 @@ static SceUID scratch_uid = -1;
 static unsigned char *scratch;		/* one slot, from boot */
 static SceUID slots_uid = -1;
 static unsigned char *volatile slots;	/* nslots slots, from the first vsc_open */
+static volatile int alloc_ret;		/* the last try: 0 or < 0 */
 static volatile unsigned int nslots;
 static SceUID ev_id = -1;		/* thread */
 static SceUID msg_ev_id = -1;		/* vsc_next */
@@ -98,7 +110,8 @@ static unsigned char *slot(unsigned int i)
 	return i < nslots ? slots + i * CAST_MSG_MAX : scratch;
 }
 
-static SceUID alloc_phycont(const char *name, unsigned int size, unsigned char **base)
+static SceUID alloc_phycont(const char *name, SceKernelMemBlockType type,
+			    unsigned int size, unsigned char **base)
 {
 	SceKernelAllocMemBlockKernelOpt opt;
 	SceUID uid;
@@ -108,7 +121,7 @@ static SceUID alloc_phycont(const char *name, unsigned int size, unsigned char *
 	opt.attr = SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_PHYCONT |
 		   SCE_KERNEL_ALLOC_MEMBLOCK_ATTR_HAS_ALIGNMENT;
 	opt.alignment = 4 * 1024;
-	uid = ksceKernelAllocMemBlock(name, 0x10208006, size, &opt);
+	uid = ksceKernelAllocMemBlock(name, type, size, &opt);
 	if (uid < 0)
 		return uid;
 	if (ksceKernelGetMemBlockBase(uid, (void **)base) < 0) {
@@ -116,6 +129,44 @@ static SceUID alloc_phycont(const char *name, unsigned int size, unsigned char *
 		return -1;
 	}
 	return uid;
+}
+
+/* The FIFO, as many slots as the kernel gives, up to MAX_SLOTS. In the
+ * thread only (see the top of the file). From the kernel's physically
+ * contiguous partition first: in the kernel's root partition, where the
+ * scratch slot is, 1 MiB didn't fit and the FIFO had 8 slots (2026-12-16:
+ * the app, back from the background, then dropped messages for a full
+ * queue; in the app's syscall the same type had come from the app's
+ * memory). KERNEL_ROOT_UMAIN_NC_RW is refused (0x80024A00). */
+static void alloc_slots(void)
+{
+	static const SceKernelMemBlockType types[] = {
+		SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_ROOT_PHYCONT_NC_RW,
+		SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_ROOT_NC_RW,
+	};
+	unsigned char *base = NULL;
+	unsigned int n = 0, t;
+	SceUID uid = -1;
+
+	if (slots)
+		return;
+	for (t = 0; t < sizeof(types) / sizeof(types[0]) && uid < 0; t++) {
+		for (n = MAX_SLOTS; n >= 4; n /= 2) {
+			uid = alloc_phycont("vitasync_cast_q", types[t],
+					    n * CAST_MSG_MAX, &base);
+			if (uid >= 0)
+				break;
+		}
+	}
+	if (uid < 0) {
+		alloc_ret = uid;
+		return;
+	}
+	slots_uid = uid;
+	nslots = n;
+	alloc_ret = 0;
+	__sync_synchronize();
+	slots = base;
 }
 
 static int app_present(void)
@@ -191,6 +242,13 @@ static int cast_thread(SceSize args, void *argp)
 	(void)argp;
 	my_gen = online_gen - 1;
 	while (!exiting) {
+		unsigned int seen;
+
+		if (ksceKernelPollEventFlag(ev_id, EV_ALLOC, SCE_EVENT_WAITOR |
+					    SCE_EVENT_WAITCLEAR_PAT, &seen) == 0) {
+			alloc_slots();
+			ksceKernelSetEventFlag(msg_ev_id, EV_ALLOCATED);
+		}
 		if (!online) {
 			wait_bits(ev_id, EV_WAKE, IDLE_TICK_US);
 			continue;
@@ -272,7 +330,8 @@ int cast_init(SceUdcdEndpoint *ep)
 
 	ep_out = ep;
 	nslots = 0;
-	scratch_uid = alloc_phycont("vitasync_cast", CAST_MSG_MAX, &scratch);
+	scratch_uid = alloc_phycont("vitasync_cast", SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_ROOT_NC_RW,
+				    CAST_MSG_MAX, &scratch);
 	if (scratch_uid < 0)
 		return scratch_uid;
 
@@ -689,22 +748,17 @@ int vsc_open(uint32_t magic, const char *uversion)
 		memcpy(app_version, VSC_APP_OLDER, sizeof(VSC_APP_OLDER));
 	}
 	if (!slots) {
-		unsigned char *base = NULL;
-		unsigned int n;
+		unsigned int seen;
 
-		/* As many slots as the kernel gives, up to MAX_SLOTS. */
-		for (n = MAX_SLOTS; n >= 4; n /= 2) {
-			slots_uid = alloc_phycont("vitasync_cast_q", n * CAST_MSG_MAX, &base);
-			if (slots_uid >= 0)
-				break;
-		}
-		if (slots_uid < 0) {
-			ret = slots_uid;
-		} else {
-			nslots = n;
-			__sync_synchronize();
-			slots = base;
-		}
+		/* Allocated by the thread: the kernel's, not this app's. A
+		 * stale answer (an earlier vsc_open that gave up) is cleared. */
+		ksceKernelPollEventFlag(msg_ev_id, EV_ALLOCATED, SCE_EVENT_WAITOR |
+					SCE_EVENT_WAITCLEAR_PAT, &seen);
+		ksceKernelSetEventFlag(ev_id, EV_ALLOC | EV_WAKE);
+		if (!wait_bits(msg_ev_id, EV_ALLOCATED, ALLOC_WAIT_US))
+			ret = VSC_E_TIMEOUT;
+		else if (!slots)
+			ret = alloc_ret;
 	}
 	if (slots) {
 		settle_pending(1);	/* the last instance never read again */

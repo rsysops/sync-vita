@@ -165,13 +165,6 @@ picture, sound, gamepad and touchscreen; build 156 adds a keyboard, the
 controls map and the long-press right-click, build 162 the sticks as mouse
 and wheel. Still to do:
 
-- **`map learn` takes a PC click made before the Vita's control.** It reads
-  the PC's input (`xinput test-xi2 --root`) from its start but flushes only
-  the Vita's side before each control (`cmd_map_learn`), so a touchpad tap
-  after `learn` started is taken as the next target: twice `START =
-  MOUSE_LEFT` on 2026-12-15 (C14). Drop the PC's events that came before the
-  control. (On the Acer laptop, F5 without Fn is Super+P: learned as
-  `KEY_LEFTMETA+KEY_P`, which is right.)
 - **The A/V offset with a Bluetooth headset.** `--av-offset` defaults to
   80 ms since 2026-12-12, 160 for a file (measured on the speaker, tests
   C27 and C10). A headset adds its own delay; a per-output

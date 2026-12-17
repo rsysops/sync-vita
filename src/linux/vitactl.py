@@ -4430,6 +4430,33 @@ def xi_events(proc):
             typ = None
 
 
+class XiEvents:
+    """xi_events read by a thread, each with the time it came: map learn
+    keeps only those after the Vita's control. Read straight from the pipe,
+    a touchpad tap made while it waited for the control became that
+    control's target (twice START = MOUSE_LEFT, 2026-12-15, C14)."""
+
+    def __init__(self, proc):
+        import queue
+        self.q = queue.Queue()
+        threading.Thread(target=self._run, args=(proc,), daemon=True).start()
+
+    def _run(self, proc):
+        for ev in xi_events(proc):
+            self.q.put((time.monotonic(), ev))
+        self.q.put(None)
+
+    def after(self, since):
+        """The events that came at `since` or later; the end of xinput ends it."""
+        while True:
+            item = self.q.get()
+            if item is None:
+                self.q.put(None)    # for the next control too
+                return
+            if item[0] >= since:
+                yield item[1]
+
+
 def learn_wait_target(events):
     """The next key, combination or mouse button on the PC, as a target
     name; "" keeps the current target (Enter), "none" (Backspace)."""
@@ -4490,18 +4517,19 @@ def cmd_map_learn(args):
         if not map_send_request(learn_map()):
             raise VitaError("the cast didn't take the learning map")
         print(f"Learning profile [{profile}] of {path}. Ctrl+C when done.")
-        events = xi_events(xi)
+        events = XiEvents(xi)
         while True:
             while select.select([fd], [], [], 0)[0]:    # what came meanwhile
                 os.read(fd, 4096)
             print("Waiting for a control on the Vita: a button, the D-pad, a rear "
                   "touchpad corner, or a finger held still on the screen…", flush=True)
             key = learn_wait_control(fd, buttons, axes)
+            since = time.monotonic()    # the PC's events before it aren't for it
             label = "" if MAP_LABELS[key] == key else f" ({MAP_LABELS[key]})"
             print(f"{key}{label}: now {current['text'][key]}. Waiting for the PC: press "
                   "a key, a combination or a mouse button (Enter keeps it, "
                   "Backspace: none)", flush=True)
-            target = learn_wait_target(events)
+            target = learn_wait_target(events.after(since))
             if target:
                 map_file_set(path, profile, {key: target})
                 current["text"][key] = target

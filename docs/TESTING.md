@@ -763,12 +763,15 @@ Commits: 31971b9, ac3b73c, 7cea219, d5cfe4e.
 
 Commits: 7cea219, d5cfe4e.
 
-- **Do:** with a cast running: `vitactl.py map learn test`, press START on
-  the Vita, then F5 on the PC, then Ctrl+C; `vitactl.py map edit test`,
-  change a row, Save and apply.
+- **Do:** with a cast running: `vitactl.py map learn test`, click on the
+  PC (touchpad or mouse), then press START on the Vita, then F5 on the PC
+  (on the Acer laptop, F5 without Fn is Super+P: `KEY_LEFTMETA+KEY_P`),
+  then Ctrl+C; `vitactl.py map edit test`, change a row, Save and apply.
 - **Pass:** `~/.config/vitasync/cast-map.conf` gets `[test]` with `START =
-  KEY_F5`, comments kept; the window shows the file's values and its change
-  lands in the file and, with `cast map --show`, in the cast.
+  KEY_F5`, comments kept: the click before START isn't learned (until
+  2026-12-17 it was: `START = MOUSE_LEFT`); the window shows the file's
+  values and its change lands in the file and, with `cast map --show`, in
+  the cast.
 - **Record:** the lines written.
 
 ### C15. The screen stays on during a cast (semi)

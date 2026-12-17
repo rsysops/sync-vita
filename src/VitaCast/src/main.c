@@ -48,12 +48,30 @@
 #define QUIT_HOLD_US	(1000 * 1000)
 #define REPORT_US	(500 * 1000)
 
+/* The log. log_line only queues the line in memory, under a lock held for
+ * the copy; a thread of the lowest priority writes it to the memory card.
+ * The card can keep a write waiting for 100 ms and more: written by the
+ * caller, the lines the reader logs when the app comes back from the
+ * background ("gap", the map, keymap and profiles sent again) stopped it
+ * for up to 176 ms, the plugin's queue (16 messages, about 150 ms) filled,
+ * and messages were dropped as "queue full" (2026-12-17, docs/TESTING.md
+ * C12). Lines that don't fit are counted, and the count logged. */
+#define LOG_RING	(32 * 1024)
+#define LOG_CHUNK	2048
+
 static SceUID log_fd = -1;
 static SceUID log_lock = -1;
+static SceUID log_sema = -1;
+static SceUID log_thread = -1;
+static char log_ring[LOG_RING];
+static unsigned int log_head, log_tail;	/* bytes written / queued; log_lock held */
+static unsigned int log_lost;		/* lines that didn't fit; log_lock held */
+static volatile int log_stop;
 
-/* Writes a line, log_lock held. Once the app has been in the background,
- * writes to the file opened before fail: it is opened again, at its end.
- * If that fails too, the next line tries again. */
+/* Writes to the file: the log thread only (or log_line, without it). Once
+ * the app has been in the background, writes to the file opened before
+ * fail: it is opened again, at its end. If that fails too, the next write
+ * tries again. */
 static void log_write(const char *buf, int n)
 {
 	char note[64];
@@ -75,25 +93,114 @@ static void log_write(const char *buf, int n)
 	sceIoWrite(log_fd, buf, n);
 }
 
+/* Takes what's queued, up to LOG_CHUNK bytes, into buf; and the count of
+ * lines lost since the last call. */
+static int log_take(char *buf, unsigned int *lost)
+{
+	unsigned int n, first;
+
+	sceKernelLockMutex(log_lock, 1, NULL);
+	n = log_tail - log_head;
+	if (n > LOG_CHUNK)
+		n = LOG_CHUNK;
+	first = LOG_RING - log_head % LOG_RING;
+	if (first > n)
+		first = n;
+	memcpy(buf, log_ring + log_head % LOG_RING, first);
+	memcpy(buf + first, log_ring, n - first);
+	log_head += n;
+	*lost = log_lost;
+	log_lost = 0;
+	sceKernelUnlockMutex(log_lock, 1);
+	return (int)n;
+}
+
+static int log_main(SceSize args, void *argp)
+{
+	static char buf[LOG_CHUNK];
+	unsigned int lost;
+	int n, stopping;
+
+	(void)args;
+	(void)argp;
+	do {
+		sceKernelWaitSema(log_sema, 1, NULL);
+		stopping = log_stop;
+		while ((n = log_take(buf, &lost)) > 0 || lost) {
+			if (lost) {
+				char note[64];
+				int len = snprintf(note, sizeof(note),
+						   "(%u lines lost: the log fell behind)\n", lost);
+
+				log_write(note, len);
+			}
+			log_write(buf, n);
+		}
+	} while (!stopping);
+	return sceKernelExitDeleteThread(0);
+}
+
+/* Starts the log thread: until then, and if it can't start, log_line
+ * writes the lines itself. */
+static void log_start(void)
+{
+	log_sema = sceKernelCreateSema("vsc_log", 0, 0, 1 << 30, NULL);
+	if (log_sema < 0)
+		return;
+	log_thread = sceKernelCreateThread("vsc_log", log_main, 120, 0x2000, 0, 0, NULL);
+	if (log_thread >= 0 && sceKernelStartThread(log_thread, 0, NULL) < 0) {
+		sceKernelDeleteThread(log_thread);
+		log_thread = -1;
+	}
+}
+
+/* Writes what's queued, and closes the file: a line after this is dropped. */
+static void log_end(void)
+{
+	if (log_thread >= 0) {
+		log_stop = 1;
+		sceKernelSignalSema(log_sema, 1);
+		sceKernelWaitThreadEnd(log_thread, NULL, NULL);
+	}
+	sceKernelLockMutex(log_lock, 1, NULL);
+	log_thread = -1;
+	if (log_fd >= 0)
+		sceIoClose(log_fd);
+	log_fd = -1;
+	sceKernelUnlockMutex(log_lock, 1);
+}
+
 void log_line(const char *fmt, ...)
 {
 	char buf[256];
+	unsigned int first;
 	va_list ap;
 	int n;
 
 	va_start(ap, fmt);
 	n = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
 	va_end(ap);
-	if (n < 0)
+	if (n < 0 || log_lock < 0)
 		return;
 	if (n > (int)sizeof(buf) - 2)
 		n = sizeof(buf) - 2;
 	buf[n++] = '\n';
-	if (log_lock >= 0)
-		sceKernelLockMutex(log_lock, 1, NULL);
-	log_write(buf, n);
-	if (log_lock >= 0)
-		sceKernelUnlockMutex(log_lock, 1);
+	sceKernelLockMutex(log_lock, 1, NULL);
+	if (log_thread < 0) {
+		log_write(buf, n);
+	} else if (log_tail - log_head + n > LOG_RING) {
+		log_lost++;
+	} else {
+		first = LOG_RING - log_tail % LOG_RING;
+		if (first > (unsigned int)n)
+			first = n;
+		memcpy(log_ring + log_tail % LOG_RING, buf, first);
+		memcpy(log_ring, buf + first, n - first);
+		log_tail += n;
+	}
+	sceKernelUnlockMutex(log_lock, 1);
+	if (log_thread >= 0)
+		sceKernelSignalSema(log_sema, 1);
 }
 
 static SceUInt64 held_since;
@@ -361,6 +468,8 @@ int main(void)
 	log_lock = sceKernelCreateMutex("vsc_log", 0, 0, NULL);
 	sceIoMkdir(DATA_DIR, 0777);
 	log_fd = sceIoOpen(LOG_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
+	if (log_lock >= 0)
+		log_start();
 	log_line("VitaSync Cast " APP_VERSION " (video, sound, controls, keyboard and PS to the PC)");
 	ret = screen_init();
 	if (ret < 0)
@@ -420,12 +529,7 @@ int main(void)
 done:
 	log_line("quit");
 	if (log_lock >= 0)
-		sceKernelLockMutex(log_lock, 1, NULL);
-	if (log_fd >= 0)
-		sceIoClose(log_fd);
-	log_fd = -1;		/* a line after this is dropped */
-	if (log_lock >= 0)
-		sceKernelUnlockMutex(log_lock, 1);
+		log_end();
 	video_fini();
 	screen_fini();
 	if (file_uid >= 0)

@@ -727,7 +727,9 @@ Commits: 02a55bf, 29988a8.
   to the cast's first message), try again. Do it five times.
 - **Pass:** "queue full" stays at 0, away and back; only "no app" grows.
   Back, `status` has one keyframe asked for by the Vita (ffmpeg 6.1 and
-  newer), sent within 400 ms.
+  newer), sent within 400 ms. (Until 2026-12-17, 1 or 2 "queue full" in
+  about one round out of five: the app's reader wrote its log lines to the
+  memory card itself and stopped for up to 176 ms after a return.)
 - **Then, PS:** back from the last round, with the cast still running,
   `$VITACTL press PS` three times, a shot after each; then `cast stop` and
   `press PS` once more.

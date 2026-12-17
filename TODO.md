@@ -76,8 +76,11 @@ kept using it after the app was killed (fixed: the cast thread allocates
 it, see `src/cast.c`), so freed memory written by USB may explain those two.
 The third, at 21:44:28, doesn't fit: it came while VitaDeploy was starting,
 on a test build with the fix, before any app had opened the stream (no
-queue allocated yet). To watch for: any restart around the Cast app's
-start, after a `kill`, or with no cast at all.
+queue allocated yet); it came 34 s after the plugin took USB, past what the
+boot log covers. A fourth, at 21:43:02, was the start that left USB at once
+(next item): a restart asked for, not a crash. None on 2026-12-17, across
+about ten starts and kills of the Cast app and two henlos. To watch for: any
+restart around the Cast app's start, after a `kill`, or with no cast at all.
 
 ## The plugin leaves USB a few seconds after it came up
 
@@ -86,11 +89,22 @@ After henlo, `054c:1337` appears, leaves 1 to 2 s later, the Vita restarts
 it crashes or these are restarts by hand isn't known yet. A build that tells
 is in use since 2026-12-12 (below).
 
+**First case with the boot log** (2026-12-16, 21:43:00, start 26 of
+`ur0:data/VitaSync_boot.txt`, the first henlo after a reboot): "going down"
+(0x100) 13.1 s after the plugin loaded, before it took USB; the PC found the
+plugin about 1.4 s later, lost it 1.6 s after that, and the stock device came
+back 8.5 s later. That is the table's first row: a restart, a power-off or a
+sleep was asked for (the ids don't tell which; the stock device says restart),
+and the plugin took USB anyway. Who asked isn't known: henlo was run again
+54 s later, with no word of a restart. The boot log holds 33 starts since
+2026-12-12: 28 held, 5 going down, none cut off, so no crash in any of them.
+
 **The PC's side** (`testing/usb_starts.py`, from the kernel log): 13 of the
 265 starts from 2026-11-21 to 12-12 ended that way, 12 of them 1.36 to 1.99 s
-after the PC found the device. Other short sessions are spread evenly between
-3 and 30 s. Nothing shows in the PC's log before the drop. It is as old as
-the plugin: before sound, file transfer and cast.
+after the PC found the device; 14 of 336 by 2026-12-17. Other short
+sessions are spread evenly between 3 and 30 s. Nothing shows in the PC's log
+before the drop. It is as old as the plugin: before sound, file transfer and
+cast.
 
 - For a crash: that regularity; and after a known kernel panic (`kill`,
   2026-12-05) USB also stayed up 1.5 to 1.8 s. The panic would come 0 to 0.3 s
@@ -204,8 +218,8 @@ and wheel. Still to do:
 - **The Vita's keyboard** (target KEYBOARD) hides the PC's picture while
   it shows (the dialog covers the screen; the picture behind is frozen).
   It draws at about 24 frames/s with `watch` running (C16, 2026-12-08),
-  not checked without. Layout tables only for fr and us
-  (`KEYMAP_LAYOUTS` in `vitactl.py`); Ç and characters the layout has no
+  59.6 without (C16, 2026-12-17: 4,923 frames in 82.6 s). Layout tables
+  only for fr and us (`KEYMAP_LAYOUTS` in `vitactl.py`); Ç and characters the layout has no
   key for are skipped; the PC's Caps Lock turns lower case into upper
   case. A `vitactl.py touch` on the ✕ at the dialog's top left doesn't
   close it, though a finger does: tests can't cancel it (the collapse

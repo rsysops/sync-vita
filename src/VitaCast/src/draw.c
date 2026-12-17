@@ -33,6 +33,7 @@
 #define RULE_Y		464
 #define STATUS_Y	492
 #define FOOTER_Y	524
+#define FOOTER_GAP	24	/* least space between the footer's texts */
 
 struct look {
 	uint32_t top, bottom;	/* the background's gradient */
@@ -238,6 +239,31 @@ static void status_row(uint32_t *fb, int pitch, const struct draw_status *st)
 	}
 }
 
+/* The footer's three texts. The middle one is centred on the screen, unless
+ * a longer version (2.0.0-dev+timing: over "menu)" on 2026-12-17) comes
+ * within FOOTER_GAP of it: then it is centred between its neighbours, and
+ * the version loses "VitaSync Cast " if that's still too close. */
+static void footer(uint32_t *fb, int pitch, uint32_t rgb)
+{
+	static const char ps[] = "PS: LiveArea";
+	static const char quit[] = "START + SELECT for 1 s: quit (in a cast: menu)";
+	int left = MARGIN + text_width(&font_small, ps);
+	int w = text_width(&font_small, quit);
+	const char *version = "VitaSync Cast " APP_VERSION;
+	int x = (W - w) / 2, right;
+
+	right = W - MARGIN - text_width(&font_small, version);
+	if (right - left - w < 2 * FOOTER_GAP) {
+		version = APP_VERSION;
+		right = W - MARGIN - text_width(&font_small, version);
+	}
+	if (x < left + FOOTER_GAP || x + w > right - FOOTER_GAP)
+		x = (left + right - w) / 2;
+	text(fb, pitch, &font_small, MARGIN, FOOTER_Y, rgb, ps);
+	text(fb, pitch, &font_small, x, FOOTER_Y, rgb, quit);
+	text(fb, pitch, &font_small, right, FOOTER_Y, rgb, version);
+}
+
 int draw_has_status(enum screen_kind kind)
 {
 	return looks[kind].status;
@@ -253,7 +279,6 @@ void draw_screen(uint32_t *fb, int pitch, enum screen_kind kind, const char *det
 		{"vitactl.py cast stop", "end the cast"},
 	};
 	const struct look *l = &looks[kind];
-	const char *version = "VitaSync Cast " APP_VERSION;
 	int i, y;
 
 	gradient(fb, pitch, l->top, l->bottom);
@@ -300,10 +325,7 @@ void draw_screen(uint32_t *fb, int pitch, enum screen_kind kind, const char *det
 	rule(fb, pitch, RULE_Y);
 	if (st)
 		status_row(fb, pitch, st);
-	text(fb, pitch, &font_small, MARGIN, FOOTER_Y, l->dim, "PS: LiveArea");
-	text_centred(fb, pitch, &font_small, FOOTER_Y, l->dim, "START + SELECT for 1 s: quit (in a cast: menu)");
-	text(fb, pitch, &font_small, W - MARGIN - text_width(&font_small, version), FOOTER_Y,
-	     l->dim, version);
+	footer(fb, pitch, l->dim);
 }
 
 /* 12 dots round a ring; the bright one goes round once a period, the

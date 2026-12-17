@@ -953,12 +953,17 @@ Commits: the `GYRO` one.
   finger on the upper left of the rear touchpad, turn the Vita right and
   left, then tilt its top towards you and away; lift the finger, turn it
   again. Hold it still with the finger on for a few seconds. Then move the
-  pointer with the right stick and scroll with the left one. Last,
-  `cast map` the same file with `REAR_UL = GYRO_PAUSE`.
+  pointer with the right stick and scroll with the left one. Then, the
+  finger kept on the corner, press △ and close the keyboard with its ✕,
+  and turn the Vita without lifting the finger. Last, `cast map` the same
+  file with `REAR_UL = GYRO_PAUSE`, and the same through the keyboard.
 - **Pass:** with the finger on, turning right moves the pointer right and
   tilting the top towards you moves it up, half as fast up and down as
   across; held still, it doesn't creep. With the finger off it stays put.
-  The sticks still move the pointer and scroll. With GYRO_PAUSE, the gyro
+  The sticks still move the pointer and scroll. Through the keyboard, the
+  finger kept on: GYRO_HOLD keeps the gyro working, GYRO_PAUSE keeps it
+  paused (until 2026-12-17 the corner was held back like a press: the gyro
+  stopped until the finger was lifted). With GYRO_PAUSE, the gyro
   moves the pointer until the finger touches. `cast map --show` lists
   `GYRO MOUSE` and both speeds. The app's log has "input: motion sampling
   0x00000000 ..." and "gyro: turned x ..., y ..., z ... (units)" lines

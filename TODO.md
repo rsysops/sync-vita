@@ -79,6 +79,14 @@ on a test build with the fix, before any app had opened the stream (no
 queue allocated yet). To watch for: any restart around the Cast app's
 start, after a `kill`, or with no cast at all.
 
+## The plugin left USB for 82 s, with no restart (2026-12-17)
+
+At 19:48:48 the PC saw `054c:1337` leave, and come back at 19:50:10 with
+nothing in between (no MTP, no mass storage); no henlo was needed, and the
+Vita didn't sleep (said the user). It was just after VitaSync Cast was quit
+from its menu, at the end of C16. The boot log only covers the first 80 s
+after boot. To watch for: the time, and what was on screen.
+
 ## The plugin leaves USB a few seconds after it came up
 
 After henlo, `054c:1337` appears, leaves 1 to 2 s later, the Vita restarts

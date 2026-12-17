@@ -920,10 +920,14 @@ static void reset_controls(void)
  * aside, each until it's let go, and the rest go to the PC at once. Until
  * 2026-12-16 nothing went while any was down: a button held through a
  * profile switch held back every input (C28). START + SELECT held are set
- * aside too: they don't open the menu again. PS is as the plugin saw it at
- * the last send: a neutral report (what the PC already has) refreshes it. */
+ * aside too: they don't open the menu again. A control mapped to GYRO_HOLD
+ * or GYRO_PAUSE isn't: it sends nothing, and a finger kept on the rear
+ * corner that holds the gyro stopped it until lifted (2026-12-17, C22).
+ * PS is as the plugin saw it at the last send: a neutral report (what the
+ * PC already has) refreshes it. */
 static void set_aside_held(void)
 {
+	const struct cast_input_map *m = &maps[map_cur];
 	struct vsc_input in;
 	SceCtrlData pad;
 	SceTouchData t;
@@ -941,6 +945,9 @@ static void set_aside_held(void)
 	set_aside |= rear_corners() << CAST_SRC_REAR_UL;
 	if (ps_down)
 		set_aside |= 1u << CAST_SRC_PS;
+	for (i = 0; i < CAST_SRC_COUNT; i++)
+		if (m->entry[i].kind == CAST_T_GYRO_HOLD || m->entry[i].kind == CAST_T_GYRO_PAUSE)
+			set_aside &= ~(1u << i);
 	memset(&t, 0, sizeof(t));
 	finger_aside = sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0;
 	if (set_aside || finger_aside)

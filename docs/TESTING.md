@@ -93,7 +93,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C24 | 2026-12-17 | dfe2c1f | 200 |
 | C25 | 2026-12-17 | 13d968b | 200 |
 | C26 | 2026-12-17 | 0d2b462 | 200 |
-| C27 | 2026-12-12 | 13430eb | 200 |
+| C27 | 2026-12-17 | 3d406b6 | 200 |
 | C28 | 2026-12-17 | 13d968b | 200 |
 
 ## How to use it

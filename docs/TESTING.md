@@ -95,6 +95,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C26 | 2026-12-17 | 0d2b462 | 200 |
 | C27 | 2026-12-17 | 3d406b6 | 200 |
 | C28 | 2026-12-17 | 13d968b | 200 |
+| C29 | — | | |
 
 ## How to use it
 
@@ -1124,6 +1125,34 @@ Commits: the menu's (cast protocol 9).
 - **Record:** the runner's line; what the user sees. The app's log has
   "menu: open", "menu: choice ..." and "profiles: ... (the menu's choice)".
 
+### C29. The DualShock 4's touchpad (auto, the rest semi)
+
+Commits: the touchpad's (cast protocol 10).
+
+- **Before:** as C24 (the udev rule, `/dev/uhid`), and the plugin and the
+  app of this version.
+- **Do:** the runner sends a map with `GYRO = PAD`, `TOUCHPAD = FRONT`
+  and `SELECT = TOUCHPAD_CLICK`, then `touch 480 272 400`, `touch2 240 136
+  720 408 400`, `press SELECT`; then the same map with `TOUCHPAD = REAR`,
+  `touch --rear 480 272 400` and `touch --rear 200 100 400` (a corner).
+  It reads the virtual DualShock 4's hidraw (what games get) and the
+  Vita's own, then puts the default map back.
+- **Pass:** one point near (961, 472), then none; two points near (480,
+  236) and (1441, 708), with tracking IDs the first touch didn't have,
+  then none; SELECT sets the touchpad's click (report 1, byte 7, bit 1)
+  and not the gamepad's SELECT; the Vita's touchscreen (report 4) never
+  goes down. With REAR: one point near the middle, and the corner is a
+  point, not L2. The DualShock 4 goes away with the default map.
+- **By hand, after a change to the touchpad** (semi): with the `ds4`
+  profile and `SELECT = TOUCHPAD_CLICK`, Steam's PS4 controller page (or
+  `evtest` on "PS Vita (VitaSync) as DualShock 4 Touchpad") shows each
+  finger where it is, two at once, the click on SELECT, and the first
+  finger staying put when the second lifts. A finger kept on the screen
+  while START + SELECT opens the menu: the PC sees it lifted, and nothing
+  until it is lifted and put down again after the menu closes.
+- **Record:** the runner's line; what the user sees. The app's log has
+  "input: touchpad (front panel) to the PC 0x00000000".
+
 ## Normal, not failures
 
 - **Video:** about 60 frames/s at every size; at 960x544 with the system's
@@ -1171,16 +1200,16 @@ Commits: the menu's (cast protocol 9).
 |---|---|
 | `src/VitaSync/src/rowdma.c`, the overlay in `main.c` | V1, V2, I1, I8, and `watch start --audio` at 896x504 and 960x544 with the keyboard, then the volume bar up: right pictures, no underrun |
 | `src/VitaSync/src/main.c`: USB, video, input, retake | B1, B5, V1 to V5, I1 to I3, I5 to I8, Y4, the quick pass |
-| `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24 |
+| `src/VitaSync/include/usb_descriptors.h` | B1, B2, V1, A1, C4 to C7, C24, C29 |
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
-| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 to C19, C24 to C26, C28 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C28 |
+| `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 to C19, C24 to C26, C28, C29 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C29 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, I6, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
-| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25, C27, C28 |
+| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25, C27 to C29 |
 | `src/linux/wayland_grab.py` | C11, C25 and C27 on a Wayland desktop, and the approval by hand: refused, left for a minute, accepted, stopped from the tray ([H6](HARDWARE.md#h6-the-cast-of-the-screen)) |
 | `src/linux/70-vitasync.rules` | B2, F1, C24 |
 | `testing/*.py` | the tests that use them, then the quick pass |

@@ -19,3 +19,4 @@ VitaSync:
         - vsc_motion
         - vsc_status
         - vsc_select
+        - vsc_touchpad

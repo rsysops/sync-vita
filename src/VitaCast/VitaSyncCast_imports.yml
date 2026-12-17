@@ -17,3 +17,4 @@ modules:
           vsc_motion: 0x1e8141ea
           vsc_status: 0xc22ae07b
           vsc_select: 0x4ba391ec
+          vsc_touchpad: 0x561cfb49

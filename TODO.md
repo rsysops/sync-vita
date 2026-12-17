@@ -286,9 +286,6 @@ Since 2.0.0-dev, `GYRO = PAD` makes a virtual DualShock 4 on the PC
 (`VirtualDS4` in `vitactl.py`, through `/dev/uhid`; README, test C24). Left
 out:
 
-- **The touchpad:** its report always says "no finger". The rear touchpad
-  could fill it (two fingers), but its corners are L2, R2, L3 and R3 today,
-  and the plugin would have to send the positions.
 - **The generic gamepad stays listed.** "SONY PSVita" is grabbed and sends
   nothing, but a game that takes the first controller may take that one:
   see "One controller, made by the PC" below.

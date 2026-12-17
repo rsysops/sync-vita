@@ -251,6 +251,16 @@ static unsigned char hid_report_descriptor[] __attribute__((aligned(64))) = {
 	0x95, 0x10,
 	0x81, 0x02,             /* Input: 16 data bytes */
 
+	/* Cast protocol 10: the fingers on one panel (struct
+	 * cast_hid_touchpad), for the virtual DualShock 4's touchpad. */
+	0x85, CAST_HID_TOUCHPAD_ID,
+	0x09, 0x05,
+	0x15, 0x00,
+	0x26, 0xFF, 0x00,
+	0x75, 0x08,
+	0x95, 0x0B,
+	0x81, 0x02,             /* Input: 11 data bytes */
+
 	0xC0,
 
 	/* Cast (build 150+): the Vita's controls as a gamepad and a single-

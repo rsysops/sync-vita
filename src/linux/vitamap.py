@@ -56,7 +56,7 @@ class MapWindow(Gtk.Window):
             for target in self.targets(key):
                 combo.append_text(target)
             grid.attach(combo, 1, i, 1, 1)
-            if key not in v.MAP_ON_OFF and key != v.MAP_GYRO:
+            if key not in v.MAP_ON_OFF and key not in (v.MAP_GYRO, v.MAP_TOUCHPAD):
                 press = Gtk.Button(label="Press…")
                 press.set_tooltip_text("Takes the next key, combination or mouse button")
                 press.connect("clicked", self.on_press, key)
@@ -104,6 +104,8 @@ class MapWindow(Gtk.Window):
             return ["on", "none"]
         if key == v.MAP_GYRO:
             return ["none"] + list(v.GYRO_TARGETS)
+        if key == v.MAP_TOUCHPAD:
+            return ["none"] + list(v.TOUCHPAD_TARGETS)
         gyro = list(v.GYRO_BUTTON_TARGETS) if key != "LONGPRESS" else []
         return (["none", "KEYBOARD", "KEYBOARD_LINES"] + gyro + list(v.PAD_TARGETS) +
                 list(v.HAT_TARGETS) + list(v.MOUSE_TARGETS) + list(v.COMMON_KEYS))

@@ -2803,7 +2803,10 @@ UHID_SET_REPORT, UHID_SET_REPORT_REPLY = 13, 14
 BUS_USB = 3
 EVIOCGRAB = 0x40044590
 CAST_PROTOCOL_MOTION = 8
-HID_GAMEPAD_ID, HID_MOTION_ID = 3, 9
+CAST_PROTOCOL_TOUCHPAD = 10
+HID_GAMEPAD_ID, HID_MOTION_ID, HID_TOUCHPAD_ID = 3, 9, 10
+HID_TOUCHPAD_SIZE = 12          # struct cast_hid_touchpad
+PAD_TOUCHPAD_CLICK = 1 << 15    # the generic gamepad's spare bit
 DS4_NAME = b"PS Vita (VitaSync) as DualShock 4"
 # Locally administered, so it can't be a real controller's (hid-playstation
 # refuses a MAC it already has).
@@ -2866,11 +2869,60 @@ DS4_BUTTONS = {
 }
 
 
-def ds4_report(pad, motion, counter, ts=None):
-    """DS4 input report 1 (64 bytes) from the Vita's report 3 (pad) and
-    report 9 (motion), either None until it came. ts: the DS4 timestamp
-    (5.33 us units) for a report without a new sample: then the gyro reads
-    0 and the acceleration is the last one."""
+class Ds4Touch:
+    """The Vita's report 10 (fingers on one panel, already in touchpad
+    units) as the DS4's two touch points. A finger keeps its point and its
+    tracking ID while it stays down: hid-playstation gives each point its
+    own multitouch slot, so a finger moving to the other point would look
+    like the first one jumping. Each new finger gets the next ID (7 bits),
+    as on a real DS4."""
+
+    def __init__(self):
+        self.slots = [None, None]   # (Vita finger ID, tracking ID, x, y) or None
+        self.next_id = 0
+        self.packets = 0            # byte 34: counts the touch changes
+
+    @property
+    def points(self):
+        """[(point, tracking ID, x, y)] of the points down."""
+        return [(i, s[1], s[2], s[3]) for i, s in enumerate(self.slots) if s]
+
+    def update(self, data):
+        """Takes a report 10; False if nothing changed."""
+        count = min(data[1], 2)
+        fingers = {}
+        for i in range(count):
+            vid, x, y = struct.unpack_from("<BHH", data, 2 + 5 * i)
+            fingers[vid] = (min(x, 1919), min(y, 942))
+        slots = [s if s and s[0] in fingers else None for s in self.slots]
+        for i, s in enumerate(slots):
+            if s:
+                slots[i] = (s[0], s[1]) + fingers.pop(s[0])
+        for vid, (x, y) in fingers.items():     # new fingers: a free point each
+            i = slots.index(None)
+            slots[i] = (vid, self.next_id, x, y)
+            self.next_id = (self.next_id + 1) & 0x7F
+        if slots == self.slots:
+            return False
+        self.slots = slots
+        self.packets = (self.packets + 1) & 0xFF
+        return True
+
+    def clear(self):
+        """The Vita went away: no finger."""
+        if self.slots == [None, None]:
+            return False
+        self.slots = [None, None]
+        self.packets = (self.packets + 1) & 0xFF
+        return True
+
+
+def ds4_report(pad, motion, counter, ts=None, touch=None):
+    """DS4 input report 1 (64 bytes) from the Vita's report 3 (pad),
+    report 9 (motion), either None until it came, and its touchpad (a
+    Ds4Touch, or None). ts: the DS4 timestamp (5.33 us units) for a report
+    without a new sample: then the gyro reads 0 and the acceleration is the
+    last one."""
     r = bytearray(64)
     r[0] = 0x01
     r[1:5] = pad[4:8] if pad else b"\x80\x80\x80\x80"
@@ -2897,9 +2949,16 @@ def ds4_report(pad, motion, counter, ts=None):
         struct.pack_into("<Hx6h", r, 10, ts, gx, gz, -gy, ax, az, -ay)
     elif ts is not None:
         struct.pack_into("<H", r, 10, ts)
+    if buttons & PAD_TOUCHPAD_CLICK:
+        r[7] |= 0x02                                    # the touchpad's click
     r[30] = 0x1B                                        # on the cable, battery full
     r[33] = 1                                           # one touch report:
-    r[35] = r[39] = 0x80                                # no finger
+    r[34] = touch.packets if touch else 0
+    r[35] = r[39] = 0x80                                # bit 7: no finger
+    for i, tid, x, y in (touch.points if touch else ()):
+        # Then 12 bits of X and 12 of Y, little-endian.
+        struct.pack_into("<BBBB", r, 35 + 4 * i, tid & 0x7F, x & 0xFF,
+                         (x >> 8) | ((y & 0x0F) << 4), y >> 4)
     return bytes(r)
 
 
@@ -2933,6 +2992,7 @@ class VirtualDS4:
         self.stopping = False
         self.reports = 0
         self.motions = 0
+        self.touches = 0        # touchpad changes from the Vita
         self.asked = set()      # (event, report number): logged once each
 
     def _write(self, etype, payload):
@@ -3026,6 +3086,7 @@ class VirtualDS4:
         # for it; without motion, a button change goes out at once, its
         # timestamp moved on by the time elapsed.
         pad = motion = None
+        touch = Ds4Touch()
         motion_at = sent_at = 0.0
         ts_out = 0
         counter = 0
@@ -3057,16 +3118,28 @@ class VirtualDS4:
                     if not data:                    # the Vita went away
                         self._close_vita()
                         pad = motion = None
+                        if touch.clear():           # the fingers lifted
+                            counter += 1
+                            sent_at = time.monotonic()
+                            self._write(UHID_INPUT2, struct.pack("<H", 64) +
+                                        ds4_report(None, None, counter, ts_out, touch))
+                            self.reports += 1
                         continue
                     now = time.monotonic()
-                    if data[0] == HID_GAMEPAD_ID and len(data) >= 8:
-                        if data[:8] == pad:
-                            continue
-                        pad = bytes(data[:8])
+                    if ((data[0] == HID_GAMEPAD_ID and len(data) >= 8) or
+                            (data[0] == HID_TOUCHPAD_ID and len(data) >= HID_TOUCHPAD_SIZE)):
+                        if data[0] == HID_GAMEPAD_ID:
+                            if data[:8] == pad:
+                                continue
+                            pad = bytes(data[:8])
+                        else:
+                            if not touch.update(data):
+                                continue
+                            self.touches += 1
                         if motion and now - motion_at < DS4_MOTION_STALE_S:
                             continue            # goes with the next sample
                         ts_out = (ts_out + max(1, ds4_ts(int((now - sent_at) * 1e6)))) & 0xFFFF
-                        report = ds4_report(pad, motion, counter + 1, ts_out)
+                        report = ds4_report(pad, motion, counter + 1, ts_out, touch)
                     elif data[0] == HID_MOTION_ID and len(data) >= 17:
                         if motion and data[1:5] == motion[1:5]:
                             continue            # the same sample again
@@ -3074,7 +3147,7 @@ class VirtualDS4:
                         motion_at = now
                         self.motions += 1
                         ts_out = ds4_ts(struct.unpack_from("<I", motion, 1)[0])
-                        report = ds4_report(pad, motion, counter + 1)
+                        report = ds4_report(pad, motion, counter + 1, touch=touch)
                     else:
                         continue
                     counter += 1
@@ -3102,16 +3175,36 @@ class VirtualDS4:
             self.uhid = None
 
 
+def map_touchpad_note(m, protocol=None):
+    """Why the map's TOUCHPAD does nothing, or None. protocol: the
+    plugin's, when known."""
+    i = MAP_SOURCES.index(MAP_TOUCHPAD)
+    if len(m["entries"]) <= i or m["entries"][i][0] == T_NONE:
+        return None
+    if m["entries"][MAP_SOURCES.index(MAP_GYRO)][0] != T_ON:
+        return ("TOUCHPAD does nothing without GYRO = PAD (the virtual DualShock 4); "
+                "the panel keeps its usual role")
+    if protocol is not None and protocol < CAST_PROTOCOL_TOUCHPAD:
+        return (f"TOUCHPAD needs the plugin of cast protocol {CAST_PROTOCOL_TOUCHPAD} "
+                f"(this one speaks {protocol}): the DS4 has no touchpad, and the panel "
+                "keeps its usual role")
+    return None
+
+
 class Ds4Sync:
     """Keeps the virtual DS4 in step with the cast's map."""
 
     def __init__(self):
         self.ds4 = None
         self.error = None       # why GYRO = PAD has no DS4 (status shows it)
+        self.note = None        # why TOUCHPAD does nothing
 
     def sync(self, m, protocol):
         want = m["entries"][MAP_SOURCES.index(MAP_GYRO)][0] == T_ON
         self.error = None
+        self.note = map_touchpad_note(m, protocol)
+        if self.note:
+            print(self.note, flush=True)
         if want and (protocol or 0) < CAST_PROTOCOL_MOTION:
             self.error = (f"GYRO = PAD needs the plugin of cast protocol "
                           f"{CAST_PROTOCOL_MOTION} (2.0.0-dev; this one speaks {protocol})")
@@ -3140,6 +3233,7 @@ class Ds4Sync:
         if not self.ds4:
             return {"error": self.error} if self.error else None
         return {"reports": self.ds4.reports, "motions": self.ds4.motions,
+                "touches": self.ds4.touches, "touchpad_note": self.note,
                 "grabbed": self.ds4.grab is not None}
 
 
@@ -3557,8 +3651,12 @@ def cmd_cast_start(args):
     opts["kbd_layout"] = keymap_layout(kbd_layout)
     with VitaCast() as c:   # fails here, in the foreground, if the plugin can't cast
         versions = versions_with(c.version())
+        protocol = c.protocol
     for line in version_warnings(versions):
         print(f"warning: {line}")
+    note = map_touchpad_note(opts["map"], protocol)
+    if note:
+        print(f"warning: {note}")
     if encoder == "x264" and watch_running():
         print(f"warning: {WATCH_CAST_WARNING}")
     for name in ("cast.json", "cast.log"):
@@ -3671,8 +3769,11 @@ def print_cast_state():
         if d.get("error"):
             print(f"        virtual DS4: none: {d['error']}")
         else:
-            print(f"        virtual DS4: {d['reports']} reports, {d['motions']} with motion; "
+            print(f"        virtual DS4: {d['reports']} reports, {d['motions']} with motion, "
+                  f"{d.get('touches', 0)} touchpad changes; "
                   f"generic gamepad {'grabbed' if d['grabbed'] else 'NOT grabbed'}")
+            if d.get("touchpad_note"):
+                print(f"        note: {d['touchpad_note']}")
 
 
 # ---- cast controls map (plugin build 156+, protocol 4) ----
@@ -3706,6 +3807,7 @@ MAP_DEFAULTS = {
     "LONGPRESS": "MOUSE_RIGHT", "LSTICK": "on", "RSTICK": "on", "TOUCH": "on",
     "PS": "MODE",       # plugin build 168+, app 01.02+
     "GYRO": "none",     # app 2.0.0-dev
+    "TOUCHPAD": "none",  # app 2.0.0-dev, protocol 10: only with GYRO = PAD
 }
 MAP_SOURCES = list(MAP_DEFAULTS)
 MAP_ON_OFF = ("LSTICK", "RSTICK", "TOUCH")     # on or none; the sticks also MOUSE, SCROLL
@@ -3714,6 +3816,9 @@ STICK_TARGETS = {"MOUSE": T_POINTER, "SCROLL": T_SCROLL}
 MAP_GYRO = "GYRO"                               # none, MOUSE or PAD
 # PAD: the motion itself, to a virtual DualShock 4 (plugin protocol 8).
 GYRO_TARGETS = {"MOUSE": T_POINTER, "PAD": T_ON}
+MAP_TOUCHPAD = "TOUCHPAD"                       # none, FRONT or REAR
+TOUCHPAD_FRONT, TOUCHPAD_REAR = 0, 1            # its code (CAST_TOUCHPAD_*)
+TOUCHPAD_TARGETS = {"FRONT": TOUCHPAD_FRONT, "REAR": TOUCHPAD_REAR}
 # Button targets that steer the gyro (any control but the sticks, TOUCH,
 # LONGPRESS and GYRO itself); the control sends nothing to the PC.
 GYRO_BUTTON_TARGETS = {"GYRO_PAUSE": T_GYRO_PAUSE, "GYRO_HOLD": T_GYRO_HOLD}
@@ -3726,6 +3831,7 @@ MAP_LABELS = {
     "LONGPRESS": "Long press on the screen", "LSTICK": "Left stick",
     "RSTICK": "Right stick", "TOUCH": "Front touchscreen", "PS": "PS button",
     "GYRO": "Gyroscope (turning the Vita)",
+    "TOUCHPAD": "DS4 touchpad (with GYRO = PAD)",
 }
 MAP_NUMBERS = {"LONGPRESS_MS": (500, 0, 5000), "MOVE_THRESHOLD": (40, 1, 1000),
                "STICK_SPEED": (20, 1, 100),
@@ -3733,7 +3839,10 @@ MAP_NUMBERS = {"LONGPRESS_MS": (500, 0, 5000), "MOVE_THRESHOLD": (40, 1, 1000),
 # Gamepad buttons: bit = HID button - 1 = Linux code - BTN_SOUTH.
 PAD_TARGETS = {"SOUTH": 0, "EAST": 1, "C": 2, "NORTH": 3, "WEST": 4, "Z": 5, "TL": 6,
                "TR": 7, "TL2": 8, "TR2": 9, "SELECT": 10, "START": 11, "MODE": 12,
-               "THUMBL": 13, "THUMBR": 14}
+               "THUMBL": 13, "THUMBR": 14,
+               # Bit 15 is the generic gamepad's padding: only the virtual
+               # DS4 reads it (app 2.0.0-dev; an older app ignores it).
+               "TOUCHPAD_CLICK": 15}
 HAT_TARGETS = {"HAT_UP": 0, "HAT_RIGHT": 1, "HAT_DOWN": 2, "HAT_LEFT": 3}
 MOUSE_TARGETS = {"MOUSE_LEFT": 1, "MOUSE_RIGHT": 2, "MOUSE_MIDDLE": 4}
 KEY_MODIFIERS = {"KEY_LEFTCTRL": (29, 0x01), "KEY_LEFTSHIFT": (42, 0x02),
@@ -3788,6 +3897,10 @@ def map_target(source, text):
         if t in GYRO_TARGETS:
             return (GYRO_TARGETS[t], 0, 0)      # map_build sets the speed
         raise ValueError("GYRO is none, MOUSE or PAD")
+    if source == MAP_TOUCHPAD:
+        if t in TOUCHPAD_TARGETS:
+            return (T_ON, TOUCHPAD_TARGETS[t], 0)
+        raise ValueError("TOUCHPAD is none, FRONT or REAR")
     if source in MAP_ON_OFF:
         if t == "ON":
             return (T_ON, 0, 0)
@@ -3827,6 +3940,8 @@ def map_target(source, text):
 def map_target_name(kind, code, mods, source=None):
     """The canonical text of SOURCE's entry."""
     if kind == T_ON:
+        if source == MAP_TOUCHPAD:
+            return "REAR" if code == TOUCHPAD_REAR else "FRONT"
         return "PAD" if source == MAP_GYRO else "on"
     if kind == T_KEYBOARD:
         return "KEYBOARD_LINES" if code == KEYBOARD_LINES else "KEYBOARD"
@@ -3946,7 +4061,10 @@ def map_pack(m):
 def map_print(m):
     print(f"map: {m['name']}")
     for key in MAP_SOURCES:
-        print(f"  {key:<10} {m['text'][key]:<22} {MAP_LABELS[key]}")
+        print(f"  {key:<10} {m['text'].get(key, 'none'):<22} {MAP_LABELS[key]}")
+    note = map_touchpad_note(m)
+    if note:
+        print(f"  note: {note}")
     print(f"  LONGPRESS_MS = {m['longpress_ms']}" +
           (" (no long press)" if not m["longpress_ms"] else "") +
           f", MOVE_THRESHOLD = {m['move']}, STICK_SPEED = {m.get('stick_speed', 20)}"
@@ -4342,6 +4460,9 @@ def cmd_cast_map(args):
     if not map_send_request(m):
         raise VitaError("the cast didn't take the map within 3 s (cast.log may say why)")
     print(f"cast: map {m['name']} sent")
+    note = map_touchpad_note(m)
+    if note:
+        print(f"note: {note}")
 
 
 # `map learn`: a map that gives every control its own gamepad button, so
@@ -4517,6 +4638,8 @@ def cmd_map_learn(args):
         if not map_send_request(learn_map()):
             raise VitaError("the cast didn't take the learning map")
         print(f"Learning profile [{profile}] of {path}. Ctrl+C when done.")
+        print("(Only what the PC can press is learnt here: TOUCHPAD_CLICK, the gyro "
+              "and the touchpad go in with `map edit` or the file.)")
         events = XiEvents(xi)
         while True:
             while select.select([fd], [], [], 0)[0]:    # what came meanwhile

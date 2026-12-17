@@ -925,6 +925,122 @@ def t_c28(ctx):
                                     f"(0x10 0x0 0x1 0x0 0x10 0x0 expected)")
 
 
+C29_MAP = """# test C29 (testing/run-auto.py)
+[default]
+GYRO = PAD
+TOUCHPAD = %s
+SELECT = TOUCHPAD_CLICK
+"""
+
+
+def c29_expect(x, y):
+    """A screen pixel's place on the DS4's touchpad (either panel: vitactl
+    maps the screen onto the panel's active area, the app that area onto
+    the touchpad)."""
+    return round(x * 1919 / 959), round(y * 942 / 543)
+
+
+def c29_wait_ds4(seconds=5):
+    end = time.time() + seconds
+    while time.time() < end:
+        path = hid_events.find_ds4_hidraw()
+        if path:
+            return path
+        time.sleep(0.2)
+    return None
+
+
+def c29_steps(ds4, steps):
+    """Runs each vitactl command of STEPS, capturing the DS4 and the Vita's
+    own reports: ([DS4 reports per step], [Vita reports per step])."""
+    marks = []
+    with hid_events.Capture(ds4, hid_events.DS4_IDS) as cap, hid_events.Capture() as vita:
+        for args in steps:
+            marks.append((len(cap.reports), len(vita.reports)))
+            vc_ok(*args)
+            time.sleep(0.3)
+        marks.append((len(cap.reports), len(vita.reports)))
+    part = lambda reports, k, j: [d for _, _, d in reports[marks[k][j]:marks[k + 1][j]]]
+    return ([[hid_events.ds4(d) for d in part(cap.reports, k, 0)] for k in range(len(steps))],
+            [part(vita.reports, k, 1) for k in range(len(steps))])
+
+
+def c29_points(reports):
+    """The sets of points down in a step's DS4 reports, in order, from the
+    first finger on, repeats dropped."""
+    seen = []
+    for points, _, _ in reports:
+        down = [p for p in points if p]
+        if (seen or down) and (not seen or seen[-1] != down):
+            seen.append(down)
+    return seen
+
+
+@test("C29", "The DualShock 4's touchpad", app=True)
+def t_c29(ctx):
+    st = cast_state() or start_cast(ctx, "--test", "--map", ctx["default_map"])
+    if not st or st["protocol"] < vitactl.CAST_PROTOCOL_TOUCHPAD:
+        return SKIP, (f"the plugin has no touchpad report (cast protocol "
+                      f"{vitactl.CAST_PROTOCOL_TOUCHPAD} needed)")
+    maps = {}
+    for panel in ("FRONT", "REAR"):
+        maps[panel] = os.path.join(ctx["dest"], f"c29-{panel.lower()}.conf")
+        with open(maps[panel], "w") as f:
+            f.write(C29_MAP % panel)
+    try:
+        vc_ok("cast", "map", maps["FRONT"])
+        ds4 = c29_wait_ds4()
+        if not ds4:
+            err = ((cast_state() or {}).get("ds4") or {}).get("error")
+            return SKIP, f"no virtual DualShock 4: {err or 'none appeared in 5 s'}"
+        time.sleep(0.5)
+        ds4_parts, vita_parts = c29_steps(ds4, (
+            ["touch", "480", "272", "400"], ["touch2", "240", "136", "720", "408", "400"],
+            ["press", "SELECT"]))
+        one, two = c29_points(ds4_parts[0]), c29_points(ds4_parts[1])
+        click = ds4_parts[2]
+        one_ok = (len(one) >= 2 and len(one[0]) == 1 and near(one[0][0][1:], c29_expect(480, 272), 30)
+                  and one[-1] == [])
+        two_ok = (any(len(s) == 2 for s in two) and two[-1] == [] and all(
+            near(p, c29_expect(*e), 30) for p, e in zip(
+                sorted(q[1:] for q in next(s for s in two if len(s) == 2)),
+                ((240, 136), (720, 408)))))
+        new_ids = one_ok and two_ok and min(
+            q[0] for q in next(s for s in two if len(s) == 2)) != one[0][0][0]
+        click_ok = any(c for _, c, _ in click) and not click[-1][1]
+        # The screen is the touchpad: no touchscreen, and SELECT isn't
+        # the generic gamepad's SELECT (it presses bit 15 instead).
+        no_screen = not any(d[0] == hid_events.TOUCH and d[1] for p in vita_parts for d in p)
+        no_select = not any(hid_events.pad(d)[0] & (1 << 10) for d in vita_parts[2]
+                            if d[0] == hid_events.PAD)
+
+        vc_ok("cast", "map", maps["REAR"])
+        time.sleep(1)
+        ds4 = c29_wait_ds4()
+        if not ds4:
+            return FAIL, "the DualShock 4 went away with the rear map"
+        ds4_parts, vita_parts = c29_steps(ds4, (
+            ["touch", "--rear", "480", "272", "400"], ["touch", "--rear", "200", "100", "400"]))
+        rear = c29_points(ds4_parts[0])
+        rear_ok = (len(rear) >= 2 and len(rear[0]) == 1
+                   and near(rear[0][0][1:], c29_expect(480, 272), 40) and rear[-1] == [])
+        corner = c29_points(ds4_parts[1])
+        l2 = (any(b & 0x04 for _, _, b in ds4_parts[1]) or any(
+            hid_events.pad(d)[0] & (1 << 8) for d in vita_parts[1] if d[0] == hid_events.PAD))
+        corner_ok = not l2 and any(s for s in corner)
+    finally:
+        vc("cast", "map", ctx["default_map"])
+    time.sleep(1.5)
+    gone = not hid_events.find_ds4_hidraw()
+    ok = (one_ok and two_ok and new_ids and click_ok and no_screen and no_select and rear_ok
+          and corner_ok and gone)
+    return (PASS if ok else FAIL), (
+        f"front, one finger: {one} (expected {c29_expect(480, 272)}); two: {two}; new tracking "
+        f"IDs: {new_ids}; SELECT clicked the touchpad: {click_ok}, not the gamepad's SELECT: "
+        f"{no_select}; touchscreen quiet: {no_screen}; rear: {rear}; rear corner: no L2 "
+        f"{not l2}, a point instead {corner_ok}; DS4 gone with the default map: {gone}")
+
+
 @test("C9", "The cast's sound", app=True)
 def t_c9(ctx):
     ensure_watch(ctx, audio=True)

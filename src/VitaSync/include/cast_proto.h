@@ -50,13 +50,14 @@
 
 #include <stdint.h>
 
-#define CAST_PROTOCOL		9	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
+#define CAST_PROTOCOL		10	/* 2: 64-byte app counters (build 147), 3: vsc_input (build 150),
 				 * 4: mouse and keyboard reports, INPUT_MAP (build 156),
 				 * 5: relative mouse, sticks as pointer or wheel (build 159, 162),
 				 * 6: CAST_REQ_VERSION, the app's version (build 200),
 				 * 7: 16-bit wheel, horizontal wheel, resolution multiplier,
 				 * 8: vsc_motion, the motion report (ID 9),
-				 * 9: vsc_select, the menu's choice in cast_stats */
+				 * 9: vsc_select, the menu's choice in cast_stats,
+				 * 10: vsc_touchpad, the touchpad report (ID 10) */
 #define VSC_PROTOCOL		5	/* vsc_open()'s return: unchanged since protocol 5 */
 #define CAST_MSG_MAGIC		0x31435356u	/* "VSC1" */
 #define CAST_MSG_MAX		(64 * 1024)	/* header included */
@@ -150,6 +151,10 @@ struct vsc_app_stats {
 #define CAST_PAD_START		(1u << 11)
 #define CAST_PAD_THUMBL		(1u << 13)	/* rear touch, lower left */
 #define CAST_PAD_THUMBR		(1u << 14)	/* rear touch, lower right */
+/* Bit 15 is padding in the descriptor: hid-generic ignores it, hidraw
+ * carries it. vitactl.py's virtual DualShock 4 reads it as the touchpad's
+ * click (target TOUCHPAD_CLICK, CAST_T_PAD code 15; app 2.0.0-dev). */
+#define CAST_PAD_TOUCHPAD	(1u << 15)
 #define CAST_HAT_NONE		8		/* 0 up, then clockwise to 7 */
 
 struct cast_hid_gamepad {
@@ -246,6 +251,28 @@ struct cast_hid_motion {
 				 * pointing up (sceMotion's, negated) */
 } __attribute__((packed));
 
+/* Protocol 10: up to two fingers of one panel, for the virtual DualShock
+ * 4's touchpad (GYRO = PAD and TOUCHPAD = FRONT or REAR). The app scales
+ * them to the DS4's touchpad and hands them over with vsc_touchpad() when
+ * they change; the plugin sends the report (vendor collection, hidraw
+ * only) when it differs from what the PC has, and count 0 once the app
+ * stops calling vsc_input. */
+#define CAST_HID_TOUCHPAD_ID	10
+#define CAST_TOUCHPAD_FINGERS	2
+#define CAST_TOUCHPAD_W		1920	/* the DS4's touchpad: x 0-1919 */
+#define CAST_TOUCHPAD_H		943	/* y 0-942 */
+
+struct cast_touchpad_finger {
+	uint8_t  id;		/* the Vita's SceTouchReport id */
+	uint16_t x, y;		/* touchpad units */
+} __attribute__((packed));
+
+struct cast_hid_touchpad {
+	uint8_t  id;		/* CAST_HID_TOUCHPAD_ID */
+	uint8_t  count;		/* fingers down, 0 to CAST_TOUCHPAD_FINGERS */
+	struct cast_touchpad_finger finger[CAST_TOUCHPAD_FINGERS];	/* unused: zeroes */
+} __attribute__((packed));
+
 /* vsc_input's return value (plugin build 168+; it kept protocol 5: an
  * older app ignores it, and an older plugin returns 0). The PS button
  * goes to the PC through the plugin, since an app can't read it. */
@@ -269,12 +296,18 @@ enum cast_src {
 				 * code and mods the speed across and up and down;
 				 * or ON, the motion itself (vsc_motion, protocol 8),
 				 * for a virtual DualShock 4 on the PC */
+	CAST_SRC_TOUCHPAD,	/* the DS4's touchpad (app 2.0.0-dev, protocol 10;
+				 * only with GYRO ON): NONE, or ON with code
+				 * CAST_TOUCHPAD_FRONT or CAST_TOUCHPAD_REAR. That
+				 * panel then does nothing else: FRONT, no PC
+				 * touchscreen and no long press; REAR, no corners */
 	CAST_SRC_COUNT
 };
 
 enum cast_target_kind {
 	CAST_T_NONE	= 0,	/* the PC never sees it */
-	CAST_T_PAD	= 1,	/* code: gamepad button 0-14 (Linux BTN_GAMEPAD + code) */
+	CAST_T_PAD	= 1,	/* code: gamepad button 0-14 (Linux BTN_GAMEPAD + code),
+				 * or 15: the DS4 touchpad's click (CAST_PAD_TOUCHPAD) */
 	CAST_T_HAT	= 2,	/* code: 0 up, 1 right, 2 down, 3 left */
 	CAST_T_KEY	= 3,	/* code: HID usage (page 7), mods: as the keyboard report */
 	CAST_T_MOUSE	= 4,	/* code: CAST_MOUSE_* */
@@ -287,6 +320,10 @@ enum cast_target_kind {
 	CAST_T_GYRO_PAUSE = 9,	/* the gyro does nothing while it is held */
 	CAST_T_GYRO_HOLD = 10,	/* the gyro works only while it (or another) is held */
 };
+
+/* CAST_SRC_TOUCHPAD's code when ON. */
+#define CAST_TOUCHPAD_FRONT	0
+#define CAST_TOUCHPAD_REAR	1
 
 /* CAST_T_KEYBOARD's code (app 2.0.0-dev): a multi-line keyboard, whose ↵
  * is a new line. An older app ignores the code and opens one line. */
@@ -429,6 +466,7 @@ _Static_assert(sizeof(struct cast_hid_relmouse_report) == 8, "cast_hid_relmouse_
 _Static_assert(sizeof(struct cast_hid_mouse) == 7, "cast_hid_mouse size");
 _Static_assert(sizeof(struct cast_hid_keyboard) == 9, "cast_hid_keyboard size");
 _Static_assert(sizeof(struct cast_hid_motion) == 17, "cast_hid_motion size");
+_Static_assert(sizeof(struct cast_hid_touchpad) == 12, "cast_hid_touchpad size");
 _Static_assert(sizeof(struct cast_input_map) == 136, "cast_input_map size");
 _Static_assert(sizeof(struct cast_keymap_entry) == 8, "cast_keymap_entry size");
 _Static_assert(sizeof(struct cast_keymap) + CAST_KEYMAP_MAX * 8 <= CAST_PAYLOAD_MAX,

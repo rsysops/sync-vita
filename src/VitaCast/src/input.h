@@ -18,7 +18,10 @@
  * stream plays).
  * The map can make a stick move the pointer or turn the wheel (a relative
  * mouse, plugin build 159+); buttons mapped to mouse buttons click there,
- * where the pointer is, and the long press where the finger is. */
+ * where the pointer is, and the long press where the finger is.
+ * With GYRO = PAD, TOUCHPAD makes the front or rear panel the PC's virtual
+ * DualShock 4's touchpad (two fingers, vsc_touchpad; protocol 10): that
+ * panel then does nothing else. */
 
 int input_start(void);
 void input_stop(void);	/* the PC gets everything released */

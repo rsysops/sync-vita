@@ -62,6 +62,7 @@ static void default_map(struct cast_input_map *m)
 		[CAST_SRC_TOUCH]	= {CAST_T_ON, 0, 0, 0},
 		[CAST_SRC_PS]		= {CAST_T_PAD, 12, 0, 0},	/* MODE */
 		[CAST_SRC_GYRO]		= {CAST_T_NONE, 0, 0, 0},
+		[CAST_SRC_TOUCHPAD]	= {CAST_T_NONE, 0, 0, 0},
 	};
 
 	memset(m, 0, sizeof(*m));
@@ -312,7 +313,7 @@ static void apply(struct build *b, const struct cast_map_entry *e)
 
 	switch (e->kind) {
 	case CAST_T_PAD:
-		if (e->code < 15)
+		if (e->code < 16)	/* 15: the DS4 touchpad's click */
 			b->pad |= (uint16_t)(1u << e->code);
 		break;
 	case CAST_T_HAT:
@@ -780,6 +781,91 @@ static void gyro_motion(int active)
 		motion_off = 1;
 }
 
+/* ---- A panel as the virtual DualShock 4's touchpad ---- */
+
+/* The panels' active areas (sceTouchGetPanelInfo), scaled to the DS4's
+ * touchpad; the defaults are a Vita 1000's. */
+static int front_area[4] = {0, 1919, 0, 1087};	/* min x, max x, min y, max y */
+static int rear_area[4] = {0, 1919, 108, 889};
+static unsigned int tp_gen = ~0u;	/* the map tp_off is about */
+static int tp_off;		/* the plugin refused vsc_touchpad */
+static int tp_logged;
+static int tp_down;		/* the PC was last given fingers */
+
+/* The panel that feeds the touchpad, CAST_TOUCHPAD_FRONT or _REAR, or -1:
+ * TOUCHPAD on, GYRO = PAD (the DS4's switch), and a plugin that takes it
+ * (protocol 10). Otherwise the panel keeps its usual role. */
+static int touchpad_panel(const struct cast_input_map *m)
+{
+	if (tp_gen != map_gen) {	/* a new map: try again */
+		tp_gen = map_gen;
+		tp_off = 0;
+		tp_logged = 0;
+	}
+	if (m->entry[CAST_SRC_GYRO].kind != CAST_T_ON ||
+	    m->entry[CAST_SRC_TOUCHPAD].kind != CAST_T_ON ||
+	    tp_off || !vsc_present(vsc_touchpad))
+		return -1;
+	return m->entry[CAST_SRC_TOUCHPAD].code == CAST_TOUCHPAD_REAR ?
+	       CAST_TOUCHPAD_REAR : CAST_TOUCHPAD_FRONT;
+}
+
+static uint16_t tp_scale(int v, int lo, int hi, int size)
+{
+	if (hi <= lo)
+		return 0;
+	v = v < lo ? lo : v > hi ? hi : v;
+	return (uint16_t)((v - lo) * (size - 1) / (hi - lo));
+}
+
+/* The fingers of d (NULL: none) to the plugin, every tick while the panel
+ * is the touchpad: the plugin sends only changes, and a PC that got
+ * "lifted" while the app was away gets the fingers again. */
+static void touchpad_send(const SceTouchData *d, int panel)
+{
+	const int *a = panel == CAST_TOUCHPAD_REAR ? rear_area : front_area;
+	struct cast_hid_touchpad t;
+	unsigned int i;
+	int ret;
+
+	memset(&t, 0, sizeof(t));
+	t.id = CAST_HID_TOUCHPAD_ID;
+	for (i = 0; d && i < d->reportNum && i < SCE_TOUCH_MAX_REPORT &&
+		    t.count < CAST_TOUCHPAD_FINGERS; i++) {
+		struct cast_touchpad_finger *f = &t.finger[t.count++];
+
+		f->id = d->report[i].id;
+		f->x = tp_scale(d->report[i].x, a[0], a[1], CAST_TOUCHPAD_W);
+		f->y = tp_scale(d->report[i].y, a[2], a[3], CAST_TOUCHPAD_H);
+	}
+	ret = vsc_touchpad(&t);
+	if (!tp_logged) {
+		log_line("input: touchpad (%s panel) to the PC 0x%08X",
+			 panel == CAST_TOUCHPAD_REAR ? "rear" : "front", ret);
+		tp_logged = 1;
+	}
+	if (ret < 0) {
+		tp_off = 1;
+		tp_down = 0;
+		return;
+	}
+	tp_down = t.count > 0;
+}
+
+/* The PC's touchpad lifted, if it had fingers: the controls are held back,
+ * the stream stopped, or the map no longer has the touchpad. */
+static void touchpad_release(void)
+{
+	struct cast_hid_touchpad t;
+
+	if (!tp_down)
+		return;		/* also: vsc_touchpad worked, so it's there */
+	memset(&t, 0, sizeof(t));
+	t.id = CAST_HID_TOUCHPAD_ID;
+	vsc_touchpad(&t);
+	tp_down = 0;
+}
+
 static void neutral(struct vsc_input *in)
 {
 	memset(in, 0, sizeof(*in));
@@ -829,6 +915,7 @@ static void read_controls(struct vsc_input *in)
 	uint32_t on = 0;
 	int longpress;
 	uint8_t rel_buttons;
+	int panel = touchpad_panel(m);
 
 	neutral(in);
 	memset(&b, 0, sizeof(b));
@@ -848,7 +935,8 @@ static void read_controls(struct vsc_input *in)
 		stick(&m->entry[CAST_SRC_LSTICK], pad.lx, pad.ly);
 		stick(&m->entry[CAST_SRC_RSTICK], pad.rx, pad.ry);
 	}
-	on |= rear_corners() << CAST_SRC_REAR_UL;
+	if (panel != CAST_TOUCHPAD_REAR)	/* else the rear is the touchpad */
+		on |= rear_corners() << CAST_SRC_REAR_UL;
 	if (ps_down)
 		on |= 1u << CAST_SRC_PS;
 	set_aside &= on;		/* let go: the next press is the PC's */
@@ -872,6 +960,20 @@ static void read_controls(struct vsc_input *in)
 			front.reportNum = 0;
 		else
 			finger_aside = 0;
+	}
+	if (panel == CAST_TOUCHPAD_FRONT) {
+		/* The screen is the touchpad: no touchscreen, no long press. */
+		touchpad_send(&front, panel);
+		front.reportNum = 0;
+	} else if (panel == CAST_TOUCHPAD_REAR) {
+		SceTouchData rear;
+
+		memset(&rear, 0, sizeof(rear));
+		if (sceTouchPeek(SCE_TOUCH_PORT_BACK, &rear, 1) < 0)
+			rear.reportNum = 0;
+		touchpad_send(&rear, panel);
+	} else {
+		touchpad_release();
 	}
 	front_touch(m, front.reportNum > 0, front.report[0].x, front.report[0].y, in, &longpress);
 	if (longpress && !longpress_was && m->entry[CAST_SRC_LONGPRESS].kind == CAST_T_KEYBOARD)
@@ -942,7 +1044,8 @@ static void set_aside_held(void)
 			if (pad.buttons & src_buttons[i])
 				set_aside |= 1u << i;
 	}
-	set_aside |= rear_corners() << CAST_SRC_REAR_UL;
+	if (touchpad_panel(m) != CAST_TOUCHPAD_REAR)
+		set_aside |= rear_corners() << CAST_SRC_REAR_UL;
 	if (ps_down)
 		set_aside |= 1u << CAST_SRC_PS;
 	for (i = 0; i < CAST_SRC_COUNT; i++)
@@ -973,6 +1076,7 @@ static int input_thread(SceSize args, void *argp)
 				 * the PC gets everything released, once. */
 				if (!held_back) {
 					reset_controls();
+					touchpad_release();
 					neutral(&in);
 					send_input(&in);
 					held_back = 1;
@@ -980,6 +1084,7 @@ static int input_thread(SceSize args, void *argp)
 				menu_tick();
 				wait_release = 1;
 			} else if (type_len) {
+				touchpad_release();
 				neutral(&in);
 				type_tick(&in);
 				send_input(&in);
@@ -1003,6 +1108,7 @@ static int input_thread(SceSize args, void *argp)
 			if (sending) {
 				reset_controls();
 				type_len = 0;
+				touchpad_release();
 				neutral(&in);
 				send_input(&in);
 				sending = 0;
@@ -1011,6 +1117,7 @@ static int input_thread(SceSize args, void *argp)
 		sceKernelDelayThread(TICK_US);
 	}
 	ps_lock(0);
+	touchpad_release();
 	neutral(&in);
 	send_input(&in);
 	return sceKernelExitDeleteThread(0);
@@ -1026,11 +1133,26 @@ int input_start(void)
 	sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
 	sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
 	memset(&info, 0, sizeof(info));
-	if (sceTouchGetPanelInfo(SCE_TOUCH_PORT_BACK, &info) >= 0 && info.maxAaX > info.minAaX) {
+	if (sceTouchGetPanelInfo(SCE_TOUCH_PORT_BACK, &info) >= 0 && info.maxAaX > info.minAaX &&
+	    info.maxAaY > info.minAaY) {
 		rear_mid_x = (info.minAaX + info.maxAaX) / 2;
 		rear_mid_y = (info.minAaY + info.maxAaY) / 2;
+		rear_area[0] = info.minAaX;
+		rear_area[1] = info.maxAaX;
+		rear_area[2] = info.minAaY;
+		rear_area[3] = info.maxAaY;
 	}
-	log_line("input: rear touch split at x %d, y %d", rear_mid_x, rear_mid_y);
+	memset(&info, 0, sizeof(info));
+	if (sceTouchGetPanelInfo(SCE_TOUCH_PORT_FRONT, &info) >= 0 && info.maxAaX > info.minAaX &&
+	    info.maxAaY > info.minAaY) {
+		front_area[0] = info.minAaX;
+		front_area[1] = info.maxAaX;
+		front_area[2] = info.minAaY;
+		front_area[3] = info.maxAaY;
+	}
+	log_line("input: rear touch split at x %d, y %d; areas front %d-%d x %d-%d, rear %d-%d x %d-%d",
+		 rear_mid_x, rear_mid_y, front_area[0], front_area[1], front_area[2], front_area[3],
+		 rear_area[0], rear_area[1], rear_area[2], rear_area[3]);
 	{
 		/* The system's dead band and gyro drift correction: a Vita
 		 * at rest reads no turn. */

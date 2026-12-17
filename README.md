@@ -317,7 +317,14 @@ connected, and whether `watch` is capturing. Then:
   example's `ds4` profile) makes the PC see a wired **DualShock 4** with
   the Vita's buttons, sticks, gyroscope and accelerometer. Steam lists it
   as "PS4 Controller", and games show PlayStation buttons. `GYRO_HOLD` and
-  `GYRO_PAUSE` work here too (the gyroscope then reads 0). It needs the
+  `GYRO_PAUSE` work here too (the gyroscope then reads 0). With
+  `TOUCHPAD = FRONT` (the `ds4` profile) the screen becomes its touchpad,
+  two fingers; it is then neither the PC's touchscreen nor the long press.
+  `TOUCHPAD = REAR` uses the rear touchpad instead, and its corners then
+  press nothing. The Vita can't click a panel, so the touchpad's click is a
+  target, `TOUCHPAD_CLICK`, for a button, a rear corner or PS
+  (`SELECT = TOUCHPAD_CLICK`, say). The touchpad needs a plugin of cast
+  protocol 10; `cast start` warns if the plugin is older. It needs the
   plugin, the app and the udev rule of 2.0.0-dev: install the rule again
   if yours is older (step 3 of [Cast the PC to the
   Vita](#cast-the-pc-to-the-vita)), then run `sudo modprobe uhid` once or
@@ -326,7 +333,7 @@ connected, and whether `watch` is capturing. Then:
   - the usual "SONY PSVita" gamepad stays in the list but sends nothing
     meanwhile; if a game takes it as the first controller, choose the PS4
     one;
-  - no touchpad, rumble or light bar, and L2 and R2 are all or nothing;
+  - no rumble or light bar, and L2 and R2 are all or nothing;
   - a game that uses an old SDL of the system (2.30.0, Ubuntu 24.04's)
     gets the buttons but no gyroscope. Steam and the SDL it gives its games
     (SDL 3.4, checked) get both.

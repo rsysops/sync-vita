@@ -423,6 +423,11 @@ static unsigned int in_next;	/* the report looked at first: each gets its turn *
 /* The motion (vsc_motion, protocol 8): sent once, the latest sample. */
 static struct cast_hid_motion motion_latest;
 static volatile int motion_pending;
+/* The touchpad's fingers (vsc_touchpad, protocol 10): sent when they
+ * differ from what the PC has, so a lifted finger always gets there.
+ * tp_sent zeroed: unknown (its ID never matches). */
+static struct cast_hid_touchpad tp_latest = {CAST_HID_TOUCHPAD_ID, 0, {{0}}};
+static struct cast_hid_touchpad tp_sent;
 
 /* The move that shows the PC's pointer again after a connection
  * (cast_pc_probed, cast.h). USB callbacks only set NUDGE_NONE and
@@ -465,7 +470,7 @@ static const struct {
 	{offsetof(struct vsc_input, rel), sizeof(struct cast_hid_relmouse)},
 };
 #define IN_REPORTS	(sizeof(in_reports) / sizeof(in_reports[0]))
-#define IN_SLOTS	(IN_REPORTS + 2)	/* then the motion, and the nudge */
+#define IN_SLOTS	(IN_REPORTS + 3)	/* then the motion, the nudge, the touchpad */
 
 static int clamp8(int v)
 {
@@ -515,6 +520,13 @@ static void input_send_changes(const struct vsc_input *want)
 					continue;
 				if (cast_hid_send(&motion_latest, sizeof(motion_latest)) == 0)
 					motion_pending = 0;
+			} else if (i == IN_REPORTS + 2) {
+				struct cast_hid_touchpad t = tp_latest;
+
+				if (memcmp(&t, &tp_sent, sizeof(t)) == 0)
+					continue;
+				if (cast_hid_send(&t, sizeof(t)) == 0)
+					tp_sent = t;
 			} else if (i == IN_REPORTS + 1) {
 				struct cast_hid_relmouse_report r;
 				int step = nudge;
@@ -587,6 +599,10 @@ void cast_input_tick(void)
 		input_neutral(&want);	/* also the first report after a connect */
 		rel_dx = rel_dy = rel_wheel = rel_pan = 0;
 		motion_pending = 0;
+		if (tp_latest.count) {	/* the app's fingers: lifted */
+			memset(&tp_latest, 0, sizeof(tp_latest));
+			tp_latest.id = CAST_HID_TOUCHPAD_ID;
+		}
 	}
 	input_send_changes(&want);
 }
@@ -653,6 +669,32 @@ int vsc_motion(const struct cast_hid_motion *um)
 	return ret;
 }
 
+int vsc_touchpad(const struct cast_hid_touchpad *ut)
+{
+	struct cast_hid_touchpad t;
+	uint32_t state;
+	int ret = 0;
+
+	ENTER_SYSCALL(state);
+	if (ksceKernelCopyFromUser(&t, ut, sizeof(t)) < 0) {
+		ret = VSC_E_FAULT;
+	} else {
+		unsigned int i;
+
+		t.id = CAST_HID_TOUCHPAD_ID;
+		if (t.count > CAST_TOUCHPAD_FINGERS)
+			t.count = CAST_TOUCHPAD_FINGERS;
+		for (i = t.count; i < CAST_TOUCHPAD_FINGERS; i++)
+			memset(&t.finger[i], 0, sizeof(t.finger[i]));
+		/* A send copies it first; one landing during that copy
+		 * makes a torn report, but tp_latest then still differs
+		 * from tp_sent, so the next turn sends it whole. */
+		tp_latest = t;
+	}
+	EXIT_SYSCALL(state);
+	return ret;
+}
+
 void cast_pc_probed(void)
 {
 	nudge = NUDGE_PROBED;
@@ -675,6 +717,7 @@ void cast_set_online(int on)
 	in_sent.rel.id = CAST_HID_RELMOUSE_ID;
 	rel_dx = rel_dy = rel_wheel = rel_pan = 0;
 	motion_pending = 0;
+	memset(&tp_sent, 0, sizeof(tp_sent));
 	if (!on)
 		nudge = NUDGE_NONE;
 	if (!on && online)

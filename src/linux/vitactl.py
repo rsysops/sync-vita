@@ -140,6 +140,7 @@ of an input command. Standard library only.
 """
 
 import array
+import collections
 import errno
 import fcntl
 import glob
@@ -2418,6 +2419,210 @@ def is_keyframe(au):
             return True
         i = au.find(b"\x00\x00\x01", i + 3)
     return False
+
+
+# ---- cast over Wi-Fi: the datagrams ----
+#
+# The same messages as over USB, carried in UDP datagrams between this script
+# and the VitaSync Cast app, without the plugin. Protocol:
+# src/VitaSync/include/net_proto.h (keep both in step); the app's receiving
+# side is src/VitaCast/src/netrx.c, and testing/net_proto_test.py runs it
+# against NetSender through a lossy link. The Vita's Wi-Fi loses datagrams,
+# more when they come close together (docs/NOTES.md, "Cast over Wi-Fi"): so
+# NetSender paces them, keeps the last NET_HISTORY and sends again those the
+# app asks for (NET_NACK).
+
+NET_PROTOCOL = 1
+NET_PORT = 9303                 # an app can't bind 40000 and up; 1337 is VitaShell's FTP
+NET_MAGIC = 0x314E5356          # "VSN1"
+NET_DGRAM_MAX = 1400            # never IP-fragmented: a fragment lost loses it all
+NET_MAC_SIZE = 16
+NET_HDR = struct.Struct("<IBBHII")      # magic, type, flags, payload len, session, pkt
+NET_FRAG_HDR = struct.Struct("<IIHH")   # msg_seq, vcount, frag, frags
+NET_PAYLOAD_MAX = NET_DGRAM_MAX - NET_HDR.size - NET_MAC_SIZE
+NET_PIECE_MAX = NET_PAYLOAD_MAX - NET_FRAG_HDR.size
+NET_FRAG, NET_PC_STATE = 0x01, 0x02
+NET_NACK, NET_REPORT, NET_INPUT = 0x81, 0x82, 0x83
+NET_F_RESENT, NET_F_VIDEO = 0x01, 0x02
+NET_NACK_HDR = struct.Struct("<HH")     # count, reserved
+NET_NACK_RANGE = struct.Struct("<IHH")  # first pkt, count, reserved
+NET_NACK_RANGES = 32
+NET_PC_STATE_S = struct.Struct("<QIB3xI12x")    # echo_vita_us, frag_next, flags, resent
+NET_PC_WHEEL_FINE = 0x01
+NET_SEQ_NONE = 0xFFFFFFFF
+NET_LAST = ("config", "input_map", "keymap", "profiles")
+NET_COUNTERS = ("datagrams", "duplicates", "asked", "recovered", "given_up", "messages",
+                "messages_lost", "video_gaps")
+# vita_us, app stats, choice seq, choice, last seqs, counters
+NET_REPORT_S = struct.Struct("<Q64sBB2x4I8I16x")
+NET_APP_STATS = struct.Struct("<IIIIIiIIIIIIIIII")
+# seq, flags, vsc_input, rel x and y, wheel and pan totals, motion, touchpad
+NET_INPUT_S = struct.Struct("<IB3x40siiii17s12s3x")
+NET_IN_MOTION, NET_IN_TOUCHPAD = 0x01, 0x02
+NET_INPUT_GONE_S = 0.3          # then everything is released
+NET_PACE_BPS = 20_000_000       # 2026-12-18: 1 to 3 % lost at once, 0.25 to 1.3 % paced
+NET_HISTORY = 512               # datagrams kept to send again (about 0.5 s of a cast)
+
+
+def net_datagram(dtype, flags, session, pkt, payload, mac=None):
+    """One datagram: header, payload, MAC (zeros until pairing)."""
+    body = NET_HDR.pack(NET_MAGIC, dtype, flags, len(payload), session, pkt) + payload
+    return body + (mac(body) if mac else bytes(NET_MAC_SIZE))
+
+
+def net_parse(data):
+    """(type, flags, session, pkt, payload), or None if it isn't one of ours.
+    The MAC is not checked here."""
+    if len(data) < NET_HDR.size + NET_MAC_SIZE:
+        return None
+    magic, dtype, flags, plen, session, pkt = NET_HDR.unpack_from(data)
+    if magic != NET_MAGIC or NET_HDR.size + plen + NET_MAC_SIZE != len(data):
+        return None
+    return dtype, flags, session, pkt, data[NET_HDR.size:NET_HDR.size + plen]
+
+
+def net_parse_nack(payload):
+    """The FRAG numbers a NACK asks for, as (first, count) ranges."""
+    if len(payload) < NET_NACK_HDR.size:
+        return []
+    count = min(NET_NACK_HDR.unpack_from(payload)[0], NET_NACK_RANGES,
+                (len(payload) - NET_NACK_HDR.size) // NET_NACK_RANGE.size)
+    return [NET_NACK_RANGE.unpack_from(payload, NET_NACK_HDR.size + i * NET_NACK_RANGE.size)[:2]
+            for i in range(count)]
+
+
+def net_parse_report(payload):
+    """A REPORT as a dict: vita_us, app_stats (as VitaCast.stats), choice,
+    last (seq of the last CONFIG, INPUT_MAP, KEYMAP, PROFILES, None for
+    none) and the receiver's counters."""
+    if len(payload) < NET_REPORT_S.size:
+        return None
+    v = NET_REPORT_S.unpack_from(payload)
+    rep = {"vita_us": v[0], "app_stats": dict(zip(APP_STATS, NET_APP_STATS.unpack(v[1]))),
+           "choice": (v[2], v[3]),
+           "last": {k: (None if s == NET_SEQ_NONE else s) for k, s in zip(NET_LAST, v[4:8])}}
+    rep.update(zip(NET_COUNTERS, v[8:16]))
+    return rep
+
+
+def net_parse_input(payload):
+    """An INPUT as a dict: seq, flags, vsc_input (40 bytes, as the plugin gets
+    it), rel_x, rel_y, wheel, pan (running totals), motion, touchpad (the
+    reports' bytes)."""
+    if len(payload) < NET_INPUT_S.size:
+        return None
+    seq, flags, vin, rx, ry, wheel, pan, motion, touchpad = NET_INPUT_S.unpack_from(payload)
+    return {"seq": seq, "flags": flags, "vsc_input": vin, "rel_x": rx, "rel_y": ry,
+            "wheel": wheel, "pan": pan, "motion": motion, "touchpad": touchpad}
+
+
+class NetSender:
+    """The cast's messages as FRAG datagrams: numbered, paced, kept to be sent
+    again. It hands each datagram to send(bytes) and never reads: whoever
+    receives (the socket's thread, or a test) passes NACKs to nack(). Call
+    pump(now) whenever something was queued or asked for, and again at the
+    time it returns."""
+
+    def __init__(self, send, session=0, pace_bps=NET_PACE_BPS, mac=None):
+        self._send = send
+        self.session = session
+        self.pace_bps = pace_bps        # 0: no pacing
+        self.mac = mac
+        self.seq = 0            # cast messages (struct cast_msg_hdr's seq)
+        self.vcount = 0         # VIDEO messages
+        self.pkt = 0            # FRAG datagrams numbered so far
+        self.state_pkt = 0      # PC_STATE datagrams
+        self.queue = collections.deque()        # FRAG numbers not sent yet
+        self.again = collections.deque()        # asked for again: these go first
+        self.history = {}       # pkt -> (flags, FRAG payload)
+        self.burst = 2 * NET_DGRAM_MAX
+        self.tokens = self.burst
+        self.paced_at = None
+        self.sent = self.resent = self.too_old = 0
+
+    def queue_msg(self, mtype, payload=b"", flags=0, pts_us=None):
+        """One message (at most CAST_MSG_MAX with its header), as
+        VitaCast.send_msg sends it over USB."""
+        if pts_us is None:
+            pts_us = time.monotonic_ns() // 1000
+        msg = CAST_HDR.pack(CAST_MSG_MAGIC, mtype, flags, 0, self.seq, len(payload),
+                            pts_us) + payload
+        if len(msg) > CAST_MSG_MAX:
+            raise VitaError(f"cast: message of {len(msg)} bytes")
+        video = mtype == MSG_VIDEO
+        self.vcount += video
+        frags = -(-len(msg) // NET_PIECE_MAX)
+        dflags = NET_F_VIDEO if video else 0
+        for i in range(frags):
+            piece = msg[i * NET_PIECE_MAX:(i + 1) * NET_PIECE_MAX]
+            self.history[self.pkt] = (dflags, NET_FRAG_HDR.pack(self.seq, self.vcount, i, frags)
+                                      + piece)
+            self.history.pop(self.pkt - NET_HISTORY, None)
+            self.queue.append(self.pkt)
+            self.pkt = (self.pkt + 1) & 0xFFFFFFFF
+        self.seq = (self.seq + 1) & 0xFFFFFFFF
+
+    def queue_au(self, au, pts_us):
+        """An access unit, in VIDEO messages as VitaCast.send_au cuts it.
+        Returns whether it is a keyframe."""
+        key = is_keyframe(au)
+        for off in range(0, len(au), CAST_PIECE):
+            piece = au[off:off + CAST_PIECE]
+            flags = (F_KEYFRAME if key and off == 0 else 0) | \
+                (F_CONTINUED if off + CAST_PIECE < len(au) else 0)
+            self.queue_msg(MSG_VIDEO, piece, flags, pts_us)
+        return key
+
+    def nack(self, ranges):
+        """The app asks for these again: (first, count) FRAG numbers."""
+        waiting = set(self.again)
+        unsent = self.queue[0] if self.queue else None     # it and those after
+        for first, count in ranges:
+            for p in range(first, first + count):
+                p &= 0xFFFFFFFF
+                if p not in self.history:
+                    self.too_old += 1
+                elif unsent is not None and (p - unsent) & 0x80000000 == 0:
+                    continue        # not sent yet
+                elif p not in waiting:
+                    self.again.append(p)
+                    waiting.add(p)
+
+    def pump(self, now):
+        """Sends what the pace allows by now. Returns when to call again, or
+        None when nothing waits."""
+        if self.pace_bps:
+            if self.paced_at is not None:
+                self.tokens = min(self.burst,
+                                  self.tokens + (now - self.paced_at) * self.pace_bps / 8)
+            self.paced_at = now
+        while self.again or self.queue:
+            resend = bool(self.again)
+            p = self.again[0] if resend else self.queue[0]
+            dflags, payload = self.history[p]
+            data = net_datagram(NET_FRAG, dflags | (NET_F_RESENT if resend else 0),
+                                self.session, p, payload, self.mac)
+            # A byte's slack: float rounding must not leave it a hair short,
+            # asking to be called again at the same instant.
+            if self.pace_bps and self.tokens < len(data) - 1:
+                return now + max((len(data) - self.tokens) * 8 / self.pace_bps, 1e-5)
+            (self.again if resend else self.queue).popleft()
+            self.tokens -= len(data)
+            self._send(data)
+            self.sent += 1
+            self.resent += resend
+        return None
+
+    def pc_state(self, echo_vita_us=0, wheel_fine=False):
+        """A PC_STATE datagram, sent at once (not paced: it's small). Its
+        frag_next is the first FRAG not sent yet: those still waiting for the
+        pace are not missing."""
+        frag_next = self.queue[0] if self.queue else self.pkt
+        payload = NET_PC_STATE_S.pack(echo_vita_us, frag_next,
+                                      NET_PC_WHEEL_FINE if wheel_fine else 0, self.resent)
+        self._send(net_datagram(NET_PC_STATE, 0, self.session, self.state_pkt, payload,
+                                self.mac))
+        self.state_pkt = (self.state_pkt + 1) & 0xFFFFFFFF
 
 
 def cmd_cast_bench(seconds):

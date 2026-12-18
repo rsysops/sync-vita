@@ -8,15 +8,19 @@
 #   ./build-cast.sh TIMING=1   test only: logs where each picture's time goes
 #                              (src/VitaCast/src/timing.h), and answers
 #                              testing/loop_latency.py
+#   ./build-cast.sh NETPROBE=1 test only: no cast; measures the Wi-Fi with
+#                              testing/wifi_probe.py (src/netprobe.c)
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
 TIMING=0
+NETPROBE=0
 for arg in "$@"; do
     case "$arg" in
         TIMING=0 | TIMING=1) TIMING=${arg#TIMING=} ;;
-        *) echo "usage: $0 [TIMING=1]" >&2; exit 2 ;;
+        NETPROBE=0 | NETPROBE=1) NETPROBE=${arg#NETPROBE=} ;;
+        *) echo "usage: $0 [TIMING=1] [NETPROBE=1]" >&2; exit 2 ;;
     esac
 done
 
@@ -28,13 +32,14 @@ docker run --rm \
     -v "$PWD/src:/src" \
     -e VERSION="$VERSION" \
     -e TIMING="$TIMING" \
+    -e NETPROBE="$NETPROBE" \
     -w /src/VitaCast \
     --user "$(id -u):0" \
     "$IMAGE" \
     bash -c '
         set -e
         rm -rf build
-        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVSC_VERSION="$VERSION" -DTIMING="$TIMING" >/dev/null
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DVSC_VERSION="$VERSION" -DTIMING="$TIMING" -DNETPROBE="$NETPROBE" >/dev/null
         make -C build
     '
 

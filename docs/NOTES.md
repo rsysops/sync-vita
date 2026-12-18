@@ -12,6 +12,7 @@ when a figure was measured.
 - [Cast: the picture's lag](#cast-the-pictures-lag)
 - [Cast: encoding](#cast-encoding)
 - [Cast: sound](#cast-sound)
+- [Cast over Wi-Fi: the Vita's Wi-Fi](#cast-over-wi-fi-the-vitas-wi-fi)
 - [Capture: video](#capture-video)
 - [Capture: sound](#capture-sound)
 - [Controls](#controls)
@@ -371,6 +372,47 @@ the Vita before the picture, so the app holds it back on purpose, by
   0.03 % of the samples were removed and the buffer never ran dry (ac3b73c).
 - **A Bluetooth headset** adds its own delay, often 100 to 200 ms, which
   nothing corrects yet. A lower `--av-offset` may sound better.
+
+## Cast over Wi-Fi: the Vita's Wi-Fi
+
+Measured on 2026-12-18 before casting over Wi-Fi, with nothing cast: VitaSync
+Cast built with `./build-cast.sh NETPROBE=1` answers `testing/wifi_probe.py`.
+The laptop was on Wi-Fi too, so every packet crossed the air twice. The Vita on
+channel 6 (2.4 GHz), its signal 70 to 90 %. The Vita's "Use a Wi-Fi connection in
+power save mode" (Settings > Power Save Settings) was **off**.
+
+| test | result |
+|---|---|
+| A small packet every 20 ms, there and back | 3.8 to 4 ms; 8 to 9 at 90 %, 18 to 24 at 99 %, at most 29 to 98 |
+| The same, and the Vita sending a small packet every 8 ms | no clear change (median 3.8 ms) |
+| One way, PC to Vita, above the quickest | 0.1 to 0.5 ms; 8 to 12 at 99 % |
+| 8 Mbit/s as a cast sends it (60 pictures of 16.7 KB and a 60 KB keyframe a second, in datagrams of 1400 bytes), each picture's datagrams sent at once | 1.1 to 6.4 % of datagrams lost; 65 to 93 % of pictures whole |
+| The same, paced at 20 Mbit/s | 0.25 to 3.4 % lost; 70 to 98 % of pictures whole |
+| A picture fully there, above the quickest packet, paced at 20 Mbit/s | 6 to 7 ms; 14 to 18 at 99 % |
+| A keyframe, the same | about 24 ms |
+
+- **Lost datagrams are the problem, not the delay.** No steps of ~100 ms (power
+  saving) showed up. But even at the best, about one picture a second lacks a
+  datagram. The app then waits for a keyframe, so the picture would freeze about
+  once a second.
+- **Loss changes a lot from one run to the next,** 0.25 to 6 % for the same test
+  within 30 minutes, with the signal moving between 70 and 90 %.
+- **It comes from datagrams sent close together.** Alone, every 20 ms, almost none
+  is lost at any size (0 of 400 at 1400 bytes). In a row: 0.2 % lost by 2, 0.8 % by
+  4, 2.3 % by 8, 13 % by 16. Datagrams of 500 bytes, 8 in a row: 14 %. It is the
+  number of datagrams a second that counts, not the bytes: 16 in a row at 1000 a
+  second lost 0.5 %, at 2000 a second 14 % (one run each; later runs lost less).
+- **The Vita's processor isn't the cause:** at 333 or 444 MHz, with the receiving
+  thread at priority 70 or 64, the losses were the same (0 to 0.8 %), and the
+  app's receive calls never failed.
+- **Large datagrams are worse:** one of 8000 bytes (6 IP fragments) is lost 31 % of
+  the time, one of 30000 bytes 63 %. One lost fragment loses it all.
+- **A broken picture usually lacks one datagram,** but not always: over four runs of
+  30 s, 512 lacked 1, 211 lacked 2, 95 lacked 3, and 119 lacked 4 to 10. One parity
+  datagram per picture wouldn't mend most of them; asking again for what is missing
+  would, at the cost of one round trip (4 to 10 ms) for those pictures only.
+- **Ports:** an app can bind UDP ports 1337 to 30000; from 40000 up the Vita
+  refuses (0x8041010D, permission denied).
 
 ## Capture: video
 

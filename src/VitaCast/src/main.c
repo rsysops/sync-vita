@@ -37,6 +37,7 @@
 #include "live.h"
 #include "log.h"
 #include "menu.h"
+#include "netprobe.h"
 #include "screen.h"
 #include "video.h"
 #include "vsc.h"
@@ -488,6 +489,10 @@ int main(void)
 	}
 	log_line("decoder ready: %dx%d, %d reference frame(s)",
 		 VIDEO_WIDTH, VIDEO_HEIGHT, REF_FRAMES);
+#ifdef NETPROBE
+	netprobe_run();
+	goto done;
+#endif
 
 	ret = screen_plugin_status(&st);
 	if (ret == 0)

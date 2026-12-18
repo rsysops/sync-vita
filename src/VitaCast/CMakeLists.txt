@@ -43,6 +43,12 @@ if(TIMING)
   set(VSC_VERSION "${VSC_VERSION}+timing")
   add_compile_definitions(TIMING_PROBE)
 endif()
+# Test only (build-cast.sh NETPROBE=1): measures the Wi-Fi with
+# testing/wifi_probe.py instead of casting (src/netprobe.c).
+if(NETPROBE)
+  set(VSC_VERSION "${VSC_VERSION}+netprobe")
+  add_compile_definitions(NETPROBE)
+endif()
 add_compile_definitions(APP_VERSION="${VSC_VERSION}")
 
 # The plugin's cast syscalls: a stub library made from its export table
@@ -70,6 +76,7 @@ add_executable(VitaSyncCast
   src/draw.c
   src/font_data.c
   src/timing.c
+  src/netprobe.c
 )
 add_dependencies(VitaSyncCast vsc_stubs)
 target_include_directories(VitaSyncCast PRIVATE ../VitaSync/include)
@@ -92,6 +99,8 @@ target_link_libraries(VitaSyncCast
   SceAppUtil_stub
   SceAppMgr_stub
   SceShellSvc_stub
+  SceNet_stub
+  SceNetCtl_stub
   m
 )
 

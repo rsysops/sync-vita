@@ -2435,7 +2435,7 @@ def is_keyframe(au):
 # app asks for (NET_NACK).
 
 NET_PROTOCOL = 1
-NET_PORT = 9303                 # an app can't bind 40000 and up; 1337 is VitaShell's FTP
+NET_PORT = 20000                # the Vita refuses 9295-9304 (Remote Play) and 40000 up; 1337 is VitaShell's FTP
 NET_MAGIC = 0x314E5356          # "VSN1"
 NET_DGRAM_MAX = 1400            # never IP-fragmented: a fragment lost loses it all
 NET_MAC_SIZE = 16

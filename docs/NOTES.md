@@ -419,8 +419,10 @@ power save mode" (Settings > Power Save Settings) was **off**.
   17 ms and the controls come back every few ms, so it should stay awake; only the
   quiet moments (before a cast, the idle screen) would answer slower. The 8 Mbit/s
   stream, paced, lost 3.2 % with it on, within what it loses with it off.
-- **Ports:** an app can bind UDP ports 1337 to 30000; from 40000 up the Vita
-  refuses (0x8041010D, permission denied).
+- **Ports:** an app could bind UDP 1337, 9000, 20000 and 30000; from 40000 up
+  the Vita refuses (0x8041010D, permission denied), and 9303 too (refused the
+  same way, found when the app first tried it): PlayStation Remote Play's
+  9295-9304 seem kept by the system. The cast uses 20000.
 
 ## Capture: video
 

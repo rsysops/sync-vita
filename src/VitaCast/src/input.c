@@ -10,6 +10,7 @@
 #include <string.h>
 #include "input.h"
 #include "kbd.h"
+#include "link.h"
 #include "live.h"
 #include "log.h"
 #include "menu.h"
@@ -124,7 +125,7 @@ static int ps_lock_state;	/* 0 free, 1 locked, -1 the lock failed */
 /* Hands the reports to the plugin and notes what it says of PS. */
 static void send_input(const struct vsc_input *in)
 {
-	int ret = vsc_input(in);
+	int ret = link_input(in);
 
 	if (ret >= 0 && (ret & VSC_IN_PS_KNOWN))
 		ps_known = 1;
@@ -771,7 +772,7 @@ static void gyro_motion(int active)
 	m.accel[0] = motion_s16(-st.acceleration.x * MOTION_ACCEL_PER_G);
 	m.accel[1] = motion_s16(-st.acceleration.y * MOTION_ACCEL_PER_G);
 	m.accel[2] = motion_s16(-st.acceleration.z * MOTION_ACCEL_PER_G);
-	ret = vsc_motion(&m);
+	ret = link_motion(&m);
 	if (!motion_logged) {
 		log_line("input: motion to the PC 0x%08X (gyro %d %d %d, accel %d %d %d)",
 			 ret, m.gyro[0], m.gyro[1], m.gyro[2], m.accel[0], m.accel[1], m.accel[2]);
@@ -838,7 +839,7 @@ static void touchpad_send(const SceTouchData *d, int panel)
 		f->x = tp_scale(d->report[i].x, a[0], a[1], CAST_TOUCHPAD_W);
 		f->y = tp_scale(d->report[i].y, a[2], a[3], CAST_TOUCHPAD_H);
 	}
-	ret = vsc_touchpad(&t);
+	ret = link_touchpad(&t);
 	if (!tp_logged) {
 		log_line("input: touchpad (%s panel) to the PC 0x%08X",
 			 panel == CAST_TOUCHPAD_REAR ? "rear" : "front", ret);
@@ -862,7 +863,7 @@ static void touchpad_release(void)
 		return;		/* also: vsc_touchpad worked, so it's there */
 	memset(&t, 0, sizeof(t));
 	t.id = CAST_HID_TOUCHPAD_ID;
-	vsc_touchpad(&t);
+	link_touchpad(&t);
 	tp_down = 0;
 }
 

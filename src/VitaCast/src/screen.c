@@ -5,9 +5,12 @@
  * writes the next framebuffer: in full from the cache if that buffer
  * doesn't hold this screen yet (it may hold a picture or an older screen),
  * else only the spinner's square; then the spinner for the time now. */
+#include <psp2/ctrl.h>
 #include <psp2/kernel/sysmem.h>
+#include <stdio.h>
 #include <string.h>
 #include "log.h"
+#include "net.h"
 #include "screen.h"
 #include "video.h"
 
@@ -28,6 +31,12 @@ static enum screen_kind cur_kind;
 static char cur_detail[96];		/* empty: none */
 static struct draw_status cur_status;
 static SceUInt64 status_at;		/* when it was last read */
+
+/* Pairing over Wi-Fi (net.h): drawn instead of the screen set, while on. */
+static unsigned int pair_gen = ~0u;
+static int pairing;			/* shown now */
+static struct draw_pair cur_pair;
+static unsigned int pair_buttons;	/* for the presses (edges) */
 
 /* Which screen each framebuffer holds. */
 static struct {
@@ -85,7 +94,8 @@ static void paint(uint32_t *fb, int pitch, void *arg)
 			held[slot].generation = generation;
 		}
 	}
-	draw_spinner(fb, pitch, (unsigned int)(now_us() / 1000));
+	if (!pairing)
+		draw_spinner(fb, pitch, (unsigned int)(now_us() / 1000));
 }
 
 int screen_plugin_status(struct vsc_status *out)
@@ -116,6 +126,7 @@ static int status_read(void)
 		now.video = !!(s.flags & VSC_ST_VIDEO);
 		memcpy(now.plugin, s.plugin, strlen(s.plugin));
 	}
+	now.wifi = net_status(now.ip);
 	if (!memcmp(&now, &cur_status, sizeof(now)))
 		return 0;
 	cur_status = now;
@@ -124,8 +135,11 @@ static int status_read(void)
 
 static void redraw(void)
 {
-	draw_screen(cache, VIDEO_WIDTH, cur_kind, cur_detail[0] ? cur_detail : NULL,
-		    &cur_status);
+	if (pairing)
+		draw_pair_screen(cache, VIDEO_WIDTH, &cur_pair, &cur_status);
+	else
+		draw_screen(cache, VIDEO_WIDTH, cur_kind, cur_detail[0] ? cur_detail : NULL,
+			    &cur_status);
 	if (++generation == 0)
 		generation = 1;
 }
@@ -148,12 +162,68 @@ void screen_set(enum screen_kind kind, const char *detail)
 	screen_tick();
 }
 
+static const char *pair_why(int reason)
+{
+	switch (reason) {
+	case NET_PAIR_E_CODE: return "The code typed on the PC didn't match.";
+	case NET_PAIR_E_REFUSED: return "Refused on the Vita.";
+	case NET_PAIR_E_TIMEOUT: return "The PC didn't answer in time.";
+	case NET_PAIR_E_CANCELLED: return "Cancelled.";
+	case NET_PAIR_E_PROTOCOL: return "The PC's vitactl.py and this app don't match: update both.";
+	default: return "The PC sent something unexpected.";
+	}
+}
+
+/* Follows the pairing; 1 if what shows changed. While it asks, cross pairs
+ * and circle refuses. */
+static int pair_check(void)
+{
+	struct net_pair_view v;
+	SceCtrlData pad;
+	unsigned int pressed;
+
+	net_pair_view(&v);
+	if (v.show == NET_PAIR_SHOW_ASK) {
+		memset(&pad, 0, sizeof(pad));
+		sceCtrlPeekBufferPositive(0, &pad, 1);
+		pressed = pad.buttons & ~pair_buttons;
+		pair_buttons = pad.buttons;
+		if (pressed & (SCE_CTRL_CROSS | SCE_CTRL_CIRCLE)) {
+			log_line("pairing: the user pressed %s",
+				 pressed & SCE_CTRL_CROSS ? "cross" : "circle");
+			net_pair_answer(!!(pressed & SCE_CTRL_CROSS));
+			net_pair_view(&v);
+		}
+	} else {
+		pair_buttons = ~0u;	/* what's down as it asks is no press */
+	}
+	if (v.gen == pair_gen)
+		return 0;
+	pair_gen = v.gen;
+	pairing = v.show != NET_PAIR_SHOW_NONE;
+	memset(&cur_pair, 0, sizeof(cur_pair));
+	cur_pair.kind = v.show == NET_PAIR_SHOW_CODE ? DRAW_PAIR_CODE :
+			v.show == NET_PAIR_SHOW_ASK ? DRAW_PAIR_ASK :
+			v.show == NET_PAIR_SHOW_DONE ? DRAW_PAIR_DONE : DRAW_PAIR_FAILED;
+	snprintf(cur_pair.code, sizeof(cur_pair.code), "%03u %03u",
+		 (unsigned int)(v.code / 1000 % 1000), (unsigned int)(v.code % 1000));
+	snprintf(cur_pair.name, sizeof(cur_pair.name), "%s", v.name);
+	cur_pair.why = pair_why(v.reason);
+	return 1;
+}
+
 void screen_tick(void)
 {
+	int again = 0;
+
 	if (!cache || !generation)
 		return;
 	if (draw_has_status(cur_kind) && now_us() - status_at >= STATUS_US &&
 	    status_read())
+		again = 1;
+	if (pair_check())
+		again = 1;
+	if (again)
 		redraw();
 	video_draw(paint, NULL);
 }

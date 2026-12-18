@@ -156,6 +156,11 @@ void netsec_set_idle(struct netsec *s, int idle)
 	s->idle = idle;
 }
 
+void netsec_set_busy(struct netsec *s, int busy)
+{
+	s->busy = busy;
+}
+
 uint32_t netsec_code(const struct netsec *s)
 {
 	return s->pair.code;
@@ -199,8 +204,8 @@ static size_t on_probe(struct netsec *s, const uint8_t *p, size_t plen, uint64_t
 		a.flags |= NET_AN_PAIRED;
 	if (s->idle && !pairing(s))
 		a.flags |= NET_AN_PAIRING_OPEN;
-	if (s->cur.id && memcmp(s->cur.pc_id, pr.pc_id, NET_ID_SIZE) != 0 &&
-	    now - s->cur.last_rx < NETSEC_BUSY_US)
+	if (s->busy || (s->cur.id && memcmp(s->cur.pc_id, pr.pc_id, NET_ID_SIZE) != 0 &&
+			now - s->cur.last_rx < NETSEC_BUSY_US))
 		a.flags |= NET_AN_BUSY;
 	memcpy(a.vita_id, s->paired.vita_id, NET_ID_SIZE);
 	memcpy(a.app, s->version.app, sizeof(a.app));
@@ -469,8 +474,8 @@ static size_t on_hello(struct netsec *s, const uint8_t *d, size_t len, uint64_t 
 		ok.status = NET_HS_PROTOCOL;
 		return build(out, NET_HELLO_OK, 0, 0, 0, &ok, sizeof(ok), pc->key);
 	}
-	if (s->cur.id && memcmp(s->cur.pc_id, h.pc_id, NET_ID_SIZE) != 0 &&
-	    now - s->cur.last_rx < NETSEC_BUSY_US) {
+	if (s->busy || (s->cur.id && memcmp(s->cur.pc_id, h.pc_id, NET_ID_SIZE) != 0 &&
+			now - s->cur.last_rx < NETSEC_BUSY_US)) {
 		ok.status = NET_HS_BUSY;
 		return build(out, NET_HELLO_OK, 0, 0, 0, &ok, sizeof(ok), pc->key);
 	}

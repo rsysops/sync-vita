@@ -77,6 +77,10 @@ add_executable(VitaSyncCast
   src/font_data.c
   src/timing.c
   src/netprobe.c
+  src/net.c
+  src/link.c
+  src/netrx.c
+  src/netsec.c
 )
 add_dependencies(VitaSyncCast vsc_stubs)
 target_include_directories(VitaSyncCast PRIVATE ../VitaSync/include)
@@ -101,6 +105,7 @@ target_link_libraries(VitaSyncCast
   SceShellSvc_stub
   SceNet_stub
   SceNetCtl_stub
+  sodium
   m
 )
 

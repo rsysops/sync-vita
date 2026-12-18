@@ -91,7 +91,9 @@
 #include "cast_proto.h"
 
 #define NET_PROTOCOL		1
-#define NET_PORT		9303
+#define NET_PORT		20000		/* 9303 is refused (EACCES): PlayStation
+					 * Remote Play's 9295-9304 are kept by the
+					 * system; 20000 bound in the step 0 test */
 #define NET_MAGIC		0x314E5356u	/* "VSN1" */
 #define NET_DGRAM_MAX		1400		/* whole datagram, MAC included */
 #define NET_MAC_SIZE		16
@@ -170,7 +172,9 @@ struct net_nack {
 #define NET_PC_WHEEL_FINE	0x01	/* the PC takes the wheel in 1/120 notch */
 
 struct net_pc_state {
-	uint64_t echo_vita_us;		/* vita_us of the last REPORT: the app's round trip */
+	/* vita_us of a REPORT, in a PC_STATE sent the moment it came (the
+	 * app's round trip); 0 in the others. */
+	uint64_t echo_vita_us;
 	uint32_t frag_next;		/* FRAG datagrams sent so far: the next one's pkt */
 	uint8_t  flags;			/* NET_PC_* */
 	uint8_t  reserved0[3];

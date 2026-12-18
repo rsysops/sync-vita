@@ -201,8 +201,8 @@ static int same_release(const char *plugin)
 /* The items side by side, from margin to margin. */
 static void status_row(uint32_t *fb, int pitch, const struct draw_status *st)
 {
-	struct { uint32_t dot; const char *s; } item[3];
-	char plugin[80];
+	struct { uint32_t dot; const char *s; } item[4];
+	char plugin[80], wifi[32];
 	int n = 0, i, x = MARGIN, used = 0, gap = 0;
 
 	if (!st->known) {
@@ -226,6 +226,9 @@ static void status_row(uint32_t *fb, int pitch, const struct draw_status *st)
 		item[n++].s = st->video ? "Video capture on: it can slow a cast" :
 					  "Video capture off";
 	}
+	snprintf(wifi, sizeof(wifi), st->wifi ? "Wi-Fi %s" : "Wi-Fi off", st->ip);
+	item[n].dot = st->wifi ? C_GOOD : C_OFF;
+	item[n++].s = wifi;
 	for (i = 0; i < n; i++)
 		used += STATUS_TEXT_X + text_width(&font_small, item[i].s);
 	if (n > 1)
@@ -287,7 +290,7 @@ void draw_screen(uint32_t *fb, int pitch, enum screen_kind kind, const char *det
 	/* Setup may have failed without the plugin: nothing to say then. */
 	if (!l->status || (kind == SCREEN_FAILED && st && !st->known))
 		st = NULL;
-	if (!detail && l->hints && st && st->known && st->usb && !st->pc)
+	if (!detail && l->hints && st && st->known && st->usb && !st->pc && !st->wifi)
 		detail = "Connect the Vita to the PC with its USB cable.";
 	if (!detail)
 		detail = l->detail;
@@ -482,23 +485,30 @@ static void text_right(uint32_t *p, int y, uint32_t rgb, const char *s)
 
 /* The cross (circle = 0) or circle button's shape, 12 pixels wide, centred
  * on (cx, cy): the fonts have neither. */
-static void button(uint32_t *p, float cx, float cy, int circle, uint32_t rgb)
+static void button_sized(uint32_t *p, int pitch, float cx, float cy, int circle,
+			 uint32_t rgb, float size)
 {
-	int x, y;
+	float r = 5.2f * size, line = 1.4f * size;
+	int x, y, reach = (int)(8 * size);
 
-	for (y = (int)cy - 8; y <= (int)cy + 8; y++) {
-		for (x = (int)cx - 8; x <= (int)cx + 8; x++) {
+	for (y = (int)cy - reach; y <= (int)cy + reach; y++) {
+		for (x = (int)cx - reach; x <= (int)cx + reach; x++) {
 			float dx = fabsf(x + 0.5f - cx), dy = fabsf(y + 0.5f - cy);
-			float d = circle ? fabsf(sqrtf(dx * dx + dy * dy) - 5.2f) :
-				  dx > 5.2f || dy > 5.2f ? 9 : fabsf(dx - dy) * 0.7071f;
-			float cover = 1.4f - d;
+			float d = circle ? fabsf(sqrtf(dx * dx + dy * dy) - r) :
+				  dx > r || dy > r ? 9 * size : fabsf(dx - dy) * 0.7071f;
+			float cover = line - d;
 
 			if (cover <= 0)
 				continue;
-			p[y * MENU_W + x] = blend(p[y * MENU_W + x], rgb,
-						  (unsigned int)(cover > 1 ? 255 : cover * 255));
+			p[y * pitch + x] = blend(p[y * pitch + x], rgb,
+						 (unsigned int)(cover > 1 ? 255 : cover * 255));
 		}
 	}
+}
+
+static void button(uint32_t *p, float cx, float cy, int circle, uint32_t rgb)
+{
+	button_sized(p, MENU_W, cx, cy, circle, rgb, 1);
 }
 
 static void menu_row(uint32_t *p, const struct menu_view *v, int row)
@@ -594,4 +604,89 @@ int menu_row_at(const struct menu_view *v, int x, int y)
 			return i;
 	}
 	return MENU_BLANK;
+}
+
+/* ---- Pairing ---- */
+
+/* s at twice the font's size (each pixel of the glyph made 2 x 2). */
+static void text_double(uint32_t *fb, int pitch, const struct font *f, int x, int y,
+			uint32_t rgb, const char *s)
+{
+	for (; *s; s++) {
+		const struct glyph *g = glyph(f, *s);
+		const uint8_t *src = f->bits + g->off;
+		int gx = x + 2 * g->x, gy = y + 2 * g->y, i, j;
+
+		for (j = 0; j < 2 * g->h; j++) {
+			uint32_t *row;
+
+			if (gy + j < 0 || gy + j >= H)
+				continue;
+			row = fb + (gy + j) * pitch;
+			for (i = 0; i < 2 * g->w; i++) {
+				unsigned int a = src[(j / 2) * g->w + i / 2];
+
+				if (a && gx + i >= 0 && gx + i < W)
+					row[gx + i] = blend(row[gx + i], rgb, a);
+			}
+		}
+		x += 2 * g->adv;
+	}
+}
+
+static int text_double_width(const struct font *f, const char *s)
+{
+	return 2 * text_width(f, s);
+}
+
+void draw_pair_screen(uint32_t *fb, int pitch, const struct draw_pair *p,
+		      const struct draw_status *st)
+{
+	const struct look *l = &looks[SCREEN_WAITING];
+	char line[96];
+
+	gradient(fb, pitch, l->top, l->bottom);
+	text_centred(fb, pitch, &font_title, 92, C_TITLE, "VitaSync Cast");
+	switch (p->kind) {
+	case DRAW_PAIR_CODE:
+		text_centred(fb, pitch, &font_body, 148, l->accent, "Pairing with a PC over Wi-Fi");
+		text_double(fb, pitch, &font_title, (W - text_double_width(&font_title, p->code)) / 2,
+			    262, C_TITLE, p->code);
+		text_centred(fb, pitch, &font_body, 330, C_TEXT, "Type this code on the PC.");
+		snprintf(line, sizeof(line), "Asked by %.31s", p->name);
+		text_centred(fb, pitch, &font_small, 370, l->dim, line);
+		break;
+	case DRAW_PAIR_ASK: {
+		static const char yes[] = "Pair", no[] = "Don't pair";
+		int wy = text_width(&font_body, yes), wn = text_width(&font_body, no);
+		int gap = 80, x = (W - (34 + wy + gap + 34 + wn)) / 2;
+
+		snprintf(line, sizeof(line), "Pair with %.31s?", p->name);
+		text_centred(fb, pitch, &font_body, 148, l->accent, line);
+		text_centred(fb, pitch, &font_small, 240, C_TEXT,
+			     "The code typed on the PC matched. Once paired, it can cast to this");
+		text_centred(fb, pitch, &font_small, 266, C_TEXT,
+			     "Vita over Wi-Fi, and the Vita's controls work on it.");
+		button_sized(fb, pitch, x + 12, 330 - 8, 0, 0x9CB8F0, 2);
+		text(fb, pitch, &font_body, x + 34, 330, C_TITLE, yes);
+		x += 34 + wy + gap;
+		button_sized(fb, pitch, x + 12, 330 - 8, 1, 0xF08C84, 2);
+		text(fb, pitch, &font_body, x + 34, 330, C_TITLE, no);
+		break;
+	}
+	case DRAW_PAIR_DONE:
+		snprintf(line, sizeof(line), "Paired with %.31s", p->name);
+		text_centred(fb, pitch, &font_body, 148, 0x9CE8B0, line);
+		text_centred(fb, pitch, &font_small, 268, C_TEXT,
+			     "It can now cast to this Vita over Wi-Fi.");
+		break;
+	default:
+		text_centred(fb, pitch, &font_body, 148, 0xFFC870, "Pairing failed");
+		text_centred(fb, pitch, &font_small, 268, C_TEXT, p->why ? p->why : "");
+		break;
+	}
+	rule(fb, pitch, RULE_Y);
+	if (st)
+		status_row(fb, pitch, st);
+	footer(fb, pitch, l->dim);
 }

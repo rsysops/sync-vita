@@ -88,6 +88,7 @@ struct netsec {
 	struct netsec_paired paired;
 	struct cast_version version;	/* for ANNOUNCE and HELLO_OK */
 	int idle;			/* the idle screen shows: pairing allowed */
+	int busy;			/* a USB cast holds the stream */
 	struct {
 		int state;		/* enum netsec_pair_state */
 		uint8_t reason;		/* enum net_pair_reason, when FAILED */
@@ -113,6 +114,10 @@ int netsec_init(struct netsec *s, void (*random)(void *buf, size_t len),
 /* The idle screen shows (pairing allowed) or not. Leaving it cancels a
  * pairing, at the next netsec_tick. */
 void netsec_set_idle(struct netsec *s, int idle);
+
+/* A USB cast holds the stream (1) or not: meanwhile HELLO gets
+ * NET_HS_BUSY and ANNOUNCE says NET_AN_BUSY. */
+void netsec_set_busy(struct netsec *s, int busy);
 
 /* Any datagram from the network (MAC included). Returns 1 when it is a
  * session datagram that passed every check and is the caller's to handle

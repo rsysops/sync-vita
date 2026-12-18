@@ -4,6 +4,7 @@
 #include <string.h>
 #include "audio.h"
 #include "input.h"
+#include "link.h"
 #include "live.h"
 #include "log.h"
 #include "menu.h"
@@ -114,14 +115,16 @@ static int reader(SceSize args, void *argp)
 	(void)argp;
 	while (!quit) {
 		struct vsc_info info;
+		struct link_gap gap;
 		int n;
 
 		/* vsc_next returns the payload's length, so 0 both on a timeout
 		 * and for a message without one (STOP): only a message fills
 		 * in info. Before 01.03, STOP was taken for a timeout and the
-		 * app noticed the end of a cast only 2 s later. */
+		 * app noticed the end of a cast only 2 s later. link_next is
+		 * vsc_next, or the same from the Wi-Fi (link.h). */
 		info.type = NO_MSG;
-		n = vsc_next(&info, msg_buf, sizeof(msg_buf), WAIT_US);
+		n = link_next(&info, msg_buf, sizeof(msg_buf), WAIT_US, &gap);
 		if (n == 0 && info.type == NO_MSG)
 			continue;
 		if (n < 0) {
@@ -131,7 +134,21 @@ static int reader(SceSize args, void *argp)
 		}
 		last_msg = now_us();
 		stream_on = info.type != CAST_MSG_STOP;
-		if (have_seq && info.seq != last_seq + 1) {
+		/* Another source, or a new Wi-Fi session: its seq starts
+		 * afresh, and its first picture is a keyframe. */
+		if (gap.restart) {
+			have_seq = 0;
+			waiting_key = 1;
+			au_fill = 0;
+			skipping = 0;
+		}
+		/* Over Wi-Fi the link knows what the missing messages were: a
+		 * lost sound or map doesn't make the pictures wait for a
+		 * keyframe (the PC sends a lost map again). */
+		if (have_seq && info.seq != last_seq + 1 && gap.known && !gap.video_lost) {
+			log_line("gap: seq %u after %u, %u message(s) lost, no picture among them",
+				 info.seq, last_seq, gap.lost);
+		} else if (have_seq && info.seq != last_seq + 1) {
 			log_line("gap: seq %u after %u", info.seq, last_seq);
 			count_drop();
 			waiting_key = 1;

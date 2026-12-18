@@ -105,6 +105,7 @@ def build(tmp):
     for name, res, args in (
             ("netsec_init", ctypes.c_int, [vp, RNDFN, ctypes.c_char_p, ctypes.c_char_p, sz]),
             ("netsec_set_idle", None, [vp, ctypes.c_int]),
+            ("netsec_set_busy", None, [vp, ctypes.c_int]),
             ("netsec_receive", ctypes.c_int, [vp, ctypes.c_char_p, sz, u64, u64, vp, psz, pint]),
             ("netsec_user", ctypes.c_int, [vp, ctypes.c_int, u64, vp, psz, pu64]),
             ("netsec_tick", ctypes.c_int, [vp, u64, vp, psz, pu64]),
@@ -563,6 +564,22 @@ def case_busy(c, _):
     hello(vita, b.pc_id, b.key, frm=2)
 
 
+def case_busy_usb(c, _):
+    """A USB cast holds the stream: HELLO answered BUSY, ANNOUNCE says so;
+    the session in use isn't cut; free again after."""
+    vita = Vita(c)
+    p, _ = pair(vita)
+    _, sess = hello(vita, p.pc_id, p.key)
+    c.netsec_set_busy(vita.s, 1)
+    h = v.NetHello(p.pc_id, p.key)
+    expect_fail(lambda: h.take(vita.recv(h.datagram())[1]), "another PC")
+    assert v.net_parse_announce(vita.recv(v.net_probe(p.pc_id))[1])["busy"]
+    assert vita.recv(sess.seal(v.NET_PC_STATE, 0, 1, v.NET_PC_STATE_S.pack(0, 0, 0, 0)))[0] == 1
+    c.netsec_set_busy(vita.s, 0)
+    assert not v.net_parse_announce(vita.recv(v.net_probe(p.pc_id))[1])["busy"]
+    hello(vita, p.pc_id, p.key)
+
+
 def case_paired_file(c, _):
     vita = Vita(c)
     pcs = []
@@ -647,6 +664,7 @@ CASES = [
     ("session: flipped bytes, reflected", case_tampering),
     ("session: old session, replayed HELLO, BYE", case_old_session),
     ("session: busy with another PC", case_busy),
+    ("session: busy with a USB cast", case_busy_usb),
     ("paired.bin: five PCs, reload, forget", case_paired_file),
     ("paired.json", case_pair_store),
     ("garbage datagrams", case_garbage),

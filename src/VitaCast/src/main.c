@@ -1,8 +1,10 @@
 /*
  * VitaSync Cast: shows a PC's screen, sent over USB through the VitaSync
- * plugin (vitactl.py cast). Protocol: src/VitaSync/include/cast_proto.h.
+ * plugin, or over Wi-Fi (vitactl.py cast). Protocol: cast_proto.h, and for
+ * the Wi-Fi net_proto.h (src/VitaSync/include).
  *
- * Live mode (live.c): messages come from the plugin (vsc_next); each H.264
+ * Live mode (live.c): messages come from the plugin (vsc_next) or the
+ * network (net.c), whichever brings a stream first (link.c); each H.264
  * access unit is decoded and shown at the next vblank, and the sound
  * played (audio.c). After a gap in the messages, nothing is decoded until
  * the next keyframe. With no stream coming, the idle screen (screen.c) says
@@ -19,6 +21,10 @@
  * START + SELECT held for 1 s opens a menu (menu.c): the controls profile,
  * and quitting the app. Without a cast, the same two buttons quit.
  *
+ * Over Wi-Fi the PC pairs once with the app (a code shown on the idle
+ * screen, typed on the PC, then cross on the Vita) and every datagram is
+ * signed; the plugin is still needed (PS, the controls' syscalls).
+ *
  * Events and counters go to LOG_FILE.
  */
 #include <psp2/ctrl.h>
@@ -34,9 +40,11 @@
 #include "audio.h"
 #include "input.h"
 #include "kbd.h"
+#include "link.h"
 #include "live.h"
 #include "log.h"
 #include "menu.h"
+#include "net.h"
 #include "netprobe.h"
 #include "screen.h"
 #include "video.h"
@@ -330,7 +338,7 @@ static void wait_report(struct vsc_app_stats *rep)
 	while ((now = now_us()) < until) {
 		if (live_wait_drop((unsigned int)(until - now), &dropped)) {
 			rep->dropped = dropped;
-			vsc_report(rep);
+			link_report(rep);
 		}
 	}
 }
@@ -364,6 +372,9 @@ static void play_live(void)
 	} else {
 		video_set_overlay(menu_paint);
 	}
+	/* Before the reader, which takes from both (link.h). Without it,
+	 * the cast comes over USB only. */
+	net_start();
 	ret = live_start();
 	if (ret < 0) {
 		char detail[64];
@@ -383,7 +394,7 @@ static void play_live(void)
 		log_line("no keyboard: kbd_start = 0x%08X", ret);
 	while (!live_quit(menu)) {
 		live_get_stats(&rep);
-		vsc_report(&rep);
+		link_report(&rep);
 		/* Pictures shown since the last report, or the keyboard open
 		 * (no pictures shown then): a cast is running, keep the screen
 		 * lit. Without one (idle screen) let it dim and turn off, but
@@ -421,10 +432,11 @@ static void play_live(void)
 	kbd_stop();
 	input_stop();
 	live_stop();
+	net_stop();
 	menu_stop();
 	audio_fini();
 	live_get_stats(&rep);
-	vsc_report(&rep);
+	link_report(&rep);
 	log_line("live: %u decoded, %u shown, %u hidden, %u dropped, %u errors; sound: "
 		 "%u messages, %u underruns, %u trimmed, %u padded, %u overflows",
 		 rep.decoded, rep.shown, rep.hidden, rep.dropped, rep.errors,

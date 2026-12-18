@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "draw.h"
+#include "link.h"
 #include "log.h"
 #include "menu.h"
 
@@ -219,7 +220,7 @@ static void choose(int row)
 	profile = row < view.count;
 	choice = profile ? (unsigned int)row :
 		 view.remember ? CAST_CHOICE_REMEMBER_OFF : CAST_CHOICE_REMEMBER_ON;
-	seq = vsc_select(choice);	/* with the lock: the answer waits for it */
+	seq = link_select(choice);	/* with the lock: the answer waits for it */
 	if (seq > 0) {
 		pending_seq = seq;
 		pending_profile = profile;

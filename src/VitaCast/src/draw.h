@@ -25,6 +25,8 @@ struct draw_status {
 	int pc;			/* a PC is connected to it */
 	int video;		/* the PC captures the Vita's screen */
 	char plugin[28];	/* its version */
+	int wifi;		/* the Vita is on a Wi-Fi network (net.h) */
+	char ip[16];		/* its address there */
 };
 
 /* The spinner's square, which draw_spinner changes and nothing else does. */
@@ -40,6 +42,25 @@ int draw_has_status(enum screen_kind kind);
  * row, on the screens that have one; NULL: no row. */
 void draw_screen(uint32_t *fb, int pitch, enum screen_kind kind, const char *detail,
 		 const struct draw_status *st);
+
+/* Pairing with a PC over Wi-Fi (net.h), drawn instead of the idle screen
+ * while it lasts; no spinner. */
+enum draw_pair_kind {
+	DRAW_PAIR_CODE,		/* the code to type on the PC */
+	DRAW_PAIR_ASK,		/* it matched: cross pairs, circle doesn't */
+	DRAW_PAIR_DONE,
+	DRAW_PAIR_FAILED,
+};
+
+struct draw_pair {
+	int kind;		/* enum draw_pair_kind */
+	char code[8];		/* "123 456" */
+	char name[32];		/* the PC's */
+	const char *why;	/* DRAW_PAIR_FAILED */
+};
+
+void draw_pair_screen(uint32_t *fb, int pitch, const struct draw_pair *p,
+		      const struct draw_status *st);
 
 /* Draws the spinner at time ms over what is in its square. */
 void draw_spinner(uint32_t *fb, int pitch, unsigned int ms);

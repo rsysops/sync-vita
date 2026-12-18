@@ -144,6 +144,8 @@ import collections
 import errno
 import fcntl
 import glob
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -2623,6 +2625,329 @@ class NetSender:
         self._send(net_datagram(NET_PC_STATE, 0, self.session, self.state_pkt, payload,
                                 self.mac))
         self.state_pkt = (self.state_pkt + 1) & 0xFFFFFFFF
+
+
+# ---- cast over Wi-Fi: pairing and sessions ----
+#
+# The PC's side (the app's is src/VitaCast/src/netsec.c; the protocol, with
+# why it looks this way, is in net_proto.h). Stdlib only: hashlib's BLAKE2b,
+# and X25519 here in Python (RFC 7748), slow (a few ms) but only needed when
+# pairing and opening a session. testing/net_sec_test.py runs these against
+# netsec.c.
+
+NET_PROBE, NET_PAIR_START, NET_PAIR_NONCE, NET_PAIR_CONFIRM = 0x10, 0x11, 0x12, 0x13
+NET_HELLO, NET_BYE, NET_PAIR_CANCEL = 0x14, 0x15, 0x16
+NET_ANNOUNCE, NET_PAIR_COMMIT, NET_PAIR_REVEAL, NET_PAIR_DONE = 0x90, 0x91, 0x92, 0x93
+NET_PAIR_FAIL, NET_HELLO_OK, NET_BYE_VITA = 0x94, 0x95, 0x96
+NET_FROM_VITA = 0x80
+NET_ID_SIZE, NET_KEY_SIZE, NET_NONCE_SIZE, NET_NAME_SIZE = 8, 32, 16, 32
+NET_CODE_MOD = 1_000_000
+NET_PAIR_TIMEOUT_S = 120
+NET_PROBE_S = struct.Struct("<HH8s")                    # protocol, reserved, pc_id
+NET_ANNOUNCE_S = struct.Struct("<HBB8s32s")             # protocol, flags, reserved, vita_id, app
+NET_AN_PAIRED, NET_AN_PAIRING_OPEN, NET_AN_BUSY = 0x01, 0x02, 0x04
+NET_PAIR_START_S = struct.Struct("<HH8s32s32s")         # protocol, reserved, pc_id, PKa, name
+NET_PAIR_COMMIT_S = struct.Struct("<8s32s32s")          # vita_id, PKb, commit
+NET_PAIR_FAIL_S = struct.Struct("<B3x")
+NET_PAIR_REASONS = {1: "the code didn't match", 2: "refused on the Vita",
+                    3: "no answer in time", 4: "the app isn't on its home screen",
+                    5: "the Vita is pairing with another PC", 6: "cancelled",
+                    7: "the app's protocol differs (update vitactl.py or the app)",
+                    8: "a bad key"}
+NET_HELLO_S = struct.Struct("<HH8s16s")                 # protocol, reserved, pc_id, Na
+# protocol, status, reserved, session, vita_id, Na echoed, Nb, struct cast_version
+NET_HELLO_OK_S = struct.Struct("<HBBI8s16s16s64s")
+NET_HS_OK, NET_HS_NOT_PAIRED, NET_HS_BUSY, NET_HS_PROTOCOL = 0, 1, 2, 3
+NET_HELLO_STATUS = {NET_HS_NOT_PAIRED: "this PC isn't paired with the Vita",
+                    NET_HS_BUSY: "the Vita is casting from another PC",
+                    NET_HS_PROTOCOL: "the app's protocol differs (update vitactl.py or the app)"}
+NET_PAIR_LABEL = b"VitaSync pair"
+NET_SESSION_LABEL = b"VitaSync session"
+
+_P25519 = 2 ** 255 - 19
+
+
+def x25519(k, u=None):
+    """X25519 (RFC 7748): the secret k times the point u (32 bytes each;
+    None: the base point)."""
+    k = bytearray(k)
+    k[0] &= 248
+    k[31] = (k[31] & 127) | 64
+    k = int.from_bytes(k, "little")
+    x1 = 9 if u is None else int.from_bytes(u, "little") & ((1 << 255) - 1)
+    p = _P25519
+    x2, z2, x3, z3, swap = 1, 0, x1, 1, 0
+    for t in range(254, -1, -1):
+        bit = (k >> t) & 1
+        if swap ^ bit:
+            x2, x3, z2, z3 = x3, x2, z3, z2
+        swap = bit
+        a, b, c, d = x2 + z2, x2 - z2, x3 + z3, x3 - z3
+        aa, bb, da, cb = a * a % p, b * b % p, d * a % p, c * b % p
+        e = aa - bb
+        x3, z3 = (da + cb) ** 2 % p, x1 * (da - cb) ** 2 % p
+        x2, z2 = aa * bb % p, e * (aa + 121665 * e) % p
+    if swap:
+        x2, z2 = x3, z3
+    return (x2 * pow(z2, p - 2, p) % p).to_bytes(32, "little")
+
+
+def net_hash(data, key=b"", size=32):
+    """H(x) (BLAKE2b-256), or keyed: as libsodium's crypto_generichash."""
+    return hashlib.blake2b(data, digest_size=size, key=key).digest()
+
+
+def net_mac(key, body):
+    """MAC(k, x): keyed BLAKE2b-128."""
+    return net_hash(body, key, NET_MAC_SIZE)
+
+
+def net_mac_ok(key, data):
+    """A datagram's MAC (its last 16 bytes) checked in constant time."""
+    return hmac.compare_digest(net_mac(key, data[:-NET_MAC_SIZE]), data[-NET_MAC_SIZE:])
+
+
+def net_pc_name():
+    """This PC's name for the Vita: the host name, cut to fit 31 bytes."""
+    name = socket.gethostname().encode("utf-8")[:NET_NAME_SIZE - 1]
+    return name.decode("utf-8", "ignore").encode("utf-8")
+
+
+def net_text(b):
+    return b.split(b"\0", 1)[0].decode("utf-8", "replace")
+
+
+class NetPairError(VitaError):
+    pass
+
+
+class NetPair:
+    """The PC's side of pairing. start() gives the first datagram; pass
+    every answer to take(), which gives the next one to send (or None). Once
+    code is set, the user types the code the Vita shows: confirm(typed)
+    gives the CONFIRM, or None when it doesn't match (try again, or
+    cancel()). done is set by a good PAIR_DONE: then vita_id and key are the
+    ones to keep. A Vita's PAIR_FAIL raises NetPairError. last is the last
+    datagram sent, to send again when no answer comes."""
+
+    def __init__(self, pc_id, name=None, rnd=os.urandom):
+        self.pc_id, self.rnd = pc_id, rnd
+        self.name = net_pc_name() if name is None else name
+        self.sk = rnd(32)
+        self.pka = x25519(self.sk)
+        self.na = rnd(NET_NONCE_SIZE)
+        self.vita_id = self.pkb = self.commit = self.nb = self.key = self.code = None
+        self.done = False
+        self.last = None
+
+    def _send(self, dtype, payload):
+        self.last = net_datagram(dtype, 0, 0, 0, payload)
+        return self.last
+
+    def start(self):
+        return self._send(NET_PAIR_START, NET_PAIR_START_S.pack(
+            NET_PROTOCOL, 0, self.pc_id, self.pka, self.name))
+
+    def take(self, data):
+        d = net_parse(data)
+        if d is None or d[2] != 0:
+            return None
+        dtype, _, _, _, payload = d
+        if dtype == NET_PAIR_FAIL and len(payload) == NET_PAIR_FAIL_S.size:
+            reason = NET_PAIR_FAIL_S.unpack(payload)[0]
+            raise NetPairError("pairing: " + NET_PAIR_REASONS.get(reason, f"error {reason}"))
+        if dtype == NET_PAIR_COMMIT and len(payload) == NET_PAIR_COMMIT_S.size:
+            if self.pkb is None:
+                self.vita_id, self.pkb, self.commit = NET_PAIR_COMMIT_S.unpack(payload)
+            return self._send(NET_PAIR_NONCE, self.na)
+        if dtype == NET_PAIR_REVEAL and len(payload) == NET_NONCE_SIZE and self.pkb:
+            if self.nb is None:
+                if net_hash(self.pkb + self.pka + payload) != self.commit:
+                    raise NetPairError("pairing: the Vita's answer doesn't match its "
+                                       "commitment (someone else on the network?)")
+                shared = x25519(self.sk, self.pkb)
+                if shared == bytes(32):
+                    raise NetPairError("pairing: " + NET_PAIR_REASONS[8])
+                self.nb = payload
+                ab = self.pka + self.pkb + self.na + self.nb
+                self.code = "%06d" % (int.from_bytes(net_hash(ab)[:8], "little") % NET_CODE_MOD)
+                self.key = net_hash(NET_PAIR_LABEL + ab, shared)
+                self.sk = None
+            return None
+        if dtype == NET_PAIR_DONE and len(payload) == NET_MAC_SIZE and self.key:
+            want = net_mac(self.key, b"vita" + self.vita_id + self.pc_id)
+            if hmac.compare_digest(want, payload):
+                self.done = True
+        return None
+
+    def confirm(self, typed):
+        typed = "".join(c for c in typed if not c.isspace())
+        if self.code is None or typed != self.code:
+            return None
+        return self._send(NET_PAIR_CONFIRM, net_mac(self.key, b"pc" + self.pc_id + self.vita_id))
+
+    def cancel(self):
+        return self._send(NET_PAIR_CANCEL, b"")
+
+
+class NetSession:
+    """A session's keys and checks. seal() signs a PC -> Vita datagram;
+    open() checks one from the Vita (type, session, MAC, and a pkt newer
+    than the last of its type) and returns (type, flags, pkt, payload), or
+    None, counted in bad, bad_mac, reflected, wrong_session, replayed. Its
+    mac is what NetSender takes."""
+
+    def __init__(self, session, ks, vita_id=b"", version=None):
+        self.session, self.ks, self.vita_id = session, ks, vita_id
+        self.version = version or {}
+        self.last_pkt = {}
+        self.bad = self.bad_mac = self.reflected = self.wrong_session = self.replayed = 0
+
+    def mac(self, body):
+        return net_mac(self.ks, body)
+
+    def seal(self, dtype, flags, pkt, payload):
+        return net_datagram(dtype, flags, self.session, pkt, payload, self.mac)
+
+    def open(self, data):
+        d = net_parse(data)
+        if d is None:
+            self.bad += 1
+            return None
+        dtype, flags, session, pkt, payload = d
+        if not dtype & NET_FROM_VITA:
+            self.reflected += 1
+            return None
+        if dtype not in (NET_NACK, NET_REPORT, NET_INPUT, NET_BYE_VITA):
+            self.bad += 1
+            return None
+        if session != self.session:
+            self.wrong_session += 1
+            return None
+        if not net_mac_ok(self.ks, data):
+            self.bad_mac += 1
+            return None
+        last = self.last_pkt.get(dtype)
+        if last is not None and not 0 < (pkt - last) & 0xFFFFFFFF < 0x80000000:
+            self.replayed += 1
+            return None
+        self.last_pkt[dtype] = pkt
+        return dtype, flags, pkt, payload
+
+
+class NetHello:
+    """Opening a session with a paired Vita: datagram() is the HELLO (send it
+    again until an answer); take(answer) returns the NetSession, None if
+    it isn't the answer, or raises NetPairError when the Vita says no
+    (status NOT_PAIRED, BUSY, PROTOCOL). Then send something of the
+    session at once (a PC_STATE): the Vita switches to it on the first
+    datagram that passes."""
+
+    def __init__(self, pc_id, key, rnd=os.urandom):
+        self.pc_id, self.key = pc_id, key
+        self.na = rnd(NET_NONCE_SIZE)
+        self._dgram = net_datagram(NET_HELLO, 0, 0, 0,
+                                   NET_HELLO_S.pack(NET_PROTOCOL, 0, pc_id, self.na),
+                                   lambda body: net_mac(key, body))
+
+    def datagram(self):
+        return self._dgram
+
+    def take(self, data):
+        d = net_parse(data)
+        if d is None or d[0] != NET_HELLO_OK or len(d[4]) != NET_HELLO_OK_S.size:
+            return None
+        _, status, _, session, vita_id, na, nb, ver = NET_HELLO_OK_S.unpack(d[4])
+        if na != self.na:
+            return None
+        if status == NET_HS_NOT_PAIRED:
+            # Not signed (the Vita has no key for us): only believed as an
+            # answer to this HELLO, and nothing is forgotten because of it.
+            raise NetPairError("cast: " + NET_HELLO_STATUS[status])
+        if not net_mac_ok(self.key, data):
+            return None
+        if status != NET_HS_OK:
+            raise NetPairError("cast: " + NET_HELLO_STATUS.get(status, f"error {status}"))
+        build, _, plugin, app = CAST_VERSION.unpack(ver)
+        ks = net_hash(NET_SESSION_LABEL + self.na + nb + struct.pack("<I", session), self.key)
+        return NetSession(session, ks, vita_id, {"plugin": net_text(plugin), "build": build,
+                                                 "app": net_text(app) or None})
+
+
+def net_probe(pc_id):
+    return net_datagram(NET_PROBE, 0, 0, 0, NET_PROBE_S.pack(NET_PROTOCOL, 0, pc_id))
+
+
+def net_parse_announce(data):
+    """An ANNOUNCE as {"vita_id", "protocol", "paired", "pairing_open",
+    "busy", "app"}, or None."""
+    d = net_parse(data)
+    if d is None or d[0] != NET_ANNOUNCE or len(d[4]) != NET_ANNOUNCE_S.size:
+        return None
+    protocol, flags, _, vita_id, app = NET_ANNOUNCE_S.unpack(d[4])
+    return {"vita_id": vita_id, "protocol": protocol, "paired": bool(flags & NET_AN_PAIRED),
+            "pairing_open": bool(flags & NET_AN_PAIRING_OPEN),
+            "busy": bool(flags & NET_AN_BUSY), "app": net_text(app)}
+
+
+class PairStore:
+    """paired.json, next to cast-map.conf: this PC's id (made once) and the
+    Vitas paired with it, by vita_id in hex: {"name", "key" (hex), "address",
+    "paired"}. Mode 0600: the keys let whoever has them cast to the Vita
+    and type on this PC through it."""
+
+    def __init__(self, path=None):
+        self.path = path or os.path.join(os.path.dirname(CAST_MAP_FILE), "paired.json")
+        try:
+            with open(self.path) as f:
+                self.data = json.load(f)
+        except FileNotFoundError:
+            self.data = {}
+        except (OSError, ValueError) as e:
+            raise VitaError(f"{self.path}: {e}")
+        self.data.setdefault("vitas", {})
+
+    @property
+    def pc_id(self):
+        if not self.data.get("pc_id"):
+            self.data["pc_id"] = os.urandom(NET_ID_SIZE).hex()
+            self.save()
+        return bytes.fromhex(self.data["pc_id"])
+
+    def vitas(self):
+        return self.data["vitas"]
+
+    def get(self, vita_id):
+        """(key, entry) of a paired Vita, or None."""
+        e = self.data["vitas"].get(vita_id.hex())
+        return (bytes.fromhex(e["key"]), e) if e else None
+
+    def add(self, vita_id, key, address=None, name=None):
+        self.data["vitas"][vita_id.hex()] = {
+            "name": name or "Vita " + vita_id.hex()[:6], "key": key.hex(), "address": address,
+            "paired": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        self.save()
+
+    def remember_address(self, vita_id, address):
+        e = self.data["vitas"].get(vita_id.hex())
+        if e and e.get("address") != address:
+            e["address"] = address
+            self.save()
+
+    def forget(self, vita_id):
+        if self.data["vitas"].pop(vita_id.hex(), None) is None:
+            return False
+        self.save()
+        return True
+
+    def save(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        tmp = self.path + ".tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), 0o600)
+            json.dump(self.data, f, indent=1)
+        os.replace(tmp, self.path)
 
 
 def cmd_cast_bench(seconds):

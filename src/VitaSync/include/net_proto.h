@@ -19,7 +19,7 @@
  *   refuses (EACCES). 1337 is VitaShell's FTP.
  *
  * Every datagram: struct net_hdr, len bytes of payload, then NET_MAC_SIZE
- * bytes of MAC over all that (zeros until pairing: step 2 of the Wi-Fi cast).
+ * bytes of MAC over all that (see pairing and sessions below).
  * Types below 0x80 go from the PC to the Vita, from 0x80 the other way.
  *
  *   NET_FRAG      PC -> Vita. struct net_frag, then a piece of one cast
@@ -38,8 +38,53 @@
  *                 NET_INPUT_KEEP_US: struct net_input. 300 ms without one
  *                 (NET_INPUT_GONE_US) and the PC releases everything.
  *
- * pkt of the other types counts that type's own datagrams (step 2 checks
- * them against replays).
+ * pkt of the other types counts that type's own datagrams: the receiver
+ * takes only a pkt newer than the last it took (replays).
+ *
+ * Pairing and sessions (netsec.c in the app, NetPair / NetHello in
+ * vitactl.py). H(x) is BLAKE2b-256, MAC(k, x) keyed BLAKE2b-128. The PC and
+ * the Vita pair once; the pair key K stays on both. Each cast then opens a
+ * session with HELLO, and every datagram of the session (FRAG, PC_STATE,
+ * NACK, REPORT, INPUT, BYE) carries MAC(Ks, header and payload). Nothing is
+ * encrypted (the Wi-Fi is): this only stops anyone else on the network from
+ * casting to the Vita, or typing on the PC through it.
+ *
+ * Before a session, session is 0 and the MAC is zeros, except for HELLO and
+ * HELLO_OK (MAC(K, header and payload)).
+ *
+ *   NET_PROBE       PC -> Vita, broadcast or not: who's there?
+ *   NET_ANNOUNCE    Vita -> PC: the answer, struct net_announce.
+ *
+ *   Pairing, with a commitment so the 6 digits can't be found by trying
+ *   keys: the Vita commits to its key before it sees the PC's nonce.
+ *   NET_PAIR_START   PC -> Vita: struct net_pair_start (its key PKa).
+ *                    Taken only while the app's idle screen shows.
+ *   NET_PAIR_COMMIT  Vita -> PC: PKb and H(PKb | PKa | Nb).
+ *   NET_PAIR_NONCE   PC -> Vita: Na.
+ *   NET_PAIR_REVEAL  Vita -> PC: Nb. The PC checks the commitment.
+ *       Both now have code = (first 8 bytes of H(PKa | PKb | Na | Nb), a
+ *       little-endian u64) mod 1000000, and K = BLAKE2b-256(key = the
+ *       X25519 secret, "VitaSync pair" | PKa | PKb | Na | Nb). The Vita
+ *       shows the code; the user types it on the PC, which compares.
+ *   NET_PAIR_CONFIRM PC -> Vita, when the code matched:
+ *                    MAC(K, "pc" | pc_id | vita_id). The Vita then asks
+ *                    "Pair with <name>?": cross stores the PC.
+ *   NET_PAIR_DONE    Vita -> PC: MAC(K, "vita" | vita_id | pc_id). The PC
+ *                    stores the Vita only then.
+ *   NET_PAIR_FAIL    Vita -> PC: struct net_pair_fail.
+ *   NET_PAIR_CANCEL  PC -> Vita: the user gave up (taken only from the
+ *                    address that started the pairing).
+ *   A datagram repeated (lost answer) gets the same answer again.
+ *
+ *   NET_HELLO       PC -> Vita, MAC(K): struct net_hello.
+ *   NET_HELLO_OK    Vita -> PC, MAC(K) (but zeros with NET_HS_NOT_PAIRED,
+ *                   since there's no K): struct net_hello_ok. Then
+ *                   Ks = BLAKE2b-256(key = K, "VitaSync session" | Na | Nb |
+ *                   session as a little-endian u32). A new session from the
+ *                   same PC replaces the old one only once one of its
+ *                   datagrams passed its MAC, so a HELLO replayed can't cut
+ *                   a cast.
+ *   NET_BYE         either way, MAC(Ks): the session ends.
  */
 
 #include <stdint.h>
@@ -54,11 +99,27 @@
 enum net_type {
 	NET_FRAG	= 0x01,
 	NET_PC_STATE	= 0x02,
-	/* 0x10-0x1F and 0x90-0x9F: discovery, pairing and sessions (step 2). */
+	NET_PROBE	= 0x10,
+	NET_PAIR_START	= 0x11,
+	NET_PAIR_NONCE	= 0x12,
+	NET_PAIR_CONFIRM = 0x13,
+	NET_HELLO	= 0x14,
+	NET_BYE		= 0x15,
+	NET_PAIR_CANCEL	= 0x16,
+
 	NET_NACK	= 0x81,
 	NET_REPORT	= 0x82,
 	NET_INPUT	= 0x83,
+	NET_ANNOUNCE	= 0x90,
+	NET_PAIR_COMMIT	= 0x91,
+	NET_PAIR_REVEAL	= 0x92,
+	NET_PAIR_DONE	= 0x93,
+	NET_PAIR_FAIL	= 0x94,
+	NET_HELLO_OK	= 0x95,
+	NET_BYE_VITA	= 0x96,
 };
+
+#define NET_FROM_VITA		0x80	/* types from here go Vita -> PC */
 
 #define NET_F_RESENT		0x01	/* FRAG: sent again, after a NACK */
 #define NET_F_VIDEO		0x02	/* FRAG: a piece of a VIDEO message */
@@ -164,6 +225,96 @@ struct net_input {
 	uint8_t  reserved1[3];
 } __attribute__((packed));
 
+/* ---- pairing and sessions ---- */
+
+#define NET_ID_SIZE		8	/* pc_id, vita_id: random, made once */
+#define NET_KEY_SIZE		32	/* X25519 keys, K, Ks */
+#define NET_NONCE_SIZE		16
+#define NET_NAME_SIZE		32	/* the PC's name, NUL-padded UTF-8 */
+#define NET_PAIR_TIMEOUT_US	(120ull * 1000 * 1000)
+#define NET_CODE_MOD		1000000
+
+struct net_probe {
+	uint16_t protocol;		/* NET_PROTOCOL */
+	uint16_t reserved;
+	uint8_t  pc_id[NET_ID_SIZE];
+} __attribute__((packed));
+
+#define NET_AN_PAIRED		0x01	/* the PROBE's pc_id is paired */
+#define NET_AN_PAIRING_OPEN	0x02	/* the idle screen shows: PAIR_START taken */
+#define NET_AN_BUSY		0x04	/* casting with another PC */
+
+struct net_announce {
+	uint16_t protocol;
+	uint8_t  flags;			/* NET_AN_* */
+	uint8_t  reserved;
+	uint8_t  vita_id[NET_ID_SIZE];
+	char     app[32];		/* the app's version, as struct cast_version */
+} __attribute__((packed));
+
+struct net_pair_start {
+	uint16_t protocol;
+	uint16_t reserved;
+	uint8_t  pc_id[NET_ID_SIZE];
+	uint8_t  pk[NET_KEY_SIZE];	/* PKa */
+	char     name[NET_NAME_SIZE];
+} __attribute__((packed));
+
+struct net_pair_commit {
+	uint8_t  vita_id[NET_ID_SIZE];
+	uint8_t  pk[NET_KEY_SIZE];	/* PKb */
+	uint8_t  commit[NET_KEY_SIZE];	/* H(PKb | PKa | Nb) */
+} __attribute__((packed));
+
+struct net_pair_nonce {
+	uint8_t  nonce[NET_NONCE_SIZE];	/* Na (NONCE) or Nb (REVEAL) */
+} __attribute__((packed));
+
+struct net_pair_mac {
+	uint8_t  mac[NET_MAC_SIZE];	/* CONFIRM, DONE */
+} __attribute__((packed));
+
+enum net_pair_reason {
+	NET_PAIR_E_CODE = 1,		/* CONFIRM's MAC was wrong */
+	NET_PAIR_E_REFUSED,		/* circle on the Vita */
+	NET_PAIR_E_TIMEOUT,		/* NET_PAIR_TIMEOUT_US */
+	NET_PAIR_E_NOT_IDLE,		/* the idle screen isn't showing */
+	NET_PAIR_E_BUSY,		/* pairing with another PC */
+	NET_PAIR_E_CANCELLED,		/* PAIR_CANCEL, or the idle screen left */
+	NET_PAIR_E_PROTOCOL,		/* NET_PROTOCOL differs */
+	NET_PAIR_E_KEY,			/* a key no X25519 secret comes from */
+};
+
+struct net_pair_fail {
+	uint8_t  reason;		/* enum net_pair_reason */
+	uint8_t  reserved[3];
+} __attribute__((packed));
+
+struct net_hello {
+	uint16_t protocol;
+	uint16_t reserved;
+	uint8_t  pc_id[NET_ID_SIZE];
+	uint8_t  na[NET_NONCE_SIZE];
+} __attribute__((packed));
+
+enum net_hello_status {
+	NET_HS_OK = 0,			/* session open */
+	NET_HS_NOT_PAIRED,		/* no K for this pc_id: pair first */
+	NET_HS_BUSY,			/* casting with another PC */
+	NET_HS_PROTOCOL,		/* NET_PROTOCOL differs */
+};
+
+struct net_hello_ok {
+	uint16_t protocol;
+	uint8_t  status;		/* enum net_hello_status */
+	uint8_t  reserved;
+	uint32_t session;		/* never 0 */
+	uint8_t  vita_id[NET_ID_SIZE];
+	uint8_t  na[NET_NONCE_SIZE];	/* the HELLO's, echoed */
+	uint8_t  nb[NET_NONCE_SIZE];
+	struct cast_version version;	/* the app's and the plugin's */
+} __attribute__((packed));
+
 _Static_assert(sizeof(struct net_hdr) == NET_HDR_SIZE, "net_hdr size");
 _Static_assert(sizeof(struct net_frag) == NET_FRAG_SIZE, "net_frag size");
 _Static_assert(NET_PIECE_MAX == 1356, "net piece size");
@@ -174,5 +325,12 @@ _Static_assert(sizeof(struct net_pc_state) == 32, "net_pc_state size");
 _Static_assert(sizeof(struct net_report) == 140, "net_report size");
 _Static_assert(sizeof(struct net_input) == 96, "net_input size");
 _Static_assert(sizeof(struct net_report) <= NET_PAYLOAD_MAX, "net_report fits");
+_Static_assert(sizeof(struct net_probe) == 12, "net_probe size");
+_Static_assert(sizeof(struct net_announce) == 44, "net_announce size");
+_Static_assert(sizeof(struct net_pair_start) == 76, "net_pair_start size");
+_Static_assert(sizeof(struct net_pair_commit) == 72, "net_pair_commit size");
+_Static_assert(sizeof(struct net_pair_fail) == 4, "net_pair_fail size");
+_Static_assert(sizeof(struct net_hello) == 28, "net_hello size");
+_Static_assert(sizeof(struct net_hello_ok) == 112, "net_hello_ok size");
 
 #endif

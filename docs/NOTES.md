@@ -411,6 +411,14 @@ power save mode" (Settings > Power Save Settings) was **off**.
   30 s, 512 lacked 1, 211 lacked 2, 95 lacked 3, and 119 lacked 4 to 10. One parity
   datagram per picture wouldn't mend most of them; asking again for what is missing
   would, at the cost of one round trip (4 to 10 ms) for those pictures only.
+- **Wi-Fi power saving only costs when little is sent.** Turned on for one
+  test: with a packet every 20 ms, nothing changed (median 4.1 ms, 99 % within
+  29 ms); with one every 100 ms, 99 % came back within 90 ms and the slowest after
+  124, against 21 to 33 and 22 to 49 with it off (one run with it on, two off). The
+  radio sleeps between packets that come too seldom. A cast sends a picture every
+  17 ms and the controls come back every few ms, so it should stay awake; only the
+  quiet moments (before a cast, the idle screen) would answer slower. The 8 Mbit/s
+  stream, paced, lost 3.2 % with it on, within what it loses with it off.
 - **Ports:** an app can bind UDP ports 1337 to 30000; from 40000 up the Vita
   refuses (0x8041010D, permission denied).
 

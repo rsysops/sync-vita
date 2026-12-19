@@ -210,10 +210,12 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   `watch` and an x264 cast together can starve the PC's CPU (the sound crackles, the picture falls
   behind): `cast start` and `watch start` warn; stop `watch` when you don't
   need it, or use `--encoder vaapi`.
-- **Sound:** while the screen is cast, the PC has one more sound output,
-  "PSVita": whatever plays on it comes out of the Vita, on its speaker,
-  headphones or Bluetooth headset. `--default-sink` makes it the default
-  output until `cast stop`. `--also-local` sends the PC's own output
+- **Sound:** while the screen is cast, the PC's sound comes out of the Vita
+  instead, on its speaker, headphones or Bluetooth headset. The PC has one more
+  sound output for that, "PSVita", which is the default until `cast stop`; then
+  yours comes back. You can pick another output during the cast: it stays.
+  With `--no-default-sink`, the PC keeps its sound, and only the programs you
+  send to "PSVita" are heard on the Vita. `--also-local` sends the PC's own output
   instead, which keeps playing on the PC: everything you hear on the PC
   also comes out of the Vita, about 0.1 s later (in the same room, put
   headphones on one of them). The PC's volume and mute don't reach the

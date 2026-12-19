@@ -761,9 +761,8 @@ Commits: 31971b9, ac3b73c, 7cea219, d5cfe4e.
 
 - **Do:** `cast start --map desktop` (the profile from
   `src/linux/cast-map.example.conf`), with `watch` stopped (both at once
-  starve the PC's CPU: the sound crackles); the user sends the player's
-  sound to the "PSVita" output (it isn't the default without
-  `--default-sink`) and plays a video on the PC,
+  starve the PC's CPU: the sound crackles); the user plays a video on the PC
+  (its sound goes to the Vita by itself),
   then uses the Vita: taps, drags, a long press, the right stick, the left
   stick, L and R.
 - **Pass:** the picture is smooth and the sound clean and in step (on the

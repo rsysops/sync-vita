@@ -42,7 +42,7 @@ mouse and keyboard, 159+ for the sticks as a mouse; VitaSync Cast app
 running):
   vitactl.py cast start [SOURCE] [--usb | --wifi | --vita IP] [--fps N]
                        [--bitrate 8M] [--encoder x264|vaapi]
-                       [--qp N] [--no-sound] [--default-sink | --also-local]
+                       [--qp N] [--no-sound] [--no-default-sink | --also-local]
                        [--av-offset MS] [--map PROFILE|FILE] [--kbd-layout fr|us]
                        [--pick-screen]
                                        Over USB when the Vita is on its cable
@@ -62,12 +62,12 @@ running):
                                        Over Wi-Fi, x264 goes on after a lost
                                        picture (a few wrong blocks for 0.2 s)
                                        where vaapi waits for a keyframe.
-                                       Screen sound: what plays on the "PSVita"
-                                       output, there while casting;
-                                       --default-sink makes it the default until
-                                       cast stop. --also-local: the PC's own
-                                       output instead, which keeps playing on
-                                       the PC (the Vita ~0.1 s later).
+                                       Screen sound: on the Vita instead of the
+                                       PC, until cast stop (the "PSVita" output
+                                       becomes the PC's default).
+                                       --also-local: on both (the Vita ~0.1 s
+                                       later). --no-default-sink: only what you
+                                       send to the "PSVita" output.
                                        --av-offset: sound held back
                                        on the Vita (default 80 ms; for a file
                                        or the test pattern 30, or 160 over
@@ -4894,12 +4894,17 @@ def cast_run(opts):
     try:
         if sound_cmd and not also_local:
             cast_sink_unload_stale()
+            # Read first: the sound server may remember PSVita as the default
+            # (a cast that was killed) and pick it as soon as it's there.
+            before = pactl("get-default-sink")
             sink_module = pactl("load-module", "module-null-sink", f"sink_name={CAST_SINK}",
                                 "sink_properties=device.description=PSVita")
             print(f"sound output PSVita: module {sink_module}", flush=True)
+            old_default = before if before != CAST_SINK else None
             if opts["default_sink"]:
-                old_default = pactl("get-default-sink")
                 pactl("set-default-sink", CAST_SINK)
+            elif old_default:
+                pactl("set-default-sink", old_default)
         elif sound and also_local:
             print("sound: the PC's default output (also playing on the PC)", flush=True)
         if grab:
@@ -5097,9 +5102,11 @@ def cast_run(opts):
         except (OSError, subprocess.TimeoutExpired):
             pass
         # After ffmpeg: what plays on PSVita moves back to the default output.
+        # Unless another output was chosen during the cast: that one stays.
         if old_default:
             try:
-                pactl("set-default-sink", old_default)
+                if pactl("get-default-sink") == CAST_SINK:
+                    pactl("set-default-sink", old_default)
             except (VitaError, OSError, subprocess.TimeoutExpired) as e:
                 print(e, flush=True)
         if sink_module:
@@ -5154,9 +5161,9 @@ def wait_screen(proc):
 
 def cmd_cast_start(args):
     opts = {"source": None, "fps": 60, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
-            "sound": True, "default_sink": False, "also_local": False,
+            "sound": True, "default_sink": True, "also_local": False,
             "av_offset": None}
-    map_spec = kbd_layout = None
+    map_spec = kbd_layout = sink_option = None
     pick = False
     link = vita_ip = None
     it = iter(args)
@@ -5185,8 +5192,9 @@ def cmd_cast_start(args):
             opts["sound"] = False
         elif a == "--pick-screen":
             pick = True
-        elif a == "--default-sink":
-            opts["default_sink"] = True
+        elif a in ("--default-sink", "--no-default-sink"):  # the first: the default by now
+            sink_option = a
+            opts["default_sink"] = a == "--default-sink"
         elif a == "--also-local":
             opts["also_local"] = True
         elif a == "--av-offset":
@@ -5215,9 +5223,9 @@ def cmd_cast_start(args):
     if pick and not wayland:
         raise VitaError("--pick-screen: only for the screen of a Wayland session")
     if opts["also_local"]:
-        if opts["default_sink"]:
-            raise VitaError("--also-local and --default-sink: one or the other (the PC's own "
-                            "output, or the PSVita output as the default)")
+        if sink_option:
+            raise VitaError(f"--also-local and {sink_option}: one or the other (the PC's own "
+                            "output, or the PSVita output)")
         if not opts["sound"]:
             raise VitaError("--also-local and --no-sound: one or the other")
         if source == "test" or (source and os.path.exists(source)):
@@ -5315,7 +5323,8 @@ def cmd_cast_start(args):
     sound = "no sound" if not opts["sound"] else (
         "with its sound" if source == "test" or (source and os.path.exists(source)) else
         "sound from the PC's output (also playing on the PC)" if opts["also_local"] else
-        "sound from the PSVita output" + (" (now the default)" if opts["default_sink"] else ""))
+        "sound on the Vita instead of the PC (--also-local: on both)" if opts["default_sink"] else
+        "sound from the PSVita output")
     where = (f"over Wi-Fi to the Vita at {opts['vita']}" if opts["link"] == "wifi"
              else "over USB")
     print(f"casting {source or 'the screen'} {where} at {fps} fps, {quality} ({encoder}), {sound}, "
@@ -6433,7 +6442,7 @@ def run_command(argv):
             raise VitaError("usage: cast start [--test | FILE | WxH+X+Y] [--usb | --wifi | "
                             "--vita IP] [--fps N] "
                             "[--bitrate 8M] [--encoder x264|vaapi] [--qp N] [--no-sound] "
-                            "[--default-sink | --also-local] [--av-offset MS] "
+                            "[--no-default-sink | --also-local] [--av-offset MS] "
                             "[--map PROFILE|FILE] "
                             "[--kbd-layout fr|us] | "
                             "cast stop | cast pair [--vita IP | --list] | "

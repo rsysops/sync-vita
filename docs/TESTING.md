@@ -1261,8 +1261,9 @@ PC, with casts made up for it.
 - **Pass:** no label with Off, a wider one with Detail than with Short; the PC's part is in
   `status`; nothing reaches the PC while the menu shows.
 - **By hand, after a change to the figures** (shots, semi): with the `TIMING=1` app,
-  `testing/loop_latency.py --screen` while the label shows. The label reads lower, by what
-  it doesn't count ([PERFORMANCE.md](PERFORMANCE.md#the-label-on-the-vita)). With the PC
+  `vitactl.py cast measure`, then `testing/loop_latency.py --screen` while the label shows.
+  The two should agree to about 10 ms ([PERFORMANCE.md](PERFORMANCE.md#the-label-on-the-vita)); the
+  loop also counts the button's way back, 3 to 4 ms. With the PC
   loaded, it goes up, then comes back. Over Wi-Fi, the transfer is longer. The setting is
   still there after the app is quit and opened.
 - **Record:** the runner's line; the label's figures next to `loop_latency.py`'s.

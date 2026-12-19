@@ -55,20 +55,30 @@ to 960x544 before them. The time there and back also includes a button's signal 
 ### The label on the Vita
 
 The app's menu can show the frames a second and the delay over the picture (**FPS and
-latency**), each second, averaged over it:
+latency**), twice a second, averaged over the last second:
 
 | part | from | to |
 |---|---|---|
-| PC | the grab of the screen | the encoded picture leaves |
+| PC | a change on the PC's screen | the encoded picture leaves |
 | Transfer | there | the whole picture is in the app |
 | Vita | there | the display's refresh that shows it |
 
-It reads **lower than the real delay**. It can't see what happens before the grab: the
-desktop drawing its picture, then the wait for the next grab. On the laptop (X11, 1080p)
-that's about 25 ms: 68 to 83 ms on the label, 100 there and back (2026-12-19, capturing the
-Vita's screen meanwhile). With pictures made by the test, which skip that, 62 to 71 against
-71. Under Wayland, the desktop's own copy of the screen comes before the grab too; an
-earlier test puts that at about 30 ms at 4K. The transfer is only good
+The PC's part is the sum of three:
+
+- **The desktop** drawing the change, up to where a grab can see it. Only
+  `vitactl.py cast measure` can tell: it flashes a small square in the corner of the screen
+  and looks for it in the grabbed pictures, 30 times. The result is kept for that screen (its
+  size, X11 or Wayland), and counts as 0 until then. `status` says if it's missing.
+- **The wait for the next grab:** half a frame on average, 8 ms at 60 fps.
+- **From the grab to the send,** timed on every picture.
+
+| `cast measure`, 2026-12-19 | change to grab, the wait included | from one run to the next |
+|---|---|---|
+| laptop, X11, 1080p | 16 ms | 13 to 26 |
+| desktop, Wayland, 4K | 31 ms | 31 to 32 |
+
+On the laptop it depends on how the grabs fall against the screen's refresh, which changes
+with each cast: the label can be 10 ms off there. The transfer is only good
 to a few ms: the two clocks aren't set to each other, so the fastest picture is taken to
 have had the shortest trip (1 ms by USB, half the best round trip over Wi-Fi).
 

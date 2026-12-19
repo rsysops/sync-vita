@@ -28,7 +28,7 @@
  *           comes back through vsc_select and struct cast_stats; the PC
  *           then sends INPUT_MAP, and PROFILES again with its answer.
  *   PC_DELAY  how long the PC's own part of the picture's lag took over the
- *           last second (struct cast_pc_delay), each second of a cast of the
+ *           last second (struct cast_pc_delay), twice a second in a cast of the
  *           screen, for the label of the menu's "FPS and latency". Never
  *           sent again: the next one replaces it.
  * KEYMAP and the KEYBOARD target concern only the app and vitactl.py: the
@@ -105,7 +105,7 @@ struct cast_config {
 	uint32_t reserved[4];
 } __attribute__((packed));
 
-/* From the grab of the PC's screen to the send, on average. The pts_us of a
+/* From a change on the PC's screen to the send, on average. The pts_us of a
  * VIDEO message is that send. */
 struct cast_pc_delay {
 	uint32_t tenth_ms;

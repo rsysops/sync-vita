@@ -198,6 +198,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
 ./src/linux/vitactl.py cast start 1280x720+0+0   # an area, WxH+X+Y (X11 only)
 ./src/linux/vitactl.py cast start movie.mkv      # a video file, with its sound, in a loop
 ./src/linux/vitactl.py cast start --test         # a test pattern, beeping every second
+./src/linux/vitactl.py cast measure              # once: how long the desktop takes to draw
 ./src/linux/vitactl.py cast stop
 ```
 
@@ -286,9 +287,11 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   **FPS and latency**, in the same menu, shows a label at the top right of the
   picture; the Vita keeps the choice. **Short** is the frames shown a second on
   the Vita, then the delay in ms: `60|105`. **Detail** splits the delay into the
-  PC's part, the transfer and the Vita's: `60|40:5:60`. `>` or `?` means that
+  PC's part, the transfer and the Vita's: `60|40:5:60`. Run `cast measure` once
+  for each screen you cast (10 s, a small square flashes in its corner), so that
+  the PC's part counts the time your desktop takes to draw. `>` or `?` means that
   the PC's part isn't known: a file or the test pattern is cast, or ffmpeg is
-  older than 6.1. [What it doesn't count](docs/PERFORMANCE.md#the-label-on-the-vita).
+  older than 6.1. [How it's measured](docs/PERFORMANCE.md#the-label-on-the-vita).
 
   Key names are Linux's (`KEY_ESC`, `KEY_LEFTALT+KEY_TAB`), so they name
   places on a **US keyboard**: on AZERTY, `KEY_Q` types "a". Esc, Enter, Tab,

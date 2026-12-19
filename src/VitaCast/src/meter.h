@@ -9,17 +9,16 @@
  * testing/meter_test.py runs it on the PC.
  *
  * Each picture's lag has three parts:
- *   the PC's      from the grab of its screen to the send; vitactl.py times
- *                 it and sends it each second (CAST_MSG_PC_DELAY);
+ *   the PC's      from a change on its screen to the send; vitactl.py times
+ *                 it and sends it twice a second (CAST_MSG_PC_DELAY);
  *   the transfer  from the send to the whole picture in the app. The two
  *                 clocks don't know each other: the fastest arrival is the
  *                 reference, and counts as the link's shortest trip;
- *   the Vita's    from there to the vblank that shows it.
- * What happens on the PC before the grab isn't in it. */
+ *   the Vita's    from there to the vblank that shows it. */
 
 enum meter_mode { METER_OFF, METER_SHORT, METER_DETAIL, METER_MODES };
 
-#define METER_PERIOD_US	(1000 * 1000)	/* the label changes this often */
+#define METER_PERIOD_US	(500 * 1000)	/* the label changes this often, and covers two */
 #define METER_PC_US	(3 * 1000 * 1000)	/* the PC's part is too old after this */
 #define METER_TEXT	24
 

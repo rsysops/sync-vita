@@ -34,8 +34,11 @@ static int64_t ref;		/* the Vita's clock less the PC's, and the shortest trip */
 static uint64_t ref_at;		/* until when it gave way */
 
 static uint64_t period_at;	/* 0: no picture yet */
-static unsigned int pictures, timed;
-static uint64_t sum_transfer, sum_vita;
+static struct period {
+	uint64_t us;		/* 0: not over */
+	unsigned int pictures, timed;
+	uint64_t transfer, vita;	/* sums over the timed ones */
+} cur, before;			/* this one, and the one before it */
 static struct {			/* the last one set: counted once it's seen */
 	int set, timed;
 	unsigned int transfer, vita;
@@ -44,7 +47,7 @@ static struct {			/* the last one set: counted once it's seen */
 static uint32_t pc_seen;	/* pc_count when it last changed */
 static uint64_t pc_at;
 
-static struct {			/* the last period's, for the label */
+static struct {			/* the last two periods', for the label */
 	int valid, pc_known;
 	unsigned int fps, pc, transfer, vita;
 } out;
@@ -70,8 +73,8 @@ static void restart(void)
 {
 	have_ref = 0;
 	period_at = 0;
-	pictures = timed = 0;
-	sum_transfer = sum_vita = 0;
+	memset(&cur, 0, sizeof(cur));
+	memset(&before, 0, sizeof(before));
 	last.set = 0;
 	pc_at = 0;
 	pc_seen = pc_count;	/* the PC's part before this is another cast's */
@@ -111,19 +114,22 @@ static unsigned int ms(uint64_t us)
 
 static void end_period(uint64_t now)
 {
-	uint64_t us = now - period_at;
+	unsigned int timed = cur.timed + before.timed;
+	uint64_t us;
 
-	out.valid = timed > 0;
-	out.fps = (unsigned int)((pictures * 1000000ull + us / 2) / us);
+	cur.us = now - period_at;
+	us = cur.us + before.us;
+	out.valid = before.us && timed;
+	out.fps = (unsigned int)(((cur.pictures + before.pictures) * 1000000ull + us / 2) / us);
 	if (timed) {
-		out.transfer = ms(sum_transfer / timed);
-		out.vita = ms(sum_vita / timed);
+		out.transfer = ms((cur.transfer + before.transfer) / timed);
+		out.vita = ms((cur.vita + before.vita) / timed);
 	}
 	out.pc_known = pc_at && now - pc_at < METER_PC_US;
 	out.pc = (pc_tenths + 5) / 10;
 	period_at = now;
-	pictures = timed = 0;
-	sum_transfer = sum_vita = 0;
+	before = cur;
+	memset(&cur, 0, sizeof(cur));
 }
 
 void meter_shown(uint64_t pts, uint64_t now_us, uint64_t shown_us, int replaced)
@@ -135,11 +141,11 @@ void meter_shown(uint64_t pts, uint64_t now_us, uint64_t shown_us, int replaced)
 	if (!period_at)
 		period_at = now_us;
 	if (last.set && !replaced) {
-		pictures++;
+		cur.pictures++;
 		if (last.timed) {
-			timed++;
-			sum_transfer += last.transfer;
-			sum_vita += last.vita;
+			cur.timed++;
+			cur.transfer += last.transfer;
+			cur.vita += last.vita;
 		}
 	}
 	if (now_us - period_at >= METER_PERIOD_US)

@@ -94,6 +94,10 @@ running):
   vitactl.py map learn [PROFILE]       press a Vita control, then the key or mouse
                                        button it should be (cast running)
   vitactl.py map edit [PROFILE]        the same in a window (GTK 3)
+  vitactl.py cast measure              how long the desktop takes to show a change
+                                       (10 s, once for each screen): the delay
+                                       shown on the Vita (START + SELECT, "FPS
+                                       and latency") then counts it
   vitactl.py cast --bench [SECONDS]    measure the link to the Vita (default 10 s)
 
   The map file is ~/.config/vitasync/cast-map.conf: [default], then profiles
@@ -180,6 +184,7 @@ import hmac
 import json
 import math
 import os
+import random
 import re
 import select
 import shlex
@@ -3674,28 +3679,29 @@ KEY_SHIFTS = 3          # shifts of 0, 1 and 2 times that, in turn: under a fram
 
 
 class PcDelay:
-    """The PC's own part of the picture's lag, for the Vita's label: from the
-    grab of the screen to the send. One line or record says when picture N
+    """The PC's own part of the picture's lag, for the Vita's label: from a
+    change on the screen to the send. One line or record says when picture N
     was grabbed, and the Nth access unit out is that picture (there is one for
     each: -fps_mode passthrough). On X11 ffmpeg says it (cast_ffmpeg_cmd's
     times_fd: the pictures' input timestamps, which -copyts leaves on the wall
-    clock), under Wayland wayland_grab.py does."""
+    clock), under Wayland wayland_grab.py does. before_ms: what comes before
+    the grab, the same for every picture (desktop_delay)."""
 
-    PERIOD_S = 1.0
+    PERIOD_S = 0.5      # a message this often, the average of the last two
     MAX_S = 2.0         # more than that isn't a lag, but a clock that was set
 
-    def __init__(self, fd, records):
-        self.fd, self.records = fd, records
+    def __init__(self, fd, records, before_ms=0.0):
+        self.fd, self.records, self.before_ms = fd, records, before_ms
         os.set_blocking(fd, False)
         self.buf, self.grabbed = b"", {}
         self.n = 0              # access units so far
-        self.delays = []
+        self.delays, self.older = [], []
         self.next_at = None
-        self.ms = self.ms_at = None     # the last period's
+        self.ms = self.ms_at = None     # the last message's, without before_ms
 
-    def _read(self):
-        """Picture numbers and the time.time() of their grab (None: an old
-        picture sent again)."""
+    def read(self):
+        """Fills .grabbed: {picture's number: time.time() of its grab}, 0 for
+        an old picture sent again."""
         while True:
             try:
                 chunk = os.read(self.fd, 1 << 16)
@@ -3720,34 +3726,244 @@ class PcDelay:
             except ValueError:
                 pass            # no timestamp
 
-    def sent(self):
-        """The next access unit is about to go. Its picture's time is already
-        there: it's written before the picture is."""
-        self._read()
+    def next(self):
+        """When the next picture out was grabbed, None if that isn't known.
+        Its time is already there: it's written before the picture is."""
+        self.read()
         at = self.grabbed.get(self.n)
         for n in [n for n in self.grabbed if n <= self.n]:
             del self.grabbed[n]
         self.n += 1
+        return at
+
+    def sent(self):
+        """The next access unit is about to go."""
+        at = self.next()
         delay = time.time() - at if at else -1
         if 0 < delay < self.MAX_S:
             self.delays.append(delay)
 
     def message(self, now):
-        """Each second, the PC_DELAY message's payload, if there is one."""
+        """Twice a second, the PC_DELAY message's payload, if there is one."""
         if self.next_at is None:
             self.next_at = now + self.PERIOD_S
         if now < self.next_at:
             return None
         self.next_at = now + self.PERIOD_S
-        if not self.delays:
+        both = self.older + self.delays
+        self.older, self.delays = self.delays, []
+        if not both:
             return None
-        self.ms = sum(self.delays) / len(self.delays) * 1000
+        self.ms = sum(both) / len(both) * 1000
         self.ms_at = now
-        self.delays = []
-        return struct.pack("<I", round(self.ms * 10))
+        return struct.pack("<I", round((self.ms + self.before_ms) * 10))
 
     def state(self, now):
         return round(self.ms, 1) if self.ms_at and now - self.ms_at < 3 else None
+
+
+# What comes before the grab: the desktop drawing the change (and, under
+# Wayland, handing its picture over), then the wait for the next grab, half a
+# picture's time on average. The desktop's share takes a square flashing on
+# the screen to be measured, so `cast measure` does it once, and the casts of
+# the same screen add it.
+
+class Square:
+    """A small square in the top left corner of the PC's screen (X11, or
+    Xwayland), black or white. Above everything, and it takes no focus."""
+
+    def __init__(self):
+        import ctypes
+        try:
+            x = self.x = ctypes.CDLL("libX11.so.6")
+        except OSError as e:
+            raise VitaError(f"cast measure: {e}")
+        ptr, ulong, num = ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int
+        uint = ctypes.c_uint
+
+        class Attributes(ctypes.Structure):     # XSetWindowAttributes
+            _fields_ = [("pixmaps", ulong * 4), ("gravity", num * 3), ("planes", ulong * 2),
+                        ("save_under", num), ("masks", ctypes.c_long * 2),
+                        ("override_redirect", num), ("colormap", ulong), ("cursor", ulong)]
+        for name, res, args in (
+                ("XOpenDisplay", ptr, [ctypes.c_char_p]),
+                ("XDefaultRootWindow", ulong, [ptr]),
+                ("XDisplayWidth", num, [ptr, num]),
+                ("XDisplayHeight", num, [ptr, num]),
+                ("XCreateSimpleWindow", ulong,
+                 [ptr, ulong, num, num, uint, uint, uint, ulong, ulong]),
+                ("XChangeWindowAttributes", num, [ptr, ulong, ulong, ptr]),
+                ("XSetWindowBackground", num, [ptr, ulong, ulong]),
+                ("XClearWindow", num, [ptr, ulong]),
+                ("XMapRaised", num, [ptr, ulong]),
+                ("XSync", num, [ptr, num]),
+                ("XCloseDisplay", num, [ptr])):
+            f = getattr(x, name)
+            f.restype, f.argtypes = res, args
+        self.d = d = x.XOpenDisplay(None)
+        if not d:
+            raise VitaError("cast measure: no X11 display (nor Xwayland)")
+        self.w, self.h = x.XDisplayWidth(d, 0), x.XDisplayHeight(d, 0)
+        self.side = max(32, round(64 * self.w / CAST_W))
+        self.win = x.XCreateSimpleWindow(d, x.XDefaultRootWindow(d), 0, 0, self.side, self.side,
+                                         0, 0, 0)
+        a = Attributes(override_redirect=1)
+        x.XChangeWindowAttributes(d, self.win, 1 << 9, ctypes.byref(a))
+        x.XMapRaised(d, self.win)
+        x.XSync(d, 0)
+
+    def show(self, white):
+        """Returns the time.time() of the change."""
+        at = time.time()
+        self.x.XSetWindowBackground(self.d, self.win, 0xFFFFFF if white else 0)
+        self.x.XClearWindow(self.d, self.win)
+        self.x.XSync(self.d, 0)
+        return at
+
+    def close(self):
+        self.x.XCloseDisplay(self.d)
+
+
+def x11_screen():
+    """The X11 screen as `cast measure` names it, None if it can't tell."""
+    try:
+        import ctypes
+        x = ctypes.CDLL("libX11.so.6")
+        x.XOpenDisplay.restype, x.XOpenDisplay.argtypes = ctypes.c_void_p, [ctypes.c_char_p]
+        for f in (x.XDisplayWidth, x.XDisplayHeight):
+            f.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        x.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        d = x.XOpenDisplay(None)
+        if not d:
+            return None
+        name = f"x11 {x.XDisplayWidth(d, 0)}x{x.XDisplayHeight(d, 0)}"
+        x.XCloseDisplay(d)
+        return name
+    except (OSError, AttributeError):
+        return None
+
+
+def desktop_delay(screen):
+    """The desktop's share on that screen, in ms, as `cast measure` kept it;
+    None if it wasn't measured there."""
+    kept = cast_kept_read().get("desktop_delay")
+    ms = kept.get(screen) if isinstance(kept, dict) and screen else None
+    return ms if isinstance(ms, (int, float)) and 0 <= ms < 500 else None
+
+
+def match_flips(flips, pictures, within_s=0.5):
+    """The delay (s) from each flip, (time, white), to the grab of the first
+    picture that shows it; pictures: (time of the grab, 0 if unknown, white).
+    A flip that no picture shows before the next one is left out."""
+    out = []
+    ends = [at for at, _ in flips[1:]] + [float("inf")]
+    for (at, white), end in zip(flips, ends):
+        end = min(end, at + within_s)
+        seen = [got for got, shown in pictures if at < got < end and shown == white]
+        if seen:
+            out.append(min(seen) - at)
+    return out
+
+
+def cmd_cast_measure():
+    """cast measure: the desktop's share of the lag, for the Vita's label."""
+    if cast_pid():
+        raise VitaError("a cast is running: vitactl.py cast stop first")
+    if not ffmpeg_takes_key_requests():
+        raise VitaError("cast measure: the Vita only shows the PC's part with ffmpeg 6.1 or newer")
+    fps, count = 60, 30
+    grab = proc = square = times_w = flasher = None
+    pictures, flips, over = [], [], threading.Event()
+    try:
+        if on_wayland():
+            print("choose the screen you cast if your desktop asks", flush=True)
+            grab = WaylandGrab(fps)
+            ready = grab.wait_ready()
+            screen = f"wayland {ready}"
+        square = Square()
+        if grab:
+            times, fd = PcDelay(grab.times, records=True), grab.video
+            size = CAST_W * CAST_H * 3 // 2     # I420
+            # The square's middle in the scaled picture, past the bars. Xwayland
+            # may count in other pixels than the screen's: only shapes compare.
+            w, h = map(int, ready.split()[0].split("x"))
+            scale = min(CAST_W / w, CAST_H / h)
+            half = w * scale * square.side / square.w / 2
+            x = round((CAST_W - w * scale) / 2 + half)
+            y = round((CAST_H - h * scale) / 2 + half)
+            middle = slice(y * CAST_W + x - 8, y * CAST_W + x + 8)
+        else:
+            screen = f"x11 {square.w}x{square.h}"
+            times_r, times_w = os.pipe()
+            times, size = PcDelay(times_r, records=False), square.side ** 2
+            mid = square.side // 2 * square.side + square.side // 2
+            middle = slice(mid - 8, mid + 8)
+            # The whole screen, as a cast does, then the square alone.
+            proc = subprocess.Popen(
+                ["ffmpeg", "-copyts", "-nostdin", "-v", "error", "-thread_queue_size", "64",
+                 "-f", "x11grab", "-framerate", str(fps), "-draw_mouse", "0",
+                 "-i", os.environ.get("DISPLAY", ":0"), "-map", "0:v:0",
+                 "-vf", f"crop={square.side}:{square.side}:0:0,format=gray",
+                 "-fps_mode", "passthrough", "-enc_time_base", "1:1000000",
+                 "-c:v", "rawvideo", "-threads", "1",
+                 "-stats_enc_post", f"pipe:{times_w}", "-stats_enc_post_fmt", "{n} {ptsi} {tbi}",
+                 "-flush_packets", "1", "-f", "rawvideo", "pipe:1"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, pass_fds=(times_w,))
+            os.close(times_w)
+            times_w = None
+            fd = proc.stdout.fileno()
+
+        def flash():
+            over.wait(1)
+            for i in range(count):
+                if over.is_set():
+                    return
+                flips.append((square.show(i % 2 == 0), i % 2 == 0))
+                over.wait(random.uniform(0.2, 0.35))
+            over.set()
+
+        print(f"a small square flashes in the top left corner of the screen for "
+              f"{count * 0.275 + 1:.0f} s: leave it uncovered", flush=True)
+        flasher = threading.Thread(target=flash, daemon=True)
+        flasher.start()
+        buf = bytearray()
+        while not over.is_set():
+            if not select.select([fd], [], [], 0.25)[0]:
+                continue
+            chunk = os.read(fd, size - len(buf))
+            if not chunk:
+                raise VitaError("cast measure: the screen's pictures stopped")
+            buf += chunk
+            if len(buf) == size:
+                luma = buf[middle]
+                pictures.append((times.next() or 0, sum(luma) > 125 * len(luma)))
+                buf.clear()
+    finally:
+        over.set()
+        if flasher:
+            flasher.join()
+        if proc:
+            proc.kill()
+            proc.wait()
+            os.close(times.fd)
+        if times_w is not None:
+            os.close(times_w)
+        if grab:
+            grab.stop()
+        if square:
+            square.close()
+    found = sorted(match_flips(flips, pictures))
+    if len(found) < count * 2 // 3:
+        raise VitaError(f"cast measure: the square was seen {len(found)} times of {count} in the "
+                        "cast's picture. It has to be uncovered, on the screen that is cast")
+    total = found[len(found) // 2] * 1000
+    ms = round(max(0.0, total - 500 / fps), 1)
+    kept = cast_kept_read().get("desktop_delay")
+    cast_kept_write(desktop_delay={**(kept if isinstance(kept, dict) else {}), screen: ms})
+    print(f"from a change on the screen to its grab: {total:.0f} ms (median of {len(found)}; "
+          f"{found[len(found) // 10] * 1000:.0f} to {found[-1 - len(found) // 10] * 1000:.0f}), "
+          f"of which the wait for the next picture {500 / fps:.0f}")
+    print(f"kept for {screen}: the next casts add it to the delay shown on the Vita")
 
 
 def cast_refresh_cycle(opts):
@@ -4978,11 +5194,14 @@ def cast_run(opts):
     # an ffmpeg that has a picture out for each one in (6.1 and newer).
     pc_delay = times_w = None
     if screen and key_requests:
+        desktop_ms = desktop_delay(f"wayland {ready}" if grab else x11_screen())
+        before_ms = 500 / fps + (desktop_ms or 0)
         if grab:
-            pc_delay = PcDelay(grab.times, records=True)
+            pc_delay = PcDelay(grab.times, True, before_ms)
         else:
             times_r, times_w = os.pipe()
-            pc_delay = PcDelay(times_r, records=False)
+            pc_delay = PcDelay(times_r, False, before_ms)
+        print(f"the desktop's share of the lag: {desktop_ms} ms", flush=True)
     cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, None if screen else afd_w,
                           key_requests, grab.video if grab else None, refresh,
                           opts.get("delay_ms", 0), times_w)
@@ -5185,7 +5404,8 @@ def cast_run(opts):
                                    "map": cur_map, "versions": versions,
                                    "ds4": ds4.state(), "key_requests": asker.state(),
                                    "lost_ms": lost_ms,
-                                   "pc_delay_ms": pc_delay.state(now) if pc_delay else None})
+                                   "pc_delay_ms": pc_delay.state(now) if pc_delay else None,
+                                   "desktop_ms": desktop_ms if pc_delay else None})
                         tmp = state_file("cast.json.tmp")
                         with open(tmp, "w") as f:
                             json.dump(st, f)
@@ -5581,7 +5801,12 @@ def print_cast_state():
           f", decode avg {a['decode_avg_us'] / 1000:.1f} ms max {a['decode_max_us'] / 1000:.1f} ms"
           f", {a['au_queued']} waiting")
     if st.get("pc_delay_ms") is not None:
-        print(f"        PC: {st['pc_delay_ms']:.0f} ms from the grab of the screen to the send")
+        wait, desktop = 500 / st["fps"], st.get("desktop_ms")
+        print(f"        PC: {st['pc_delay_ms'] + wait + (desktop or 0):.0f} ms: "
+              + ("the desktop's share not measured (vitactl.py cast measure)" if desktop is None
+                 else f"the desktop {desktop:.0f}")
+              + f", the wait for the grab {wait:.0f}, from there to the send "
+              f"{st['pc_delay_ms']:.0f}")
     if st.get("sound"):
         origin = ("from the PC's output, also playing there; " if st.get("also_local") else
                   "from the PSVita output; " if st.get("sink") else "")
@@ -6639,6 +6864,8 @@ def run_command(argv):
             cmd_cast_pair(args[1:])
         elif sub == "unpair":
             cmd_cast_unpair(args[1:])
+        elif sub == "measure" and len(args) == 1:
+            cmd_cast_measure()
         elif sub == "_run" and len(args) == 2:
             cast_run(json.loads(args[1]))
         elif sub == "_drop" and len(args) == 1:
@@ -6653,7 +6880,7 @@ def run_command(argv):
                             "cast stop | cast pair [--vita IP | --list] | "
                             "cast unpair VITA_ID|IP|--all | "
                             "cast map PROFILE|FILE | cast map --show [PROFILE|FILE] | "
-                            "cast --bench [SECONDS]")
+                            "cast measure | cast --bench [SECONDS]")
         return
     if cmd == "map":
         sub = args[0] if args else ""

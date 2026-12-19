@@ -4,17 +4,23 @@
 meter_test.py [PICTURE.ppm]
 
 Compiles the app's src/VitaCast/src/meter.c with gcc, feeds it casts made up
-here, whose lag is known, and reads the label. With PICTURE, saves it as the
+here, whose lag is known, and reads the label. Then vitactl.py's side: the PC's
+part, and what `cast measure` makes of the pictures it sees. With PICTURE, saves it as the
 Vita draws it, over a plain background. Exit status 0 when every case passes.
 """
 import ctypes
 import os
 import random
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.join(ROOT, "src", "linux"))
+import vitactl as v  # noqa: E402
+
 W, H = 960, 544
 OFF, SHORT, DETAIL = range(3)
 FRAME = 1_000_000 / 60
@@ -41,7 +47,7 @@ class Cast:
         self.t, self.start, self.fresh, self.n = float(at), at, 1, 0
 
     def run(self, seconds, transfer, vita=60_000, pc=None, every=FRAME):
-        """pc: the PC's part in ms, sent each second."""
+        """pc: the PC's part in ms, sent twice a second."""
         for _ in range(round(seconds * 1e6 / every)):
             sent = self.t
             here = sent + transfer(self.n)
@@ -52,7 +58,7 @@ class Cast:
                                    self.fresh)
             self.fresh = 0
             self.lib.meter_taken(slot, U64(Cast.pts))
-            if pc is not None and self.n % 60 == 0:
+            if pc is not None and self.n % 30 == 0:
                 self.lib.meter_pc_delay(round(pc * 10))
             self.lib.meter_shown(U64(Cast.pts), U64(round(here + vita - 10_000)),
                                  U64(round(here + vita)), 0)
@@ -76,7 +82,7 @@ def same(_):
 
 
 def case_text(lib):
-    c = Cast(lib).run(0.5, same, pc=40)
+    c = Cast(lib).run(0.9, same, pc=40)
     assert c.text() == c.text(SHORT) == "", "nothing in the first second"
     c.run(3, same, pc=40)
     assert (c.text(OFF), c.text(SHORT), c.text()) == ("", "60|101", "60|40:1:60"), c.text()
@@ -104,6 +110,19 @@ def case_slower_transfer(lib):
     assert c.parts() == [60, 40, 21, 60], c.text()
     c.run(3, same, pc=55)
     assert c.parts() == [60, 55, 1, 60], c.text()
+
+
+def case_refresh(lib):
+    """Twice a second, over the last second."""
+    c = Cast(lib).run(3.1, same, pc=40)
+    seen = []
+    for _ in range(60):
+        c.run(FRAME / 1e6, lambda n: 21_000, pc=40)
+        if not seen or c.parts()[2] != seen[-1]:
+            seen.append(c.parts()[2])
+    c.run(0.5, lambda n: 21_000, pc=40)
+    seen.append(c.parts()[2])
+    assert len(seen) == 4 and seen[0] == 1 and seen == sorted(seen) and seen[-1] == 21, seen
 
 
 def case_jitter(lib):
@@ -136,6 +155,46 @@ def case_replaced(lib):
         at = round(c.t + i * FRAME / 2)
         lib.meter_shown(U64(Cast.pts - 1), U64(at), U64(at + 10_000), i % 2)
     assert 59 <= int(c.text().split("|")[0]) <= 61, c.text()
+
+
+def case_pc_part(_):
+    """Twice a second, over the last second, with what comes before the grab."""
+    for records in (True, False):
+        r, w = os.pipe()
+        d = v.PcDelay(r, records, before_ms=15)
+        got = []
+        for i in range(180):
+            late = 0.020 if i < 90 else 0.040
+            at = time.time() - late
+            if i % 10 == 5:
+                at = 0          # an old picture sent again: not counted
+            os.write(w, v.GRAB_TIME.pack(i, at) if records
+                     else b"%d %d 1/1000000\n" % (i, at * 1e6))
+            d.sent()
+            msg = d.message(100 + i / 60)
+            if msg:
+                got.append(struct.unpack("<I", msg)[0] / 10)
+        os.close(w)
+        os.close(r)
+        assert len(got) == 5, got
+        for ms, want in zip(got, (35, 35, 35, 45, 55)):
+            assert want - 0.5 < ms < want + 3, (records, got)
+
+
+def case_flips(_):
+    """The first picture with the new colour, 10 to 26 ms after each change."""
+    r = random.Random(1)
+    flips = [(100 + 0.3 * i + r.random() / 60, i % 2 == 0) for i in range(30)]
+    pictures = []
+    for n in range(700):
+        at = 99 + n / 60
+        seen = [white for t, white in flips if t <= at - 0.010]
+        pictures.append((0 if n % 7 == 0 else at, bool(seen and seen[-1])))
+    got = v.match_flips(flips, pictures)
+    assert len(got) == 30 and 0.010 <= min(got) and max(got) < 0.044, got
+    assert 0.016 < sorted(got)[15] < 0.024, got
+    assert not v.match_flips(flips, [(at, False) for at, _ in pictures if at < 100.3])
+    assert len(v.match_flips(flips, [p for p in pictures if p[0] < 103])) == 10, "cut short"
 
 
 def case_drawn(lib):

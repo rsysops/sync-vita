@@ -278,7 +278,7 @@ void draw_screen(uint32_t *fb, int pitch, enum screen_kind kind, const char *det
 	static const char *const cmds[][2] = {
 		{"vitactl.py cast start", "USB if plugged in, or Wi-Fi"},
 		{"vitactl.py cast start --usb", "over the USB cable"},
-		{"vitactl.py cast start --wifi", "over Wi-Fi (first time: a code)"},
+		{"vitactl.py cast start --wifi", "over Wi-Fi"},
 		{"vitactl.py cast stop", "end the cast"},
 	};
 	const struct look *l = &looks[kind];

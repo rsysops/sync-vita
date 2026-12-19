@@ -3286,7 +3286,7 @@ static int send_frame(void)
 {
 	static int fid = 0;
 	static unsigned int failed_us;	/* last failed allocation, 0: none */
-	const struct UVC_FRAME_UNCOMPRESSED(2) *frames =
+	const struct uvc_frame_uncompressed *frames =
 		video_streaming_descriptors.frames_uncompressed_nv12;
 	int frame_count = sizeof(video_streaming_descriptors.frames_uncompressed_nv12) /
 			  sizeof(video_streaming_descriptors.frames_uncompressed_nv12[0]);

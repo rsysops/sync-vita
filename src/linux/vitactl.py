@@ -3835,7 +3835,9 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
         # behind, so waiting here would only add lag.
         cmd += ["-thread_queue_size", "2", "-f", "rawvideo", "-pixel_format", "yuv420p",
                 "-video_size", f"{CAST_W}x{CAST_H}", "-framerate", str(fps),
-                "-i", f"pipe:{screen_fd}"]
+                # Not pipe:N: with such an input, ffmpeg no longer reads its
+                # stdin, so it ignored the keyframe requests.
+                "-i", f"/dev/fd/{screen_fd}"]
     else:
         display = os.environ.get("DISPLAY", ":0")
         cmd += ["-thread_queue_size", "64", "-f", "x11grab", "-framerate", str(fps),

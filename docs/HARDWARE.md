@@ -287,6 +287,11 @@ Vita, on each PC:
   and 30 to 33 with 9.1. Versions 7 and 8 weren't tried with the Vita. There, a
   keyframe still takes up to 350 to 500 ms after the request, even with
   `-stats_period`; with 9.1, 150.
+- **A Wayland screen got no keyframe on request: fixed** (2026-12-19). With an input named
+  `pipe:N`, ffmpeg (6.1.1 and 9.0.3) doesn't read its stdin, so it ignored every request:
+  one stayed open for 61.9 s in a cast from the desktop. The picture came back all the same,
+  on a new sweep over Wi-Fi, on the next regular keyframe over USB. The same pipe given as
+  `/dev/fd/N` is answered within 0.15 s.
 - **C2 and C25 now count for 20 s,** not 5. C2 failed now and then on the laptop
   (54.5 pictures a second, 55 wanted), with the earlier `vitactl.py` too: the app's
   counters move by 30 at a time, so 5 s could be 6 off.

@@ -653,6 +653,49 @@ def case_film_threads(t):
         v.file_rates = real
 
 
+def case_screen_key_request(t):
+    """keyframes: ffmpeg answers a request while it reads a Wayland screen's pipe"""
+    if not v.ffmpeg_takes_key_requests():
+        return "ffmpeg 6.1 or newer needed"
+    r, w = os.pipe()
+    cmd = v.cast_ffmpeg_cmd(None, 60, 8_000_000, "x264", key_requests=True, screen_fd=r,
+                            refresh=15)
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, pass_fds=(r,))
+    os.close(r)
+
+    def feed():
+        picture = bytes([128]) * (v.CAST_W * v.CAST_H * 3 // 2)
+        try:
+            while True:
+                left = memoryview(picture)
+                while left:
+                    left = left[os.write(w, left):]
+                time.sleep(1 / 60)
+        except OSError:
+            os.close(w)
+
+    threading.Thread(target=feed, daemon=True).start()
+    asker = v.KeyframeAsker(p.stdin.fileno())
+    data, aus, asked = b"", [], None
+    try:
+        while len(aus) < 120:
+            chunk = os.read(p.stdout.fileno(), 1 << 20)
+            assert chunk, "ffmpeg ended"
+            data += chunk
+            *whole, data = data.split(v.AUD)
+            aus += [v.AUD + au for au in whole if au]
+            if asked is None and len(aus) >= 50:
+                asked = len(aus)
+                asker.poll(1, 1.0)
+                asker.poll(2, 1.1)
+    finally:
+        p.kill()
+        p.wait()
+    keys = [i for i, au in enumerate(aus) if v.is_keyframe(au)]
+    assert len(keys) == 2 and keys[0] == 0 and keys[1] >= asked, (keys, asked)
+
+
 def case_refresh_stream(t):
     """refresh: ffmpeg's stream, one keyframe then sweeps, and one when asked"""
     if not v.ffmpeg_takes_key_requests():

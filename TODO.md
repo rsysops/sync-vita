@@ -180,7 +180,7 @@ controls map and the long-press right-click, build 162 the sticks as mouse
 and wheel. Still to do:
 
 - **The A/V offset with a Bluetooth headset.** `--av-offset` defaults to
-  80 ms since 2026-12-12, 160 for a file (measured on the speaker, tests
+  80 ms since 2026-12-12, 30 to 210 for a file (measured on the speaker, tests
   C27 and C10). A headset adds its own delay; a per-output
   setting, or a hint in `status`, could help.
 - **What's left of the picture's lag**, about 110 ms since 2026-12-12.
@@ -239,11 +239,14 @@ Works since 2026-12-19, on the laptop and on the Bazzite desktop
 ([README](README.md#wi-fi), tests W1 to W8, [H7](docs/HARDWARE.md#h7-the-cast-over-wi-fi)).
 Still to do:
 
-- **The sound of a file or the test pattern breaks up** 3 to 9 times a minute with
-  ffmpeg 7 and newer, even when nothing is lost: it's held back only 30 ms, less than the
-  Wi-Fi's uneven arrivals. Holding it back longer puts it behind the picture, unless the
-  picture waits too. With `--av-offset 80`, 14 underruns in 135 s against 21 with 30, in
-  a bad patch of the radio: to measure again in a good one.
+- **The sound of the PC's screen cuts now and then** (12 times in 8 minutes from the
+  desktop): it's held back 80 ms, and the Wi-Fi sometimes pauses for longer. A file's no
+  longer does ([docs/NOTES.md](docs/NOTES.md#cast-sound)). Today's way out is
+  `--av-offset 120`, for a sound about 40 ms later. Lead: the app playing the sound as it
+  arrives, without waiting for a late picture (a quarter to a third fewer cuts in
+  simulation).
+- **A film from a PC with ffmpeg 7 or newer, over USB:** its sound should match the picture
+  since 2026-12-19, as it does over Wi-Fi; not measured.
 - **A PC on Ethernet:** both PCs are on Wi-Fi too, so each packet crosses the air
   twice. One crossing should lose less and arrive sooner; not measured.
 - **Battery life** of the Vita during a cast without the cable: not measured.

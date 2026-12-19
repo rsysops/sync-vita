@@ -357,6 +357,8 @@ the Vita before the picture, so the app holds it back on purpose, by
 | the PC's screen | 80 ms | 2 to 26 ms, from one cast to the next (the same from 65 to 80) |
 | a file, or the test pattern | 160 ms up to ffmpeg 6.1 | -19 to -10 ms over three casts (d8a7798); each start moves it by up to 25 ms |
 | the same | 30 ms from ffmpeg 7 on | -2 to 27 ms over three casts, with 9.0 ([HARDWARE.md](HARDWARE.md#h4-a-cast-without-the-screen)) |
+| the same over Wi-Fi | 160 ms from ffmpeg 7 on, the picture waiting 130 | -9 to 10 ms over nine casts, with 9.0 |
+| a file at another rate than the cast's | one of its pictures more from ffmpeg 7 on: 42 ms at 24 a second | -15 to 12 ms over nine casts at 24, 30 and 50 |
 
 - **Lower isn't better.** At 60 ms, the screen's sound came anywhere from
   34 ms before the picture to 28 after. With 80 for a file, it came 78 ms too
@@ -364,6 +366,36 @@ the Vita before the picture, so the app holds it back on purpose, by
 - **A file needs more with ffmpeg 6** because one ffmpeg makes both its picture
   and its sound, and the picture takes longer. From version 7 on, each step has
   its own thread and that lead is gone.
+- **Over Wi-Fi, what is held back is also the reserve.** The sound comes
+  unevenly, and it cuts whenever the Wi-Fi pauses for longer than that, even
+  with nothing lost. From the desktop, in three minutes of test pattern for
+  each value: 17 cuts with 30 ms, 21 with 80 (one bad minute, 167 messages
+  lost), 4 with 120, 2 with 160, none with 200. So a file's picture waits
+  130 ms too (`CAST_FILE_DELAY_MS`, black pictures at the start), and both stay
+  together. The old and the new version in turn, five minutes each: 13 cuts,
+  then 1. The screen keeps 80 ms, since its lag would show.
+- **Tried in simulation only, not kept:** sending each sound message twice gains
+  nothing clear. Playing the sound as it arrives, without waiting for a picture
+  that's late, would avoid a quarter to a third of the cuts at 80 ms, but needs
+  a new app.
+- **A film's sound came 0.4 s early on the desktop, 0.2 on the laptop,** until
+  2026-12-19, over USB too.
+  ffmpeg's decoder takes in one picture for each of its threads, one per core,
+  before giving the first one back. At 24 pictures a second that adds up, and
+  the sound doesn't wait. How early the sound leaves ffmpeg, in ms:
+
+  | | 16 cores, ffmpeg 9.0 | the same, 4 threads | 8 cores, ffmpeg 6.1 | the same, 4 threads |
+  |---|---|---|---|---|
+  | 24 pictures a second | 366 | 69 | 364 | 162 |
+  | 30 | 237 | 58 | 296 | 125 |
+  | 50 | 45 | 23 | 170 | 70 |
+  | 60 | -8 | -8 | 125 | 37 |
+
+  Under 50 pictures a second, files are now decoded with 4 threads, enough for a
+  4K HEVC film on the laptop (2.3 times its speed). Above, nothing changes: the
+  160 ms of ffmpeg 6 were measured with all the threads. From ffmpeg 7 on, what
+  is left is the `fps` filter, which holds each picture until the next one: the
+  sound waits for that too (`rate_change_ms`).
 - **It was 100 ms at first, then 180** from 2026-12-08, when the picture was
   about 230 ms late. It came down with the picture's lag on 2026-12-12.
 - **Clock drift:** the PC's clock and the Vita's don't run at quite the same

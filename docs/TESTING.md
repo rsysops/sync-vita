@@ -69,15 +69,15 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | Y3 | 2026-12-15 | 674ca1e | 200 |
 | Y4 | 2026-12-16 | 7a0ceea | 200 |
 | C1 | 2026-12-19 | 6e9d32d | 200 |
-| C2 | 2026-12-19 | 6e9d32d | 200 |
+| C2 | 2026-12-19 | 8e8be20 | 200 |
 | C3 | 2026-12-19 | 6e9d32d | 200 |
 | C4 | 2026-12-19 | 6e9d32d | 200 |
 | C5 | 2026-12-19 | 6e9d32d | 200 |
 | C6 | 2026-12-19 | 6e9d32d | 200 |
 | C7 | 2026-12-19 | 6e9d32d | 200 |
 | C8 | 2026-12-19 | 6e9d32d | 200 |
-| C9 | 2026-12-19 | 6e9d32d | 200 |
-| C10 | 2026-12-19 | 6e9d32d | 200 |
+| C9 | 2026-12-19 | 8e8be20 | 200 |
+| C10 | 2026-12-19 | 8e8be20 | 200 |
 | C11 | 2026-12-19 | 6e9d32d | 200 |
 | C12 | 2026-12-17 | f139ce4 | 200 |
 | C13 | 2026-12-17 | dfe2c1f | 200 |
@@ -98,7 +98,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C28 | 2026-12-19 | 6e9d32d | 200 |
 | C29 | 2026-12-19 (auto part) | 6e9d32d | 200 |
 | W1 | 2026-12-19 | 563f38d | 200 |
-| W2 | 2026-12-19 | 6e9d32d | 200 |
+| W2 | 2026-12-19 | 8e8be20 | 200 |
 | W3 | 2026-12-19 | 563f38d | 200 |
 | W4 | 2026-12-19 | 6e9d32d | 200 |
 | W5 | 2026-12-19 | c5cefaf | 200 |
@@ -694,10 +694,13 @@ Commits: ac3b73c.
 
 - **Do:** `testing/av_offset.py make` a clip (black, a white flash and a
   beep together at each second), `cast start` it, `record 8` with sound,
-  `testing/av_offset.py measure` the recording.
-- **Pass:** at least 4 flashes paired with beeps; sound after picture
-  within ±80 ms (the cast holds the sound back by `--av-offset`: by default 30 ms
-  for a file, 160 with an ffmpeg older than 7; the desktop's 80 is C27's). Each cast start skews a
+  `testing/av_offset.py measure` the recording. Twice: at 60 pictures a second,
+  then at 24, as a film (`make CLIP.mkv 24`). The runner casts over USB; by
+  hand, the same with `cast start --wifi`, the cable still in to record.
+- **Pass:** for each clip, at least 4 flashes paired with beeps; sound after
+  picture within ±80 ms (the cast holds the sound back by `--av-offset`: by
+  default 30 ms for a file, 160 over Wi-Fi or with an ffmpeg older than 7, and
+  one picture more at 24; the desktop's 80 is C27's). Each cast start skews a
   file's picture and sound by up to about ±25 ms.
 - **Record:** the median and the spread. If it is far from 0 over several
   starts, change `CAST_AV_OFFSET_FILE_MS` in `vitactl.py` by that much

@@ -280,7 +280,8 @@ Vita, on each PC:
   nothing for ffmpeg 6.1.
 - **Sound: fixed.** `vitactl.py` held a file's sound back 160 ms, to make up for
   the lead it had with ffmpeg 6. It now takes 30 ms with ffmpeg 7 and newer. C10
-  passes: -2, 20 and 27 ms, without an underrun over a minute.
+  passes: -2, 20 and 27 ms, without an underrun over a minute. (Over Wi-Fi, and for a
+  film, it has changed since: [H7](#h7-the-cast-over-wi-fi).)
 - **The version, not the PC.** The same command on the laptop, in containers: the
   sound leaves 155 to 160 ms before the picture with 6.1, 39 with 7.1, 38 with 8.0
   and 30 to 33 with 9.1. Versions 7 and 8 weren't tried with the Vita. There, a
@@ -446,9 +447,20 @@ where taps would be off by the width of the bars.
   the corners and the sticks weren't tried).
 - **The sound breaks up a few times a minute** in a cast of the test pattern or a file:
   9, 3 and 5 underruns a minute, two of the three with nothing lost, against 3, 0 and 0
-  on the laptop. With ffmpeg 7 and newer, such a sound is held back only 30 ms (H4), too
-  little for the Wi-Fi's uneven arrivals. The screen's is held back 80 ms: 3 in a minute,
-  with losses. See [TODO.md](../TODO.md#cast-over-wi-fi).
+  on the laptop. With ffmpeg 7 and newer, such a sound was held back only 30 ms (H4), too
+  little for the Wi-Fi's uneven arrivals. **Fixed the same day (8e8be20):** 160 ms, the picture
+  waiting as well ([NOTES.md](NOTES.md#cast-sound)); 1 cut in five minutes, against 13.
+  The screen's is held back 80 ms and still cuts now and then: 12 times in 8 minutes.
+- **Sound after the picture,** over Wi-Fi, three casts or more of each
+  clip:
+
+  | pictures a second | desktop before | desktop now | laptop now | laptop now, over USB |
+  |---|---|---|---|---|
+  | 24 | -392 to -380 ms | -4 to 0 | -34 to -15 | -33 to -21 |
+  | 30 | -255 to -231 | -15 to 12 | 11 to 26 | 16 to 26 |
+  | 60 | 27 | -9 to 10 | 12 to 24 | 8 to 23 |
+
+  The desktop over USB wasn't tried: its Vita cable was in the laptop.
 
 ## What the desktop can't do yet
 

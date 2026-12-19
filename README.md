@@ -220,9 +220,9 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   Vita, so muting the PC leaves the sound on the Vita alone; a change of
   the PC's output (headphones, a Bluetooth headset) is followed. A file
   brings its own sound. `--no-sound` leaves
-  sound out; `--av-offset MS` (default 80; for a file 30, or 160 with
-  an ffmpeg older than 7) is how long the Vita holds the sound back to match
-  the picture. A Bluetooth headset adds its own delay
+  sound out; `--av-offset MS` (default 80; for a file 30, or 160 over Wi-Fi or
+  with an ffmpeg older than 7, and up to 50 more for a film) is how long the
+  Vita holds the sound back to match the picture. A Bluetooth headset adds its own delay
   (often 100 to 200 ms): with one, a lower value may sound better.
 - **Controls:** while a cast plays, the PC has a gamepad and a touchscreen
   ("SONY PSVita" and "SONY PSVita Touchscreen"), and from plugin build 162 a
@@ -383,6 +383,8 @@ Picture, sound, controls, profiles and the app's menu are the same over both.
   happen several times a minute, or not at all, with the Vita in the same place. If it
   bothers you, move closer to the router. With `--encoder vaapi`, the picture stops for
   0.1 to 0.3 s instead, without wrong blocks.
+- **Sound:** a video file's is steady. The PC screen's can cut for a moment, about once
+  or twice a minute: `--av-offset 120` makes that rarer, with the sound about 40 ms later.
 - **Picture quality** is a little lower than over USB at the same bitrate. `--bitrate 10M`
   makes up for it, if your Wi-Fi follows.
 - **The Vita's Wi-Fi power saving** (Settings > Power Save Settings) can stay on:

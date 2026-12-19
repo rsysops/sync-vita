@@ -605,6 +605,5 @@ agree to this one. Everything that comes from others is in [THIRD-PARTY.md](THIR
 
 ## ⚠️ Warning
 
-VitaSync is a prototype, not an official release. The plugin runs in the
-Vita's kernel, so a bug can hang the console: restart it and hold **L**
-while plugins load to skip them.
+The plugin runs in the Vita's kernel, so a bug can hang the console: restart
+it and hold **L** while plugins load to skip them.

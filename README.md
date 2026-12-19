@@ -296,9 +296,9 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   the corners in use, with what each does, for 3 s when the cast starts and when you
   change profile. A finger holds the corner it landed in until it's lifted, even if it
   slides out. `FRONT_SIZE` (10 to 50, default 25) is their size, in % of the screen's
-  width and height; at 50 they cover it all. The example's `corners` profile puts L2, R2,
+  width and height; at 50 they cover it all. The example's `ds4-alt` profile puts L2, R2,
   L3 and R3 there, and turns the rear touchpad off. A map file made earlier doesn't have
-  that profile, nor `ds4-alt`: copy them from `cast-map.example.conf`.
+  that profile: copy it from `cast-map.example.conf`.
 - **Typing text:** a control mapped to `KEYBOARD` (△ in the `desktop`
   profile) opens the Vita's own keyboard. Type, then ↵ (or START), ○ or
   the collapse button at the bottom left: the text is typed on the PC

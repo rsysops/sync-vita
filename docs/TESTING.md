@@ -1197,7 +1197,7 @@ Commits: the zones' (`FRONT_UL` to `FRONT_LR`).
   while a corner is held; a drag that ends in a corner stays a drag; a corner with nothing,
   or the default map, is the touchscreen. Nothing stays pressed.
 - **By hand, after a change to the zones** (shots, semi): with a profile that maps corners
-  (`corners` in `cast-map.example.conf`), the outlines and their labels show for about 3 s
+  (`ds4-alt` in `cast-map.example.conf`), the outlines and their labels show for about 3 s
   when the cast starts and when the profile is picked in the menu, then nothing is left of
   them. Two thumbs on two corners press both, while a third finger drags in the middle. A
   thumb kept on a corner while START + SELECT opens the menu: the PC sees it released, and

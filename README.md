@@ -281,7 +281,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   casts with the profile in use: each later change, from the menu or with
   `cast map PROFILE`, replaces it. `cast start --map` still wins, for that
   cast only. The menu needs the plugin, the app and `vitactl.py` of
-  2.0.0-dev (cast protocol 9).
+  2.0.0 (cast protocol 9).
 
   Key names are Linux's (`KEY_ESC`, `KEY_LEFTALT+KEY_TAB`), so they name
   places on a **US keyboard**: on AZERTY, `KEY_Q` types "a". Esc, Enter, Tab,
@@ -296,7 +296,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   closes it without typing. `KEYBOARD_LINES` (□ in `desktop`) opens it
   over several lines: its ↵ ("Saut de ligne" in French) starts a new line,
   which the PC gets as Enter, and ○ or the collapse button types it all
-  (app 2.0.0-dev+). It covers the whole screen while it
+  (app 2.0.0+). It covers the whole screen while it
   shows (the sound goes on), and the controls don't reach the PC, nor does
   the press that closes it. To open the app's menu from it, close it
   first. The text goes as key
@@ -307,7 +307,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   are skipped. Leave Caps Lock off on the PC.
 - **Aiming with the gyroscope:** `GYRO = MOUSE` moves the pointer as the
   Vita turns: turn it right and the pointer goes right, tilt the top
-  towards you and it goes up (app 2.0.0-dev+). `GYRO_SPEED_X` and
+  towards you and it goes up (app 2.0.0+). `GYRO_SPEED_X` and
   `GYRO_SPEED_Y` set the speed across and up and down, 1 to 100 pixels per
   degree (default 20: a 10° turn moves it 200 pixels). A control mapped to
   `GYRO_HOLD` turns the gyro on only while it's held, so the Vita can be
@@ -335,7 +335,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   target, `TOUCHPAD_CLICK`, for a button, a rear corner or PS
   (`SELECT = TOUCHPAD_CLICK`, say). The touchpad needs a plugin of cast
   protocol 10; `cast start` warns if the plugin is older. It needs the
-  plugin, the app and the udev rule of 2.0.0-dev: install the rule again
+  plugin, the app and the udev rule of 2.0.0: install the rule again
   if yours is older (step 3 of [Cast the PC to the
   Vita](#cast-the-pc-to-the-vita)), then run `sudo modprobe uhid` once or
   restart the PC. `vitactl.py status` says if the DualShock 4 is there, or

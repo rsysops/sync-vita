@@ -40,10 +40,18 @@ Cast the PC's screen and sound to the Vita, the Vita's controls back as a
 gamepad, touchscreen, mouse and keyboard (plugin build 153+; 156+ for the
 mouse and keyboard, 159+ for the sticks as a mouse; VitaSync Cast app
 running):
-  vitactl.py cast start [SOURCE] [--fps N] [--bitrate 8M] [--encoder x264|vaapi]
+  vitactl.py cast start [SOURCE] [--usb | --wifi | --vita IP] [--fps N]
+                       [--bitrate 8M] [--encoder x264|vaapi]
                        [--qp N] [--no-sound] [--default-sink | --also-local]
                        [--av-offset MS] [--map PROFILE|FILE] [--kbd-layout fr|us]
                        [--pick-screen]
+                                       Over USB when the Vita is on its cable
+                                       (with the plugin), else over Wi-Fi;
+                                       --usb or --wifi forces one. Wi-Fi: the
+                                       Vita is searched on the network (and at
+                                       its last address); --vita IP gives the
+                                       address the app's idle screen shows. The
+                                       first time, the PC pairs with it (below)
                                        SOURCE: nothing (the whole screen), an
                                        area WxH+X+Y (X11 only), a video file, or
                                        --test. Under Wayland, the desktop asks
@@ -70,6 +78,12 @@ running):
                                        With watch running, x264 and watch
                                        can starve the CPU: both starts warn
   vitactl.py cast stop
+  vitactl.py cast pair [--vita IP]     pair this PC with the Vita for Wi-Fi (once):
+                                       the app on its idle screen shows a code,
+                                       typed here, then cross on the Vita
+  vitactl.py cast pair --list          the Vitas paired with this PC
+  vitactl.py cast unpair VITA_ID|IP|--all   this PC forgets a Vita (the Vita
+                                       keeps this PC until a fifth one pairs)
   vitactl.py cast map PROFILE|FILE     change what the controls do, live
   vitactl.py cast map --show [PROFILE|FILE]   print a map (default: the one in use)
   vitactl.py map learn [PROFILE]       press a Vita control, then the key or mouse
@@ -106,6 +120,15 @@ running):
   notches/s at full tilt), GYRO_SPEED_X and GYRO_SPEED_Y (1-100, default
   20: pixels per degree turned, across and up and down). Mouse buttons click
   where the pointer is; the long press, where the finger is.
+
+  Casting over Wi-Fi (app 2.0.0-dev): the PC and the Vita pair once; then
+  every datagram of a cast is signed with a key only they have, so nobody
+  else on the network can cast to the Vita or type on this PC through it.
+  Nothing is encrypted (the Wi-Fi is). The keys are in
+  ~/.config/vitasync/paired.json. The Vita listens on UDP port 20000; a
+  firewall on this PC may block the search's answers, not the cast: then
+  --vita IP. The Vita's controls arrive as the same "SONY PSVita" devices
+  as over USB, made through /dev/uhid (the udev rule).
 
 Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
   vitactl.py ls [PATH]                 list a folder (default ux0:)
@@ -2404,13 +2427,20 @@ class VitaCast(VitaUsb):
             raise VitaError(f"cast: wrote {n} of {len(data)} bytes")
 
     def send_au(self, au, pts_us):
-        key = is_keyframe(au)
-        for off in range(0, len(au), CAST_PIECE):
-            piece = au[off:off + CAST_PIECE]
-            flags = (F_KEYFRAME if key and off == 0 else 0) | \
-                (F_CONTINUED if off + CAST_PIECE < len(au) else 0)
-            self.send_msg(MSG_VIDEO, piece, flags, pts_us)
-        return key
+        return cast_send_au(self, au, pts_us)
+
+
+def cast_send_au(link, au, pts_us):
+    """An access unit in VIDEO messages of at most CAST_PIECE bytes, through
+    link.send_msg (VitaCast over USB, VitaCastNet over Wi-Fi). Returns
+    whether it is a keyframe."""
+    key = is_keyframe(au)
+    for off in range(0, len(au), CAST_PIECE):
+        piece = au[off:off + CAST_PIECE]
+        flags = (F_KEYFRAME if key and off == 0 else 0) | \
+            (F_CONTINUED if off + CAST_PIECE < len(au) else 0)
+        link.send_msg(MSG_VIDEO, piece, flags, pts_us)
+    return key
 
 
 def is_keyframe(au):
@@ -2659,7 +2689,8 @@ NET_HELLO_S = struct.Struct("<HH8s16s")                 # protocol, reserved, pc
 NET_HELLO_OK_S = struct.Struct("<HBBI8s16s16s64s")
 NET_HS_OK, NET_HS_NOT_PAIRED, NET_HS_BUSY, NET_HS_PROTOCOL = 0, 1, 2, 3
 NET_HELLO_STATUS = {NET_HS_NOT_PAIRED: "this PC isn't paired with the Vita",
-                    NET_HS_BUSY: "the Vita is casting from another PC",
+                    NET_HS_BUSY: "the Vita is busy: it's casting over USB, or from "
+                                 "another PC",
                     NET_HS_PROTOCOL: "the app's protocol differs (update vitactl.py or the app)"}
 NET_PAIR_LABEL = b"VitaSync pair"
 NET_SESSION_LABEL = b"VitaSync session"
@@ -2948,6 +2979,553 @@ class PairStore:
             os.fchmod(f.fileno(), 0o600)
             json.dump(self.data, f, indent=1)
         os.replace(tmp, self.path)
+
+
+# ---- cast over Wi-Fi: finding the Vita, pairing, the link ----
+#
+# `cast start` uses VitaCastNet instead of VitaCast when the Vita isn't on
+# USB (or with --wifi): the same messages, in datagrams (NetSender), and the
+# Vita's controls, which the app sends in INPUT datagrams, made into the
+# same HID devices as the plugin's on a /dev/uhid device (CastHid). A
+# `net` thread does all the socket work, so cast_run's loop doesn't change.
+
+NET_FIND_S = 1.0                # ANNOUNCEs collected for this long
+NET_HELLO_WAIT_S = 5.0
+NET_HELLO_RESEND_S = 0.3
+NET_EXCHANGE_RESEND_S = 0.5     # pairing: the last datagram again
+NET_STATE_S = 0.1               # a PC_STATE this often
+NET_REPORT_ONLINE_S = 1.0       # the app counts as there while REPORTs come this often
+NET_RECONNECT_S = 3.0           # no REPORT for this long: HELLO again (the app restarted)
+NET_RESEND_CONTROL_S = 0.3      # a control message the app hasn't taken by then goes again
+NET_FIRST_REPORT_S = 1.5        # the opening waits this long for the app's first REPORT
+NET_NOT_FOUND = ("no Vita answered on the network. Is VitaSync Cast open on the Vita, on its "
+                 "idle screen, with Wi-Fi on and the same network as this PC? A firewall "
+                 "can block the search's answers: give the address the app's idle screen "
+                 "shows, with --vita IP")
+
+
+def net_socket(broadcast=False):
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    if broadcast:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
+    s.bind(("0.0.0.0", 0))
+    return s
+
+
+def net_recv(s, timeout):
+    """(data, address), or (None, None) after timeout seconds."""
+    try:
+        r, _, _ = select.select([s], [], [], max(timeout, 0))
+        if r:
+            return s.recvfrom(2048)
+    except OSError:     # an ICMP error, or the network went away
+        pass
+    return None, None
+
+
+def net_find_vitas(store, ip=None, wait=NET_FIND_S, port=NET_PORT):
+    """{address: ANNOUNCE} of the Vitas that answer a PROBE: ip's, or by
+    broadcast and at every address remembered. The addresses of paired
+    Vitas are remembered."""
+    s = net_socket(broadcast=ip is None)
+    probe = net_probe(store.pc_id)
+    targets = [ip] if ip else ["255.255.255.255"] + [
+        e["address"] for e in store.vitas().values() if e.get("address")]
+    found = {}
+    try:
+        start = time.monotonic()
+        end, again = start + wait, start + wait / 2       # sent twice: UDP loses some
+        for rnd in (0, 1):
+            for t in dict.fromkeys(targets):
+                try:
+                    s.sendto(probe, (t, port))
+                except OSError:     # no route (no network): nothing answers
+                    pass
+            until = again if rnd == 0 else end
+            while True:
+                left = until - time.monotonic()
+                if left <= 0:
+                    break
+                data, addr = net_recv(s, left)
+                a = data and net_parse_announce(data)
+                if a and addr[1] == port:
+                    found[addr[0]] = a
+    finally:
+        s.close()
+    for addr, a in found.items():
+        store.remember_address(a["vita_id"], addr)
+    return found
+
+
+def net_vita_line(addr, a, store):
+    flags = [w for w, on in (("paired", a["paired"] and store.get(a["vita_id"])),
+                             ("busy", a["busy"])) if on]
+    return (f"{addr}: Vita {a['vita_id'].hex()}, app {a['app'] or '?'}"
+            f"{' (' + ', '.join(flags) + ')' if flags else ''}")
+
+
+def net_choose_vita(store, ip=None, interactive=False, read_line=None, find=None,
+                    port=NET_PORT):
+    """(address, ANNOUNCE, vita_id) of the Vita to cast to over Wi-Fi: the
+    one paired Vita that answers. An unpaired one is paired first when
+    interactive (a terminal), else it's an error that says how. find: for
+    the tests, instead of net_find_vitas."""
+    found = find(store, ip) if find else net_find_vitas(store, ip, port=port)
+    if not found:
+        raise VitaError(f"no answer from {ip}: is VitaSync Cast open on the Vita, with Wi-Fi "
+                        "on?" if ip else NET_NOT_FOUND)
+    paired = {addr: a for addr, a in found.items() if a["paired"] and store.get(a["vita_id"])}
+    if len(paired) > 1:
+        raise VitaError("several Vitas paired with this PC answered:\n  " + "\n  ".join(
+            net_vita_line(addr, a, store) for addr, a in paired.items()) +
+            "\nchoose one with --vita IP")
+    if not paired and len(found) > 1:
+        raise VitaError("several Vitas answered, none paired with this PC:\n  " + "\n  ".join(
+            net_vita_line(addr, a, store) for addr, a in found.items()) +
+            "\npair one with `vitactl.py cast pair --vita IP`")
+    addr, a = next(iter((paired or found).items()))
+    if a["busy"]:
+        raise VitaError(f"the Vita at {addr} is busy: it's casting over USB, or from another PC")
+    if not paired:
+        if not interactive:
+            raise VitaError(f"the Vita at {addr} isn't paired with this PC: pair it once with "
+                            f"`vitactl.py cast pair --vita {addr}` (in a terminal)")
+        print(f"The Vita at {addr} isn't paired with this PC yet: pairing it first.", flush=True)
+        net_pair_interactive(store, addr, read_line, port)
+    return addr, a, a["vita_id"]
+
+
+def net_exchange(s, to, p, datagram, seconds, done):
+    """Sends datagram (again every NET_EXCHANGE_RESEND_S) and passes the
+    answers from to to p.take, sending what it gives, until done() or
+    seconds are up."""
+    until = time.monotonic() + seconds
+    last = datagram
+    s.sendto(last, to)
+    sent_at = time.monotonic()
+    while not done():
+        now = time.monotonic()
+        if now > until:
+            raise NetPairError("pairing: no answer from the Vita (is VitaSync Cast on its "
+                               "idle screen?)")
+        data, addr = net_recv(s, min(NET_EXCHANGE_RESEND_S - (now - sent_at), until - now))
+        if data is None:
+            if time.monotonic() - sent_at >= NET_EXCHANGE_RESEND_S:
+                s.sendto(last, to)
+                sent_at = time.monotonic()
+            continue
+        if addr[0] != to[0]:
+            continue
+        nxt = p.take(data)
+        if nxt is not None:
+            last = nxt
+            s.sendto(last, to)
+            sent_at = time.monotonic()
+
+
+def net_pair_interactive(store, ip, read_line=None, port=NET_PORT):
+    """Pairs this PC with the Vita at ip: the user types the code the Vita
+    shows (read_line, default stdin), then presses cross on the Vita. The
+    key goes to store. Returns the vita_id; raises VitaError (NetPairError)
+    when it doesn't pair."""
+    read_line = read_line or sys.stdin.readline
+    s = net_socket()
+    to = (ip, port)
+    p = NetPair(store.pc_id)
+    try:
+        net_exchange(s, to, p, p.start(), 10, lambda: p.code is not None)
+        print("The Vita shows a 6-digit code: type it here.", flush=True)
+        for tries in range(3):
+            print("Code: ", end="", flush=True)
+            line = read_line()
+            if not line:
+                s.sendto(p.cancel(), to)
+                raise NetPairError("pairing: no code typed")
+            conf = p.confirm(line)
+            if conf:
+                break
+            print("That isn't the code the Vita shows." + (" Try again." if tries < 2 else ""),
+                  flush=True)
+        else:
+            s.sendto(p.cancel(), to)
+            raise NetPairError("pairing: three wrong codes; start again for a new code")
+        print("The code matches: press cross on the Vita to pair (circle refuses).", flush=True)
+        net_exchange(s, to, p, conf, NET_PAIR_TIMEOUT_S, lambda: p.done)
+    except KeyboardInterrupt:
+        try:
+            s.sendto(p.cancel(), to)
+        except OSError:
+            pass
+        raise NetPairError("pairing cancelled")
+    finally:
+        s.close()
+    store.add(p.vita_id, p.key, ip)
+    print(f"Paired with the Vita at {ip} (Vita {p.vita_id.hex()}).", flush=True)
+    return p.vita_id
+
+
+class VitaCastNet:
+    """The cast to a paired Vita over Wi-Fi, with what cast_run uses of
+    VitaCast: send_msg, send_au, stats(), version(), protocol, seq. Opening
+    it opens a session (HELLO); NetPairError when the Vita says no.
+
+    A `net` thread receives (NACKs answered, REPORTs kept, INPUTs made into
+    HID reports by CastHid) and keeps the pace. Control messages (CONFIG,
+    INPUT_MAP, KEYMAP, PROFILES) are kept and sent again when a REPORT shows
+    the app hasn't taken them; when the app goes quiet (it quit, or went to
+    the background) a new HELLO is tried until it answers, and they all go
+    again."""
+
+    def __init__(self, address, vita_id, key, pc_id, pace_bps=NET_PACE_BPS, hid=True,
+                 port=NET_PORT, first_report_s=NET_FIRST_REPORT_S):
+        self.address, self.vita_id, self.key, self.pc_id = address, vita_id, key, pc_id
+        self.pace_bps = pace_bps
+        self.protocol = CAST_PROTOCOL_TOUCHPAD  # the Wi-Fi app is 2.0.0-dev: all of it
+        self.control_names = {MSG_CONFIG: "config", MSG_INPUT_MAP: "input_map",
+                              MSG_KEYMAP: "keymap", MSG_PROFILES: "profiles"}
+        self.lock = threading.RLock()
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1 << 20)
+        self.sock.connect((address, port))     # only the Vita's datagrams come in
+        self.wake_r, self.wake_w = os.pipe()
+        os.set_blocking(self.wake_r, False)
+        os.set_blocking(self.wake_w, False)
+        self.controls = {}      # message type -> [seq or None, payload, flags, sent at]
+        self.report = self.report_at = self.input_at = None
+        self.released = True
+        self.wake = None
+        self.rehello = self.rehello_at = None
+        self.rehello_note = None
+        self.ended = None       # why the session ended (the app's BYE)
+        self.drop_video = self.stopping = False
+        self.thread = self.hid = self.hid_error = None
+        self.counts = dict.fromkeys(("nacks", "reports", "inputs", "bytes", "send_errors",
+                                     "controls_again", "reconnects", "dropped_aus"), 0)
+        self.sender = None
+        try:
+            self.sess = self._hello()
+            self.opened_at = time.monotonic()
+            self.sender = self._new_sender()
+            if hid:
+                try:
+                    self.hid = CastHid()
+                except (VitaError, OSError) as e:
+                    self.hid_error = str(e)
+                    print(f"controls: none over Wi-Fi: {e}", flush=True)
+            self.thread = threading.Thread(target=self._run, name="net", daemon=True)
+            self.thread.start()
+        except BaseException:
+            self.close()
+            raise
+        # The menu's last choice comes with the first REPORT: an earlier
+        # cast's choice must not count as a new one (ProfileMenu).
+        end = time.monotonic() + first_report_s
+        while self.report is None and time.monotonic() < end:
+            time.sleep(0.01)
+
+    # -- opening --
+
+    def _hello(self):
+        h = NetHello(self.pc_id, self.key)
+        end = time.monotonic() + NET_HELLO_WAIT_S
+        sent_at = 0.0
+        while True:
+            now = time.monotonic()
+            if now >= end:
+                raise VitaError(f"cast: no answer from the Vita at {self.address} (is "
+                                "VitaSync Cast open, with Wi-Fi on?)")
+            if now - sent_at >= NET_HELLO_RESEND_S:
+                self._send_raw(h.datagram())
+                sent_at = now
+            try:
+                r, _, _ = select.select([self.sock], [], [],
+                                        max(0, min(sent_at + NET_HELLO_RESEND_S, end) - now))
+                data = self.sock.recv(2048) if r else None
+            except OSError:
+                data = None
+            if data:
+                sess = h.take(data)
+                if sess:
+                    self.hello_ms = round((time.monotonic() - sent_at) * 1000)
+                    return sess
+
+    def _new_sender(self):
+        sender = NetSender(self._send_raw, session=self.sess.session, mac=self.sess.mac,
+                           pace_bps=self.pace_bps)
+        sender.pc_state(0, self._wheel_fine())     # the Vita takes the session on this
+        return sender
+
+    def _wheel_fine(self):
+        return bool(self.hid and self.hid.state.wheel_fine)
+
+    def _send_raw(self, data):
+        try:
+            self.sock.send(data)
+            self.counts["bytes"] += len(data)
+        except OSError:     # the app's port closed (ICMP), or the network went away
+            self.counts["send_errors"] += 1
+
+    # -- what cast_run calls --
+
+    @property
+    def seq(self):
+        with self.lock:
+            return self.sender.seq if self.sender else 0
+
+    def send_msg(self, mtype, payload=b"", flags=0, pts_us=None):
+        with self.lock:
+            if mtype in self.control_names:
+                self.controls[mtype] = [self.sender.seq if self.sender else None, payload,
+                                        flags, time.monotonic()]
+            if self.sender is None:     # between sessions: only the controls are kept
+                return
+            self.sender.queue_msg(mtype, payload, flags, pts_us)
+            self._pump()
+
+    def send_au(self, au, pts_us):
+        with self.lock:
+            if self.drop_video and self.sender and not is_keyframe(au):
+                # `cast _drop`: its datagrams are numbered, then never
+                # sent, nor sent again when asked: the app gives up on
+                # them and waits for a keyframe, as after a real loss.
+                self.drop_video = False
+                s, first = self.sender, self.sender.pkt
+                s.queue_au(au, pts_us)
+                count = (s.pkt - first) & 0xFFFFFFFF
+                while s.queue and (s.queue[-1] - first) & 0xFFFFFFFF < count:
+                    s.history.pop(s.queue.pop(), None)
+                self.counts["dropped_aus"] += 1
+                self._pump()
+                return False
+        return cast_send_au(self, au, pts_us)
+
+    def drop_next_video(self):
+        with self.lock:
+            self.drop_video = True
+
+    def ds4_source(self):
+        """A socket that gets the gamepad, motion and touchpad reports, for
+        the virtual DS4 (GYRO = PAD), as the Vita's hidraw gives them."""
+        if not self.hid:
+            raise VitaError(f"GYRO = PAD: no controls over Wi-Fi ({self.hid_error})")
+        return self.hid.ds4_source()
+
+    def version(self):
+        return dict(self.sess.version)
+
+    def stats(self):
+        now = time.monotonic()
+        with self.lock:
+            rep, sess, sender = self.report, self.sess, self.sender
+            online = (self.report_at is not None and not self.ended and
+                      now - self.report_at < NET_REPORT_ONLINE_S)
+            app = dict(rep["app_stats"]) if rep else dict.fromkeys(APP_STATS, 0)
+            net = {k: (rep[k] if rep else 0) for k in NET_COUNTERS}
+            net.update(self.counts)
+            net.update({"sent": sender.sent if sender else 0,
+                        "resent": sender.resent if sender else 0,
+                        "too_old": sender.too_old if sender else 0,
+                        "queued": len(sender.queue) if sender else 0,
+                        "bad": sess.bad, "bad_mac": sess.bad_mac, "replayed": sess.replayed,
+                        "reflected": sess.reflected, "wrong_session": sess.wrong_session,
+                        "hello_ms": self.hello_ms, "session": f"{sess.session:08X}",
+                        "reconnecting": self.rehello is not None,
+                        "ended": self.ended, "rehello_note": self.rehello_note,
+                        "controls": (self.hid.reports if self.hid else None),
+                        "controls_error": self.hid_error})
+            return {"protocol": self.protocol, "online": online, "app": online,
+                    "transfers": net["sent"], "bytes": self.counts["bytes"],
+                    "errors": self.counts["send_errors"], "last_error": 0,
+                    "queued": net["queued"],
+                    "bad": sess.bad + sess.bad_mac + sess.replayed + sess.reflected,
+                    "dropped_full": 0, "dropped_no_app": 0, "app_stats": app,
+                    "choice": rep["choice"] if rep else (0, 0),
+                    "link": "wifi", "vita": self.address, "vita_id": self.vita_id.hex(),
+                    "net": net}
+
+    # -- the net thread --
+
+    def _pump(self):
+        """Sends what the pace allows (under the lock); the thread is woken
+        when the rest has a time."""
+        if self.sender is None:
+            return
+        wake = self.sender.pump(time.monotonic())
+        if wake is not None and (self.wake is None or wake < self.wake):
+            try:
+                os.write(self.wake_w, b"w")
+            except OSError:
+                pass
+        self.wake = wake
+
+    def _run(self):
+        next_state = time.monotonic()
+        while not self.stopping:
+            now = time.monotonic()
+            with self.lock:
+                wake = self.wake
+            timeout = min(0.02, next_state - now, (wake - now) if wake is not None else 1)
+            fds = [self.sock, self.wake_r] + ([self.hid] if self.hid else [])
+            try:
+                ready, _, _ = select.select(fds, [], [], max(timeout, 0))
+            except (OSError, ValueError):
+                break
+            if self.wake_r in ready:
+                try:
+                    os.read(self.wake_r, 64)
+                except OSError:
+                    pass
+            if self.hid and self.hid in ready:
+                try:
+                    self.hid.handle_event()
+                except OSError as e:
+                    print(f"controls: {e}", flush=True)
+            if self.sock in ready:
+                try:
+                    data = self.sock.recv(2048)
+                except OSError:
+                    data = None
+                if data:
+                    self._datagram(data, time.monotonic())
+            now = time.monotonic()
+            with self.lock:
+                self._pump()
+                if now >= next_state:
+                    next_state = now + NET_STATE_S
+                    self._tick(now)
+            if self.hid:
+                try:
+                    self.hid.poll(now)
+                    if (not self.released and self.input_at is not None
+                            and now - self.input_at > NET_INPUT_GONE_S):
+                        self.released = True
+                        self.hid.release()      # no INPUT for 300 ms: as the plugin
+                except OSError as e:
+                    print(f"controls: {e}", flush=True)
+
+    def _tick(self, now):
+        if self.rehello:
+            if now - self.rehello_at >= 0.5:
+                self._send_raw(self.rehello.datagram())
+                self.rehello_at = now
+            return
+        quiet_since = self.report_at if self.report_at is not None else self.opened_at
+        if self.ended or now - quiet_since > NET_RECONNECT_S:
+            # The app quit or went away: a new session when it's back.
+            self.rehello = NetHello(self.pc_id, self.key)
+            self.rehello_at = 0.0
+            self.sender = None
+            self.wake = None
+            print(f"Wi-Fi: {self.ended or 'no news from the app'}: waiting for it to come "
+                  "back", flush=True)
+            return
+        self.sender.pc_state(0, self._wheel_fine())
+
+    def _datagram(self, data, now):
+        with self.lock:
+            if self.rehello:
+                try:
+                    sess = self.rehello.take(data)
+                except NetPairError as e:
+                    if str(e) != self.rehello_note:
+                        self.rehello_note = str(e)
+                        print(f"Wi-Fi: {e}; trying again", flush=True)
+                    return
+                if sess:
+                    self._session_back(sess, now)
+                return
+            got = self.sess.open(data)
+            if not got:
+                return
+            dtype, _, _, payload = got
+            if dtype == NET_NACK:
+                self.counts["nacks"] += 1
+                self.sender.nack(net_parse_nack(payload))
+                self._pump()
+            elif dtype == NET_REPORT:
+                rep = net_parse_report(payload)
+                if rep:
+                    # The echo goes at once: the app's round trip.
+                    self.sender.pc_state(rep["vita_us"], self._wheel_fine())
+                    self.report, self.report_at = rep, now
+                    self.counts["reports"] += 1
+                    self._check_controls(rep, now)
+            elif dtype == NET_INPUT:
+                inp = net_parse_input(payload)
+                if inp:
+                    self.counts["inputs"] += 1
+                    self.input_at = now
+                    self.released = False
+                    if self.hid:
+                        try:
+                            self.hid.feed(inp)
+                        except OSError as e:
+                            print(f"controls: {e}", flush=True)
+            elif dtype == NET_BYE_VITA:
+                self.ended = "the app ended the session"
+
+    def _check_controls(self, rep, now):
+        for mtype, ctl in self.controls.items():
+            seq, payload, flags, sent_at = ctl
+            if seq is None or now - sent_at < NET_RESEND_CONTROL_S:
+                continue
+            last = rep["last"][self.control_names[mtype]]
+            if last is not None and (last - seq) & 0xFFFFFFFF < 0x80000000:
+                continue            # taken (that one or a later one)
+            ctl[0], ctl[3] = self.sender.seq, now
+            self.sender.queue_msg(mtype, payload, flags)
+            self.counts["controls_again"] += 1
+        self._pump()
+
+    def _session_back(self, sess, now):
+        self.sess, self.rehello, self.rehello_note, self.ended = sess, None, None, None
+        self.opened_at = now
+        self.report = self.report_at = None
+        self.sender = self._new_sender()
+        self.counts["reconnects"] += 1
+        print(f"Wi-Fi: new session {sess.session:08X} (the app is back)", flush=True)
+        for mtype in (MSG_CONFIG, MSG_INPUT_MAP, MSG_KEYMAP, MSG_PROFILES):
+            ctl = self.controls.get(mtype)
+            if ctl:
+                ctl[0], ctl[3] = self.sender.seq, now
+                self.sender.queue_msg(mtype, ctl[1], ctl[2])
+        self._pump()
+
+    # -- closing --
+
+    def close(self):
+        self.stopping = True
+        if self.thread:
+            self.thread.join(timeout=2)
+            self.thread = None
+        with self.lock:
+            if self.sender:
+                end = time.monotonic() + 0.5    # the STOP cast_run just queued
+                while time.monotonic() < end:
+                    wake = self.sender.pump(time.monotonic())
+                    if wake is None:
+                        break
+                    time.sleep(max(0.0, min(wake - time.monotonic(), 0.01)))
+                for _ in range(3):
+                    self._send_raw(self.sess.seal(NET_BYE, 0, 0, b""))
+            self.sender = None
+        if self.hid:
+            self.hid.close()
+            self.hid = None
+        for fd in (self.wake_r, self.wake_w):
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        self.wake_r = self.wake_w = -1
+        self.sock.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
 
 def cmd_cast_bench(seconds):
@@ -3315,6 +3893,22 @@ def cast_touch_map(matrix):
                         *(f"{v:.6f}" for v in matrix)], capture_output=True, timeout=5)
 
 
+def cast_touch_map_new(matrix, before, stop, wait_s=10.0):
+    """Over Wi-Fi the touchscreen and the mouse are made with the link: waits
+    (in a thread) until X has both, besides those of before (the USB ones,
+    with the cable in), then sets their matrix."""
+    end = time.monotonic() + wait_s
+    while not stop and time.monotonic() < end:
+        new = [i for i in cast_pointer_ids() if i not in before]
+        if len(new) >= 2:
+            cast_touch_map(matrix)
+            print(f"touchscreen and mouse: {', '.join(new)}", flush=True)
+            return
+        time.sleep(0.3)
+    if not stop:
+        print("touchscreen and mouse: not found", flush=True)
+
+
 # ---- the gyro as a gamepad: a virtual DualShock 4 (GYRO = PAD) ----
 #
 # With GYRO = PAD in the map (app 2.0.0-dev, plugin protocol 8), the app
@@ -3502,11 +4096,21 @@ def ds4_ts(us):
 DS4_MOTION_STALE_S = 0.05
 
 
-def find_vita_pad_event():
-    """The generic SONY PSVita gamepad's /dev/input/event*, or None."""
+def vita_pad_phys_ok(dev, phys):
+    """Is the input device at sysfs dev the wanted Vita: the Wi-Fi cast's
+    (phys CAST_HID_PHYS), or with phys None the USB one?"""
+    p = read_sysfs(dev + "/phys")
+    return p.startswith(phys) if phys else not p.startswith(CAST_HID_PHYS)
+
+
+def find_vita_pad_event(phys=None):
+    """The generic SONY PSVita gamepad's /dev/input/event*, or None: the
+    USB one, or with phys CAST_HID_PHYS the Wi-Fi cast's."""
     for js in sorted(glob.glob("/sys/class/input/js*")):
         dev = os.path.realpath(js + "/device")
         if read_sysfs(dev + "/name") != "SONY PSVita" or "054C:1337" not in dev.upper():
+            continue
+        if not vita_pad_phys_ok(dev, phys):
             continue
         for ev in sorted(glob.glob(dev + "/event*")):
             return "/dev/input/" + os.path.basename(ev)
@@ -3514,10 +4118,14 @@ def find_vita_pad_event():
 
 
 class VirtualDS4:
-    """A DualShock 4 on /dev/uhid, fed from the Vita's hidraw in a thread."""
+    """A DualShock 4 on /dev/uhid, fed from the Vita's hidraw in a thread;
+    over Wi-Fi, from source (a socket of CastHid's, the same reports), and
+    the generic gamepad grabbed is the one of that phys."""
 
-    def __init__(self):
+    def __init__(self, source=None, phys=None):
         self.uhid = self.hid = self.grab = None
+        self.source, self.phys = source, phys
+        self.source_used = False
         self.thread = None
         self.stopping = False
         self.reports = 0
@@ -3559,7 +4167,7 @@ class VirtualDS4:
         self.thread.start()
 
     def _grab(self):
-        path = find_vita_pad_event()
+        path = find_vita_pad_event(self.phys)
         if not path:
             return
         fd = None
@@ -3623,7 +4231,15 @@ class VirtualDS4:
         next_try = 0
         while not self.stopping:
             now = time.monotonic()
-            if self.hid is None and now >= next_try:
+            if self.source is not None:
+                # Over Wi-Fi: the source once; the gamepad to grab may
+                # appear a moment after the cast's device.
+                if self.hid is None and not self.source_used:
+                    self.hid, self.source_used = self.source, True
+                if self.grab is None and self.hid is not None and now >= next_try:
+                    next_try = now + 1
+                    self._grab()
+            elif self.hid is None and now >= next_try:
                 next_try = now + 1
                 dev = find_hidraw()
                 if dev:
@@ -3705,6 +4321,276 @@ class VirtualDS4:
             self.uhid = None
 
 
+# ---- the Vita's controls on the PC when casting over Wi-Fi (CastHid) ----
+#
+# Over USB the plugin makes the app's struct vsc_input into HID reports for
+# its own interface (input_send_changes, src/VitaSync/src/cast.c). Over
+# Wi-Fi the app sends that struct in INPUT datagrams, and this does the
+# plugin's part on a /dev/uhid device with the plugin's report descriptor:
+# the PC gets the same "SONY PSVita" gamepad, touchscreen, mice and
+# keyboard. On the virtual bus, so find_hidraw() (USB only) never takes it
+# for the Vita.
+
+CAST_HID_DESCRIPTOR = bytes.fromhex(
+    "0600ff0901a10185010902150026ff007508953f810285020903150026ff0075"
+    "08953f910285090904150026ff00750895108102850a0905150026ff00750895"
+    "0b8102c005010905a101850305091901290f150025017501950f810295018103"
+    "05010939150025073500463b0165147504950181426500810309300931093309"
+    "34150026ff00350046ff00750895048102c0050d0904a1018504094215002501"
+    "75019501810295078103050109301500267f073500467f077510950181020931"
+    "263f04463f048102c005010901a10185050901a1000509190129031500250175"
+    "019503810295058103050109301500267f073500467f07751095018102093126"
+    "3f04463f04810209381581257f35004500750895018106c0c005010902a10185"
+    "070901a100050919012903150025013500450075019503810295058103050109"
+    "3009311581257f750895028106093816018026ff7f751095018106050c0a3802"
+    "8106c0850805010948150025013501457875089501b10235004500c005010906"
+    "a1018506050719e029e715002501350045007501950881027508950181031900"
+    "2aff00150026ff00750895068100c0"
+)
+CAST_HID_PHYS = "vitasync/wifi"
+BUS_VIRTUAL = 6
+HID_TOUCH_ID, HID_MOUSE_ID, HID_KEYBOARD_ID, HID_RELMOUSE_ID, HID_WHEEL_RES_ID = 4, 5, 6, 7, 8
+VSC_INPUT_S = struct.Struct("<8s6s7s9s5shhx")  # pad, touch, mouse, keyboard, rel, wheel/pan_fine
+HID_PAD_S = struct.Struct("<BHBBBBB")
+HID_RELMOUSE_S = struct.Struct("<BBbbhh")        # struct cast_hid_relmouse_report
+HID_REL_CAP = 2000              # the plugin's REL_CAP, WHEEL_UNITS, WHEEL_CAP
+HID_WHEEL_UNITS = 120
+HID_WHEEL_CAP = 20 * HID_WHEEL_UNITS
+HID_NUDGE_S = 3.0               # the plugin's NUDGE_US: the pointer shown again
+HID_PAD_NEUTRAL = HID_PAD_S.pack(HID_GAMEPAD_ID, 0, 8, 128, 128, 128, 128)
+
+
+def _clamp(v, lo, hi):
+    return lo if v < lo else hi if v > hi else v
+
+
+def _tdiv(a, b):
+    """a / b rounded towards 0, as C does."""
+    return abs(a) // b if a >= 0 else -(abs(a) // b)
+
+
+class CastHidState:
+    """The plugin's rules for its HID reports (cast.c), without the device:
+    feed(INPUT) and release() give the reports to write. A report goes when
+    it differs from the last one sent; the relative mouse's movement comes
+    as running totals, so a lost INPUT loses none, and goes out in as many
+    reports as it needs."""
+
+    def __init__(self):
+        # What the PC has: zeroes but the IDs, so an untouched touchscreen,
+        # mouse or keyboard sends nothing, and the gamepad's first report
+        # (centred sticks) always goes.
+        self.sent = {HID_GAMEPAD_ID: bytes(8), HID_KEYBOARD_ID: bytes([HID_KEYBOARD_ID]) + bytes(8),
+                     HID_MOUSE_ID: bytes([HID_MOUSE_ID]) + bytes(6),
+                     HID_TOUCH_ID: bytes([HID_TOUCH_ID]) + bytes(5)}
+        self.rel = [0, 0, 0, 0]         # x, y, wheel and pan (1/120 notch) not sent yet
+        self.rel_buttons = self.rel_sent_buttons = 0
+        self.totals = (0, 0, 0, 0)      # the app's, at the last INPUT; None: take the next
+        self.tp_sent = None
+        self.wheel_fine = False         # the PC set the resolution multiplier
+
+    def feed(self, inp):
+        pad, touch, mouse, kbd, rel, _, _ = VSC_INPUT_S.unpack_from(inp["vsc_input"])
+        want = {HID_GAMEPAD_ID: bytes([HID_GAMEPAD_ID]) + pad[1:],
+                HID_KEYBOARD_ID: bytes([HID_KEYBOARD_ID]) + kbd[1:],
+                HID_MOUSE_ID: bytes([HID_MOUSE_ID]) + mouse[1:],
+                HID_TOUCH_ID: bytes([HID_TOUCH_ID]) + touch[1:]}
+        self.rel_buttons = rel[1]
+        totals = (inp["rel_x"], inp["rel_y"], inp["wheel"], inp["pan"])
+        if self.totals is not None:
+            for i, cap in enumerate((HID_REL_CAP, HID_REL_CAP, HID_WHEEL_CAP, HID_WHEEL_CAP)):
+                d = ((totals[i] - self.totals[i] + (1 << 31)) & 0xFFFFFFFF) - (1 << 31)
+                if -cap < self.rel[i] < cap:
+                    self.rel[i] += d
+        self.totals = totals
+        out = self._changes(want)
+        if inp["flags"] & NET_IN_MOTION:
+            out.append(bytes([HID_MOTION_ID]) + inp["motion"][1:])
+        tp = self._touchpad(inp["touchpad"] if inp["flags"] & NET_IN_TOUCHPAD else None)
+        if tp:
+            out.append(tp)
+        return out
+
+    def release(self):
+        """Everything let go (no INPUT for NET_INPUT_GONE_S). The touch and
+        the mouse keep where they are: a release at 0,0 would move the PC's
+        pointer to the corner. The next INPUT's totals are a new start."""
+        t, m = self.sent[HID_TOUCH_ID], self.sent[HID_MOUSE_ID]
+        want = {HID_GAMEPAD_ID: HID_PAD_NEUTRAL,
+                HID_KEYBOARD_ID: bytes([HID_KEYBOARD_ID]) + bytes(8),
+                HID_MOUSE_ID: bytes([HID_MOUSE_ID, 0]) + m[2:6] + bytes(1),
+                HID_TOUCH_ID: bytes([HID_TOUCH_ID, 0]) + t[2:6]}
+        self.rel = [0, 0, 0, 0]
+        self.rel_buttons = 0
+        self.totals = None
+        out = self._changes(want)
+        tp = self._touchpad(None)
+        if tp:
+            out.append(tp)
+        return out
+
+    def nudge(self):
+        """A move right and back: X shows the pointer again after the
+        devices came (the plugin's nudge)."""
+        b = self.rel_sent_buttons
+        return [HID_RELMOUSE_S.pack(HID_RELMOUSE_ID, b, 1, 0, 0, 0),
+                HID_RELMOUSE_S.pack(HID_RELMOUSE_ID, b, -1, 0, 0, 0)]
+
+    def _changes(self, want):
+        out = []
+        for rid in (HID_GAMEPAD_ID, HID_KEYBOARD_ID, HID_MOUSE_ID, HID_TOUCH_ID):
+            if want[rid] != self.sent[rid]:
+                out.append(want[rid])
+                self.sent[rid] = want[rid]
+        for _ in range(64):
+            r = self._rel_report()
+            if r is None:
+                break
+            out.append(r)
+        return out
+
+    def _rel_report(self):
+        fine = self.wheel_fine
+        per = 1 if fine else HID_WHEEL_UNITS
+        x = _clamp(self.rel[0], -127, 127)
+        y = _clamp(self.rel[1], -127, 127)
+        w = _clamp(self.rel[2] if fine else _tdiv(self.rel[2], HID_WHEEL_UNITS), -32767, 32767)
+        p = _clamp(self.rel[3] if fine else _tdiv(self.rel[3], HID_WHEEL_UNITS), -32767, 32767)
+        if self.rel_buttons == self.rel_sent_buttons and not (x or y or w or p):
+            return None
+        self.rel[0] -= x
+        self.rel[1] -= y
+        self.rel[2] -= w * per
+        self.rel[3] -= p * per
+        self.rel_sent_buttons = self.rel_buttons
+        return HID_RELMOUSE_S.pack(HID_RELMOUSE_ID, self.rel_buttons, x, y, w, p)
+
+    def _touchpad(self, raw):
+        """The touchpad's report when it differs from what the PC has (None:
+        the fingers lifted)."""
+        if raw is None:
+            t = bytes([HID_TOUCHPAD_ID]) + bytes(HID_TOUCHPAD_SIZE - 1)
+        else:
+            count = min(raw[1], 2)
+            t = bytes([HID_TOUCHPAD_ID, count]) + raw[2:2 + 5 * count] + bytes(5 * (2 - count))
+        if t == self.tp_sent:
+            return None
+        self.tp_sent = t
+        return t
+
+
+class CastHid:
+    """The Vita's HID devices on /dev/uhid for a cast over Wi-Fi, fed with
+    the app's INPUTs (CastHidState's rules). Its owner calls handle_event()
+    when fileno() is readable (the kernel's GET and SET_REPORT for the
+    wheel's resolution multiplier wait for the answer) and poll() now and
+    then. ds4_source() gives the virtual DS4 the gamepad, motion and
+    touchpad reports, as it reads them from the Vita's hidraw over USB."""
+
+    def __init__(self):
+        self.state = CastHidState()
+        self.reports = 0
+        self.nudge_at = None
+        self.ds4 = None
+        self.asked = set()
+        try:
+            self.uhid = os.open(UHID_PATH, os.O_RDWR | os.O_CLOEXEC)
+        except PermissionError:
+            raise VitaError(f"no permission on {UHID_PATH}; {UDEV_HINT} (the rule gives "
+                            "/dev/uhid to the logged-in user)")
+        except FileNotFoundError:
+            raise VitaError(f"no {UHID_PATH} (modprobe uhid)")
+        create = bytearray(4372)
+        name, phys = b"SONY PSVita", CAST_HID_PHYS.encode()
+        create[0:len(name)] = name
+        create[128:128 + len(phys)] = phys
+        struct.pack_into("<HHIIII", create, 256, len(CAST_HID_DESCRIPTOR), BUS_VIRTUAL,
+                         0x054C, 0x1337, 0x0100, 0)
+        create[276:276 + len(CAST_HID_DESCRIPTOR)] = CAST_HID_DESCRIPTOR
+        try:
+            self._write(UHID_CREATE2, create)
+        except OSError:
+            os.close(self.uhid)
+            raise
+
+    def fileno(self):
+        return self.uhid
+
+    def _write(self, etype, payload):
+        ev = bytearray(UHID_EVENT_SIZE)
+        struct.pack_into("<I", ev, 0, etype)
+        ev[4:4 + len(payload)] = payload
+        os.write(self.uhid, ev)
+
+    def _input(self, reports):
+        for r in reports:
+            self._write(UHID_INPUT2, struct.pack("<H", len(r)) + r)
+            self.reports += 1
+            if self.ds4 is not None and r[0] in (HID_GAMEPAD_ID, HID_MOTION_ID, HID_TOUCHPAD_ID):
+                try:
+                    self.ds4.send(r)
+                except BlockingIOError:
+                    pass                # the DS4 is behind: it gets the next one
+                except OSError:
+                    self.ds4.close()
+                    self.ds4 = None
+
+    def feed(self, inp):
+        self._input(self.state.feed(inp))
+
+    def release(self):
+        self._input(self.state.release())
+
+    def poll(self, now):
+        if self.nudge_at is not None and now >= self.nudge_at:
+            self.nudge_at = None
+            self._input(self.state.nudge())
+
+    def handle_event(self):
+        ev = os.read(self.uhid, UHID_EVENT_SIZE)
+        etype = struct.unpack_from("<I", ev)[0]
+        if etype == UHID_GET_REPORT:
+            rid, rnum, rtype = struct.unpack_from("<IBB", ev, 4)
+            data = bytes([HID_WHEEL_RES_ID, int(self.state.wheel_fine)]) \
+                if rnum == HID_WHEEL_RES_ID and rtype == 0 else None
+            self._write(UHID_GET_REPORT_REPLY, struct.pack(
+                "<IHH", rid, 0 if data else errno.EIO, len(data or b"")) + (data or b""))
+        elif etype == UHID_SET_REPORT:
+            rid, rnum, rtype, size = struct.unpack_from("<IBBH", ev, 4)
+            data = ev[12:12 + size]
+            if rnum == HID_WHEEL_RES_ID and rtype == 0 and data:
+                value = data[1] if len(data) >= 2 and data[0] == HID_WHEEL_RES_ID else data[0]
+                on = bool(value & 1)
+                if on and not self.state.wheel_fine:
+                    self.nudge_at = time.monotonic() + HID_NUDGE_S
+                self.state.wheel_fine = on
+                if ("wheel", on) not in self.asked:
+                    self.asked.add(("wheel", on))
+                    print(f"controls: the wheel in 1/120 notch {'on' if on else 'off'}",
+                          flush=True)
+            self._write(UHID_SET_REPORT_REPLY, struct.pack("<IH", rid, 0))
+        # START, STOP, OPEN, CLOSE, OUTPUT: nothing to do.
+
+    def ds4_source(self):
+        """A new socket for a virtual DS4 (the one before is closed)."""
+        if self.ds4 is not None:
+            self.ds4.close()
+        mine, theirs = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        mine.setblocking(False)
+        self.ds4 = mine
+        return theirs.detach()
+
+    def close(self):
+        if self.ds4 is not None:
+            self.ds4.close()
+            self.ds4 = None
+        try:
+            self._write(UHID_DESTROY, b"")
+        except OSError:
+            pass
+        os.close(self.uhid)
+
+
 def map_touchpad_note(m, protocol=None):
     """Why the map's TOUCHPAD does nothing, or None. protocol: the
     plugin's, when known."""
@@ -3722,9 +4608,12 @@ def map_touchpad_note(m, protocol=None):
 
 
 class Ds4Sync:
-    """Keeps the virtual DS4 in step with the cast's map."""
+    """Keeps the virtual DS4 in step with the cast's map. source: over
+    Wi-Fi, the link's ds4_source (a new socket for each DS4); None over USB
+    (the Vita's hidraw)."""
 
-    def __init__(self):
+    def __init__(self, source=None):
+        self.source = source
         self.ds4 = None
         self.error = None       # why GYRO = PAD has no DS4 (status shows it)
         self.note = None        # why TOUCHPAD does nothing
@@ -3741,10 +4630,15 @@ class Ds4Sync:
             print(self.error, flush=True)
             want = False
         if want and not self.ds4:
-            ds4 = VirtualDS4()
+            fd = None
             try:
+                if self.source:
+                    fd = self.source()
+                ds4 = VirtualDS4(fd, CAST_HID_PHYS) if self.source else VirtualDS4()
                 ds4.start()
             except (VitaError, OSError) as e:
+                if fd is not None:
+                    os.close(fd)
                 self.error = str(e)
                 print(e, flush=True)
                 return
@@ -3823,6 +4717,23 @@ class KeyframeAsker:
                 "max_ms": self.max_ms}
 
 
+def cast_open_link(opts):
+    """The link cmd_cast_start chose: VitaCast (USB), or VitaCastNet to
+    opts["vita"] (Wi-Fi)."""
+    if opts.get("link") != "wifi":
+        return VitaCast()
+    store = PairStore()
+    vita_id = bytes.fromhex(opts["vita_id"])
+    paired = store.get(vita_id)
+    if not paired:
+        raise VitaError(f"the Vita at {opts['vita']} isn't paired with this PC any more "
+                        "(vitactl.py cast pair)")
+    c = VitaCastNet(opts["vita"], vita_id, paired[0], store.pc_id)
+    print(f"Wi-Fi: session {c.sess.session:08X} with the Vita at {opts['vita']} "
+          f"(answered in {c.hello_ms} ms)", flush=True)
+    return c
+
+
 def cast_run(opts):
     """The background sender (cast start runs it). opts: see cmd_cast_start."""
     source, fps, bitrate = opts["source"], opts["fps"], opts["bitrate"]
@@ -3879,11 +4790,15 @@ def cast_run(opts):
             print("sound: the PC's default output (also playing on the PC)", flush=True)
         if grab:
             print("touchscreen and mouse: placed by the desktop", flush=True)
+        elif screen and opts.get("link") == "wifi":
+            # Their devices come with the link, below.
+            threading.Thread(target=cast_touch_map_new, daemon=True, args=(
+                cast_touch_matrix(source), cast_pointer_ids(), stop)).start()
         elif screen:
             cast_touch_map(cast_touch_matrix(source))
             print(f"touchscreen and mouse: {', '.join(cast_pointer_ids()) or 'not found'}",
                   flush=True)
-        with VitaCast() as c, open(state_file("cast-ffmpeg.log"), "w") as flog:
+        with cast_open_link(opts) as c, open(state_file("cast-ffmpeg.log"), "w") as flog:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=flog,
                                     stdin=(subprocess.PIPE if key_requests else
                                            subprocess.DEVNULL),
@@ -3904,7 +4819,7 @@ def cast_run(opts):
             c.send_msg(MSG_KEYMAP, keymap_pack(kbd_layout))
             print(f"map: {cur_map['name']}; keyboard: {kbd_layout}", flush=True)
             versions = c.version()
-            ds4 = Ds4Sync()
+            ds4 = Ds4Sync(getattr(c, "ds4_source", None))
             st = c.stats()
             menu = ProfileMenu(c, st["choice"][0])
             menu.send(cur_map)
@@ -3918,10 +4833,15 @@ def cast_run(opts):
             def send_au(au):
                 nonlocal aus, keys, sent_bytes, lost_at
                 if drop_req and lost_at is None and not is_keyframe(au):
-                    # Its sequence number is used up: a gap for the app.
                     drop_req.pop()
-                    c.seq = (c.seq + 1) & 0xFFFFFFFF
                     lost_at = time.monotonic()
+                    if hasattr(c, "drop_next_video"):
+                        # Over Wi-Fi: its datagrams are never sent.
+                        c.drop_next_video()
+                        c.send_au(au, time.monotonic_ns() // 1000)
+                    else:
+                        # Its sequence number is used up: a gap for the app.
+                        c.seq = (c.seq + 1) & 0xFFFFFFFF
                     return
                 if opts["encoder"] == "vaapi":
                     au += AU_FILLER
@@ -4011,6 +4931,7 @@ def cast_run(opts):
                             continue
                         next_stats = now + 0.5
                         menu.check_file(cur_map)
+                        st.setdefault("link", "usb")
                         st.update({"time": time.time(), "pid": os.getpid(),
                                    "source": source or "screen", "encoder": encoder,
                                    "bitrate": bitrate, "qp": qp, "fps": fps, "aus": aus,
@@ -4114,10 +5035,19 @@ def cmd_cast_start(args):
             "av_offset": None}
     map_spec = kbd_layout = None
     pick = False
+    link = vita_ip = None
     it = iter(args)
     for a in it:
         if a == "--test":
             opts["source"] = "test"
+        elif a in ("--usb", "--wifi"):
+            if link and link != a[2:]:
+                raise VitaError("--usb and --wifi: one or the other")
+            link = a[2:]
+        elif a == "--vita":
+            vita_ip = next(it, None)
+            if not vita_ip:
+                raise VitaError("--vita IP (the address the app's idle screen shows)")
         elif a == "--fps":
             opts["fps"] = int(next(it, "60"))
         elif a == "--bitrate":
@@ -4179,9 +5109,40 @@ def cmd_cast_start(args):
     opts["map"] = map_load(map_spec) if not remembered else \
         map_load(remembered, profile_only=True)     # a bad map file fails here
     opts["kbd_layout"] = keymap_layout(kbd_layout)
-    with VitaCast() as c:   # fails here, in the foreground, if the plugin can't cast
-        versions = versions_with(c.version())
-        protocol = c.protocol
+    if vita_ip:
+        if link == "usb":
+            raise VitaError("--vita and --usb: --vita is for Wi-Fi")
+        link = "wifi"
+    usb_error = None
+    if link != "wifi":
+        try:
+            with VitaCast() as c:   # fails here, in the foreground, if the plugin can't cast
+                versions = versions_with(c.version())
+                protocol = c.protocol
+            link = "usb"
+        except VitaError as e:
+            if link == "usb":
+                raise
+            usb_error = e       # auto: Wi-Fi then
+    if link != "usb":
+        store = PairStore()
+        try:
+            addr, announce, vita_id = net_choose_vita(store, vita_ip, sys.stdin.isatty())
+        except VitaError as e:
+            if usb_error:
+                raise VitaError(f"{e}\n(and not on USB: {usb_error})")
+            raise
+        opts.update({"link": "wifi", "vita": addr, "vita_id": vita_id.hex()})
+        protocol = CAST_PROTOCOL_TOUCHPAD
+        # The plugin's version comes with the session (status shows it).
+        versions = versions_with({"app": announce["app"] or None},
+                                 "over Wi-Fi: the app's version only")
+        mine = vitactl_version()
+        if announce["app"] and not same_release(announce["app"], mine):
+            print(f"warning: the VitaSync Cast app is {announce['app']}, vitactl.py {mine}: "
+                  "use the same release for both")
+    else:
+        opts["link"] = "usb"
     for line in version_warnings(versions):
         print(f"warning: {line}")
     note = map_touchpad_note(opts["map"], protocol)
@@ -4208,6 +5169,14 @@ def cmd_cast_start(args):
         f.write(str(proc.pid))
     if wayland:
         wait_screen(proc)
+    if opts["link"] == "wifi":
+        # The session opens in the runner: its answer, or its error.
+        end = time.monotonic() + NET_HELLO_WAIT_S + 2
+        while proc.poll() is None and time.monotonic() < end:
+            with open(state_file("cast.log")) as f:
+                if "Wi-Fi: session" in f.read():
+                    break
+            time.sleep(0.1)
     time.sleep(2)
     if proc.poll() is not None:
         with open(state_file("cast.log")) as f:
@@ -4218,9 +5187,57 @@ def cmd_cast_start(args):
         "with its sound" if source == "test" or (source and os.path.exists(source)) else
         "sound from the PC's output (also playing on the PC)" if opts["also_local"] else
         "sound from the PSVita output" + (" (now the default)" if opts["default_sink"] else ""))
-    print(f"casting {source or 'the screen'} at {fps} fps, {quality} ({encoder}), {sound}, "
+    where = (f"over Wi-Fi to the Vita at {opts['vita']}" if opts["link"] == "wifi"
+             else "over USB")
+    print(f"casting {source or 'the screen'} {where} at {fps} fps, {quality} ({encoder}), {sound}, "
           f"controls: map {opts['map']['name']}{', remembered' if remembered else ''}; "
           "`vitactl.py status` shows how it goes")
+
+
+def cmd_cast_pair(args):
+    """cast pair [--vita IP] | cast pair --list"""
+    store = PairStore()
+    if args == ["--list"]:
+        if not store.vitas():
+            print(f"no Vita paired with this PC ({store.path})")
+        for vid, e in store.vitas().items():
+            print(f"Vita {vid}: last at {e.get('address') or '?'}, paired {e.get('paired', '?')}")
+        return
+    ip = None
+    if args[:1] == ["--vita"] and len(args) == 2:
+        ip = args[1]
+    elif args:
+        raise VitaError("usage: cast pair [--vita IP] | cast pair --list")
+    if cast_pid():
+        raise VitaError("a cast is running: the Vita pairs on the app's idle screen "
+                        "(vitactl.py cast stop first)")
+    if ip is None:
+        found = net_find_vitas(store)
+        if not found:
+            raise VitaError(NET_NOT_FOUND)
+        if len(found) > 1:
+            raise VitaError("several Vitas answered:\n  " + "\n  ".join(
+                net_vita_line(addr, a, store) for addr, a in found.items()) +
+                "\nchoose one with --vita IP")
+        ip, a = next(iter(found.items()))
+        if a["paired"] and store.get(a["vita_id"]):
+            print(f"The Vita at {ip} is already paired with this PC: pairing it again.")
+    net_pair_interactive(store, ip)
+
+
+def cmd_cast_unpair(args):
+    """cast unpair VITA_ID|IP|--all: this PC forgets the Vita (the Vita
+    keeps it until a fifth PC takes its place)."""
+    if len(args) != 1:
+        raise VitaError("usage: cast unpair VITA_ID|IP|--all (cast pair --list shows them)")
+    store = PairStore()
+    gone = [vid for vid, e in store.vitas().items()
+            if args[0] == "--all" or args[0].lower() == vid or args[0] == e.get("address")]
+    if not gone:
+        raise VitaError(f"no paired Vita {args[0]} (cast pair --list shows them)")
+    for vid in gone:
+        store.forget(bytes.fromhex(vid))
+        print(f"Vita {vid}: forgotten by this PC")
 
 
 def cmd_cast_stop():
@@ -4273,9 +5290,35 @@ def print_cast_state():
     print(f"cast:   {st['source']}, {st['encoder']} {quality}; sent "
           f"{st['aus']} access units ({st['aus'] / max(st['elapsed'], 0.1):.1f}/s), "
           f"{st['keyframes']} keyframes{asked}, {st['sent_bytes'] / 1e6:.1f} MB")
-    print(f"        Vita: app {'reading' if st['app'] else 'NOT reading'}, queued {st['queued']}, "
-          f"dropped {st['dropped_full']} (queue full) + {st['dropped_no_app']} (no app), "
-          f"{st['bad']} bad, {st['errors']} USB errors")
+    if st.get("link") == "wifi":
+        n = st.get("net") or {}
+        state = ("app reading" if st["app"] else
+                 f"waiting for the app to come back ({n.get('ended') or 'no news'}"
+                 + (f"; {n['rehello_note']}" if n.get("rehello_note") else "") + ")"
+                 if n.get("reconnecting") else "NO REPORT from the app")
+        print(f"        link: Wi-Fi to {st['vita']} (Vita {st['vita_id']}), session "
+              f"{n.get('session')}, {state}" +
+              (f", opened again {n['reconnects']} x" if n.get("reconnects") else ""))
+        print(f"        datagrams: sent {n.get('sent', 0)}, {n.get('resent', 0)} again for "
+              f"{n.get('nacks', 0)} NACKs ({n.get('too_old', 0)} asked too late); the app took "
+              f"{n.get('datagrams', 0)}, asked again {n.get('asked', 0)}, recovered "
+              f"{n.get('recovered', 0)}, gave up on {n.get('given_up', 0)}; messages lost "
+              f"{n.get('messages_lost', 0)} ({n.get('video_gaps', 0)} with video)" +
+              (f"; controls sent again {n['controls_again']}" if n.get("controls_again") else ""))
+        refused = n.get("bad_mac", 0) + n.get("replayed", 0) + n.get("wrong_session", 0) + \
+            n.get("reflected", 0) + n.get("bad", 0)
+        if refused:
+            print(f"        refused: {n.get('bad_mac', 0)} bad MAC, {n.get('replayed', 0)} "
+                  f"replayed, {n.get('wrong_session', 0)} of another session, "
+                  f"{n.get('reflected', 0)} reflected, {n.get('bad', 0)} malformed")
+        print("        controls: " + (f"none ({n['controls_error']})" if n.get("controls_error")
+                                       else f"{n.get('inputs', 0)} INPUTs from the app, "
+                                       f"{n.get('controls') or 0} HID reports on the PC"))
+    else:
+        print(f"        link: USB; Vita: app {'reading' if st['app'] else 'NOT reading'}, "
+              f"queued {st['queued']}, "
+              f"dropped {st['dropped_full']} (queue full) + {st['dropped_no_app']} (no app), "
+              f"{st['bad']} bad, {st['errors']} USB errors")
     print(f"        app: {a['decoded']} decoded, {a['shown']} shown, {a['hidden']} hidden, "
           f"{a['dropped']} skipped, {a['errors']} decode errors" +
           (f" (last 0x{a['last_error'] & 0xFFFFFFFF:08X})" if a['errors'] else "") +
@@ -5022,8 +6065,13 @@ def learn_map():
 
 
 def find_vita_js():
-    """The Vita gamepad's /dev/input/js*, with its button and axis maps."""
+    """The Vita gamepad's /dev/input/js*, with its button and axis maps:
+    the Wi-Fi cast's when the cast runs over Wi-Fi."""
+    phys = CAST_HID_PHYS if cast_state().get("link") == "wifi" else None
     for path in sorted(glob.glob("/dev/input/js*")):
+        dev = os.path.realpath(f"/sys/class/input/{os.path.basename(path)}/device")
+        if not vita_pad_phys_ok(dev, phys):
+            continue
         try:
             fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
         except OSError:
@@ -5241,17 +6289,24 @@ def run_command(argv):
             cmd_cast_stop()
         elif sub == "map":
             cmd_cast_map(args[1:])
+        elif sub == "pair":
+            cmd_cast_pair(args[1:])
+        elif sub == "unpair":
+            cmd_cast_unpair(args[1:])
         elif sub == "_run" and len(args) == 2:
             cast_run(json.loads(args[1]))
         elif sub == "_drop" and len(args) == 1:
             cmd_cast_drop()
         else:
-            raise VitaError("usage: cast start [--test | FILE | WxH+X+Y] [--fps N] "
+            raise VitaError("usage: cast start [--test | FILE | WxH+X+Y] [--usb | --wifi | "
+                            "--vita IP] [--fps N] "
                             "[--bitrate 8M] [--encoder x264|vaapi] [--qp N] [--no-sound] "
                             "[--default-sink | --also-local] [--av-offset MS] "
                             "[--map PROFILE|FILE] "
                             "[--kbd-layout fr|us] | "
-                            "cast stop | cast map PROFILE|FILE | cast map --show [PROFILE|FILE] | "
+                            "cast stop | cast pair [--vita IP | --list] | "
+                            "cast unpair VITA_ID|IP|--all | "
+                            "cast map PROFILE|FILE | cast map --show [PROFILE|FILE] | "
                             "cast --bench [SECONDS]")
         return
     if cmd == "map":

@@ -6,10 +6,10 @@ net_cast_try.py pair --vita IP
 net_cast_try.py cast --vita IP [--seconds S] [--fps N] [--bitrate 8M] [--no-sound]
 
 probe: asks who's there (broadcast, or IP) and lists the Vitas that answer.
-pair:  pairs this PC with the Vita (the app on its idle screen): type the
-       code the Vita shows, then press cross on the Vita. The pairing goes to
-       vitactl.py's paired.json (~/.config/vitasync/), where cast start will
-       find it.
+pair:  pairs this PC with the Vita (the app on its idle screen), as
+       `vitactl.py cast pair --vita IP` does: type the code the Vita shows,
+       then press cross on the Vita. The pairing goes to vitactl.py's
+       paired.json (~/.config/vitasync/).
 cast:  opens a session with a paired Vita and sends the test pattern and its
        beeps over Wi-Fi for S seconds (default 30), answering the app's
        NACKs. Prints every second what the app reports, and the Vita's
@@ -31,7 +31,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "src", "linux"))
 import vitactl as v  # noqa: E402
 
-RESEND_S = 0.5
 PAD = struct.Struct("<BHBBBBB")     # struct cast_hid_gamepad: id, buttons, hat, sticks
 # The gamepad's buttons, as the app's default map makes them (input.c).
 BUTTONS = ("cross", "circle", "2", "triangle", "square", "5", "L", "R", "rear-UL", "rear-UR",
@@ -75,60 +74,12 @@ def cmd_probe(opts):
     return 0
 
 
-def exchange(s, to, p, datagram, until, done):
-    """Sends datagram (again every RESEND_S) and passes the answers to
-    p.take, sending what it gives, until done() or the time is up."""
-    last = datagram
-    s.sendto(last, to)
-    sent_at = time.monotonic()
-    while not done():
-        now = time.monotonic()
-        if now > until:
-            raise v.NetPairError("pairing: no answer from the Vita")
-        data, addr = recv(s, min(RESEND_S - (now - sent_at), until - now))
-        if data is None:
-            s.sendto(last, to)
-            sent_at = time.monotonic()
-            continue
-        if addr[0] != to[0]:
-            continue
-        nxt = p.take(data)
-        if nxt is not None:
-            last = nxt
-            s.sendto(last, to)
-            sent_at = time.monotonic()
-
-
 def cmd_pair(opts):
-    store = v.PairStore()
-    s = open_socket()
-    to = (opts.vita, v.NET_PORT)
-    p = v.NetPair(store.pc_id)
     try:
-        exchange(s, to, p, p.start(), time.monotonic() + 10, lambda: p.code is not None)
-        print("The Vita shows a code.", flush=True)
-        for tries in range(3):
-            print("Code: ", end="", flush=True)
-            typed = sys.stdin.readline()
-            conf = p.confirm(typed)
-            if conf:
-                break
-            print("That isn't the code the Vita shows." if tries < 2 else "Three wrong codes.",
-                  flush=True)
-        else:
-            s.sendto(p.cancel(), to)
-            return 1
-        print("The code matches: press cross on the Vita to pair (circle refuses).", flush=True)
-        exchange(s, to, p, conf, time.monotonic() + v.NET_PAIR_TIMEOUT_S, lambda: p.done)
-    except v.NetPairError as e:
+        v.net_pair_interactive(v.PairStore(), opts.vita)
+    except v.VitaError as e:
         print(e)
         return 1
-    except KeyboardInterrupt:
-        s.sendto(p.cancel(), to)
-        print("cancelled")
-        return 1
-    store.add(p.vita_id, p.key, opts.vita)
-    print(f"Paired with Vita {p.vita_id.hex()} ({opts.vita}); stored in {store.path}")
     return 0
 
 

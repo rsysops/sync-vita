@@ -70,8 +70,10 @@ running):
                                        the PC (the Vita ~0.1 s later).
                                        --av-offset: sound held back
                                        on the Vita (default 80 ms; for a file
-                                       or the test pattern 30, or 160 with
-                                       an ffmpeg older than 7; less
+                                       or the test pattern 30, or 160 over
+                                       Wi-Fi or with an ffmpeg older than 7,
+                                       a little more for a film; more: fewer
+                                       cuts over Wi-Fi; less
                                        with a Bluetooth headset, which
                                        adds its own delay). --kbd-layout:
                                        the PC's layout, for the text typed
@@ -2349,6 +2351,11 @@ CAST_AV_OFFSET_MS = 80
 # 27 after (2026-12-13: ffmpeg alone with 6.1 to 9.1, on the Vita with 9.0).
 CAST_AV_OFFSET_FILE_MS = 30
 CAST_AV_OFFSET_FILE_OLD_MS = 160
+# Over Wi-Fi the sound comes unevenly, and what the Vita holds back is all it
+# has to play meanwhile: with 30 ms, 17 cuts in 3 minutes, with 160, 2
+# (2026-12-19). So a file's picture waits this long too, and the sound as much
+# longer. Nobody minds a file's lag; the screen's would show.
+CAST_FILE_DELAY_MS = 130
 LAVFILTER_7_0 = 10          # libavfilter's major version in ffmpeg 7.0
 CAST_SINK = "psvita_cast"
 # cast.log's lines about a Wayland screen.
@@ -3600,15 +3607,50 @@ def has_audio_stream(path):
     return bool(out.strip())
 
 
-def has_frame_rate(path, fps):
-    """The file's pictures come at exactly fps, evenly."""
+def file_rates(path):
+    """The file's frame rates as ffprobe writes them: [r_frame_rate,
+    avg_frame_rate], "24000/1001" for example; [] if it can't tell."""
     try:
         out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                               "stream=r_frame_rate,avg_frame_rate", "-of", "csv=p=0", path],
                              capture_output=True, text=True, timeout=10).stdout
     except (OSError, subprocess.TimeoutExpired):
-        return False
-    return re.split(r"[,\s]+", out.strip()) == [f"{fps}/1"] * 2
+        return []
+    return out.strip().replace(",", " ").split()
+
+
+def has_frame_rate(path, fps):
+    """The file's pictures come at exactly fps, evenly."""
+    return file_rates(path) == [f"{fps}/1"] * 2
+
+
+def picture_rate(path):
+    """The file's average pictures a second, 0 if ffprobe can't tell."""
+    num, _, den = (file_rates(path) or ["0/0"])[-1].partition("/")
+    try:
+        return int(num) / int(den or 1)
+    except (ValueError, ZeroDivisionError):
+        return 0
+
+
+def decoder_threads(path):
+    """ffmpeg's options to decode a file. Its decoder takes in a picture for
+    each of its threads, one per core, before it gives the first one back. At
+    24 pictures a second that's 0.3 s on 8 cores and 0.7 on 16, and the sound
+    doesn't wait: a film's came 0.2 to 0.4 s early (2026-12-19). With 4 it
+    lines up, and 4 are enough for 4K HEVC. At 60 pictures a second the wait
+    is short, and cast_file_timing's figures were measured with it."""
+    return ["-threads", "4"] if picture_rate(path) < 50 else []
+
+
+def rate_change_ms(path, fps):
+    """How long the fps filter (cast_ffmpeg_cmd) holds each of the file's
+    pictures: until the next one, 42 ms at 24 a second. 0 when it isn't used,
+    and no more than 50, for a file with hardly any pictures."""
+    if has_frame_rate(path, fps):
+        return 0
+    rate = picture_rate(path)
+    return round(min(1000 / rate, 50)) if rate else 0
 
 
 # A keyframe on request. ffmpeg has no command for it, but it takes filter
@@ -3726,9 +3768,11 @@ class WaylandGrab:
             os.close(fd)
 
 
-def cast_file_av_offset():
-    """How long the Vita holds back a file's sound: it depends on ffmpeg's
-    version, told by libavfilter's (a build from git has no version number)."""
+def cast_file_timing(wifi, sound=True, held_ms=0):
+    """(how long the Vita holds back a file's sound, how long the picture
+    waits here before it leaves), in ms. held_ms: rate_change_ms, which the
+    sound waits for too. It depends on ffmpeg's version, told by
+    libavfilter's (a build from git has no version number)."""
     try:
         out = subprocess.run(["ffmpeg", "-version"], capture_output=True, text=True,
                              timeout=10, stdin=subprocess.DEVNULL).stdout
@@ -3736,11 +3780,14 @@ def cast_file_av_offset():
         out = ""
     m = re.search(r"^libavfilter\s+(\d+)\.", out, re.M)
     old = m and int(m.group(1)) < LAVFILTER_7_0
-    return CAST_AV_OFFSET_FILE_OLD_MS if old else CAST_AV_OFFSET_FILE_MS
+    if old:         # its sound already leaves that much earlier, at any rate
+        return CAST_AV_OFFSET_FILE_OLD_MS, 0
+    delay = CAST_FILE_DELAY_MS if wifi and sound else 0
+    return CAST_AV_OFFSET_FILE_MS + delay + held_ms, delay
 
 
 def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_requests=False,
-                    screen_fd=None, refresh=0):
+                    screen_fd=None, refresh=0, delay_ms=0):
     """ffmpeg reading source (test, a file, or an X11 area 'WxH+X+Y' / None for
     the whole screen) and writing Annex B H.264 with AUDs to stdout. x264 aims
     at bitrate; VAAPI uses constant QP (this PC's Intel driver offers no other
@@ -3751,7 +3798,9 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
     asked for on its stdin (KeyframeAsker). screen_fd: where WaylandGrab
     writes the screen, read instead of X11's. refresh (x264 only): no regular
     keyframes, but a band of fresh picture that crosses the screen in that
-    many pictures, over and over (cast_refresh_cycle)."""
+    many pictures, over and over (cast_refresh_cycle). delay_ms: a file's
+    picture (or the test's) leaves that much later than its sound
+    (cast_file_timing), after as much black."""
     # Four threads for the filters: ffmpeg's own choice, one per core, takes
     # 10 ms longer a picture on 8 cores. Fewer (2 or 3) halve the PC's load
     # and gain 10 ms more, but the pictures leave less evenly and the Vita
@@ -3773,7 +3822,7 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
     if source == "test":
         cmd += ["-f", "lavfi", "-i", f"testsrc2=s={CAST_W}x{CAST_H}:r={fps}"]
     elif source and os.path.exists(source):
-        cmd += ["-stream_loop", "-1", "-i", source]
+        cmd += decoder_threads(source) + ["-stream_loop", "-1", "-i", source]
     elif screen_fd is not None:
         # A short queue: the grabber keeps the latest picture when ffmpeg is
         # behind, so waiting here would only add lag.
@@ -3809,7 +3858,9 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
         pace = f"fps={fps}"
     else:
         pace = f"setpts=N/({fps}*TB)"
-    vf = (("realtime," if paced else "") +
+    # Before realtime, which then also waits for the black pictures.
+    wait = f"tpad=start_duration={delay_ms / 1000:g}," if paced and delay_ms else ""
+    vf = (wait + ("realtime," if paced else "") +
           f"{pace},scale={CAST_W}:{CAST_H}:force_original_aspect_ratio=decrease,"
           f"pad={CAST_W}:{CAST_H}:(ow-iw)/2:(oh-ih)/2,setsar=1")
     x264_params = "aud=1"
@@ -4819,7 +4870,8 @@ def cast_run(opts):
             print("stopped", flush=True)
             return
     cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, None if screen else afd_w,
-                          key_requests, grab.video if grab else None, refresh)
+                          key_requests, grab.video if grab else None, refresh,
+                          opts.get("delay_ms", 0))
     sound_cmd = cast_sound_cmd(also_local) if screen and opts["sound"] else None
     sound = bool(sound_cmd) or (afd_w is not None and f"pipe:{afd_w}" in cmd)
     if not sound and afd_w is not None:
@@ -5153,8 +5205,6 @@ def cmd_cast_start(args):
                         "Wayland (touches couldn't be put on it): cast the whole screen")
     if pick and not wayland:
         raise VitaError("--pick-screen: only for the screen of a Wayland session")
-    if opts["av_offset"] is None:
-        opts["av_offset"] = CAST_AV_OFFSET_MS if screen else cast_file_av_offset()
     if opts["also_local"]:
         if opts["default_sink"]:
             raise VitaError("--also-local and --default-sink: one or the other (the PC's own "
@@ -5205,6 +5255,14 @@ def cmd_cast_start(args):
                   "use the same release for both")
     else:
         opts["link"] = "usb"
+    offset = CAST_AV_OFFSET_MS
+    if not screen:
+        offset, opts["delay_ms"] = cast_file_timing(
+            opts["link"] == "wifi",
+            opts["sound"] and (source == "test" or has_audio_stream(source)),
+            0 if source == "test" else rate_change_ms(source, fps))
+    if opts["av_offset"] is None:
+        opts["av_offset"] = offset
     for line in version_warnings(versions):
         print(f"warning: {line}")
     note = map_touchpad_note(opts["map"], protocol)

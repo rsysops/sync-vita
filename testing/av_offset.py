@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """The cast's picture-to-sound offset, measured (test C10 in docs/TESTING.md).
 
-make CLIP.mkv     a clip to cast: black, with a white flash and a 1 kHz beep
-                  at the same time, 100 ms at the start of every second
+make CLIP.mkv [FPS]  a clip to cast: black, with a white flash and a 1 kHz beep
+                  at the same time, 100 ms at the start of every second;
+                  FPS pictures a second (60; a film has 24)
 measure REC.mkv   in a `vitactl.py record` of the Vita (watch --audio) while
                   the clip is cast: when each flash and each beep starts,
                   and the median of beep minus flash. Positive: the sound
@@ -18,11 +19,11 @@ import sys
 W, H = 16, 9    # frames are reduced to this many grey pixels
 
 
-def make(path, seconds=30):
+def make(path, seconds=30, fps=60):
     vf = (f"drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='lt(mod(t,1),0.1)'")
     beep = "if(lt(mod(t\\,1)\\,0.1)\\,0.7*sin(2*PI*1000*t)\\,0)"
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-                    "-f", "lavfi", "-i", f"color=black:s=960x544:r=60:d={seconds}",
+                    "-f", "lavfi", "-i", f"color=black:s=960x544:r={fps}:d={seconds}",
                     "-f", "lavfi", "-i", f"aevalsrc={beep}:s=48000:c=stereo:d={seconds}",
                     "-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-g", "60",
                     "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", path], check=True)
@@ -86,11 +87,11 @@ def measure(path):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("make", "measure"):
+    if len(sys.argv) not in (3, 4) or sys.argv[1] not in ("make", "measure"):
         print(__doc__.strip())
         return 2
     if sys.argv[1] == "make":
-        make(sys.argv[2])
+        make(sys.argv[2], fps=int(sys.argv[3]) if len(sys.argv) > 3 else 60)
         print(f"wrote {sys.argv[2]}")
     else:
         r = measure(sys.argv[2])

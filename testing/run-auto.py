@@ -1062,22 +1062,23 @@ def t_c9(ctx):
 
 @test("C10", "The A/V offset, measured", app=True)
 def t_c10(ctx):
-    clip = os.path.join(ctx["dest"], "c10-flash-beep.mkv")
-    av_offset.make(clip)
-    st = start_cast(ctx, clip, "--map", ctx["default_map"])
-    if not st:
-        return FAIL, "the app didn't read the clip"
-    ensure_watch(ctx, audio=True)
-    time.sleep(3)
-    path, _ = record(ctx, "c10-av", 8)
-    r = av_offset.measure(path)
+    said, ok = [], True
+    for fps in (60, 24):        # a film's rate too: its decoder starts later
+        clip = os.path.join(ctx["dest"], f"c10-flash-beep-{fps}.mkv")
+        av_offset.make(clip, fps=fps)
+        st = start_cast(ctx, clip, "--map", ctx["default_map"])
+        if not st:
+            return FAIL, "the app didn't read the clip"
+        ensure_watch(ctx, audio=True)
+        time.sleep(3)
+        path, _ = record(ctx, f"c10-av-{fps}", 8)
+        r = av_offset.measure(path)
+        med = r["median_ms"]
+        ok = ok and med is not None and r["flashes"] >= 4 and abs(med) <= 80
+        said.append(f"{fps} pictures/s: {r['flashes']} flashes, {r['beeps']} beeps; sound after "
+                    f"picture: {med if med is not None else '?'} ms (median of {r['offsets_ms']})")
     start_cast(ctx, "--test", "--map", ctx["default_map"])
-    med = r["median_ms"]
-    ok = med is not None and r["flashes"] >= 4 and abs(med) <= 80
-    return (PASS if ok else FAIL), (f"{r['flashes']} flashes, {r['beeps']} beeps; sound after "
-                                    f"picture: {med if med is not None else '?'} ms (median of "
-                                    f"{r['offsets_ms']}; --av-offset "
-                                    f"{st['av_offset']} ms)")
+    return (PASS if ok else FAIL), "; ".join(said) + f"; --av-offset {st['av_offset']} ms"
 
 
 C25_LOSSES = 8

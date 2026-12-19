@@ -122,10 +122,10 @@ class FakeVita(threading.Thread):
             return
         self.vita.now = self.now()
         taken, out, ev = self.vita.recv(data, addr[1])
+        if ev & sec.EV_SHOW_CODE:   # before the answer: the PC types it at once
+            self.code = "%06d" % self.sec.netsec_code(self.vita.s)
         if out:
             self.sock.sendto(out, addr)
-        if ev & sec.EV_SHOW_CODE:
-            self.code = "%06d" % self.sec.netsec_code(self.vita.s)
         if ev & sec.EV_ASK:
             out, _, _ = self.vita.user(self.answer)
             if out:
@@ -584,6 +584,55 @@ def case_refresh_command(t):
     assert wifi[i] == "15"
     wifi[i] = "60"
     assert [a.replace(":intra-refresh=1", "") for a in wifi] == usb, wifi
+
+
+def case_file_timing(t):
+    """sound: a file's picture waits over Wi-Fi with ffmpeg 7 and newer only"""
+    def version(n):
+        return lambda *a, **kw: subprocess.CompletedProcess(a, 0, f"libavfilter     {n}.  1.100\n")
+
+    real = subprocess.run
+    try:
+        for n, wifi, sound, want in ((9, True, True, (160, 0)), (9, False, True, (160, 0)),
+                                     (10, True, True, (160, 130)), (10, False, True, (30, 0)),
+                                     (10, True, False, (30, 0)), (12, True, True, (160, 130))):
+            subprocess.run = version(n)
+            assert v.cast_file_timing(wifi, sound) == want, (n, wifi, sound)
+            held = v.cast_file_timing(wifi, sound, 42)      # a film's sound: one picture more
+            assert held == (want[0] + (42 if n >= 10 else 0), want[1]), (n, wifi, sound, held)
+    finally:
+        subprocess.run = real
+    for source in ("test", None):
+        today = v.cast_ffmpeg_cmd(source, 60, 8_000_000, "x264", key_requests=True)
+        later = v.cast_ffmpeg_cmd(source, 60, 8_000_000, "x264", key_requests=True, delay_ms=130)
+        assert "tpad" not in " ".join(today)
+        if source:
+            i = today.index("-vf") + 1
+            assert later[i] == "tpad=start_duration=0.13," + today[i], later[i]
+            today[i] = later[i]
+        assert later == today, later
+
+
+def case_film_threads(t):
+    """sound: a film is decoded with 4 threads, and its sound waits a picture more"""
+    real = v.file_rates
+    try:
+        for rates, want in ((["24000/1001", "24000/1001"], True), (["24/1", "24/1"], True),
+                            (["30/1", "30/1"], True), (["60/1", "60/1"], False),
+                            (["60000/1001", "60000/1001"], False), (["90000/1", "0/0"], True),
+                            ([], True), (["N/A"], True)):
+            v.file_rates = lambda path: rates
+            assert (v.decoder_threads("x") == ["-threads", "4"]) == want, rates
+        for rates, want in ((["24000/1001", "24000/1001"], 42), (["30/1", "30/1"], 33),
+                            (["50/1", "50/1"], 20), (["60/1", "60/1"], 0),
+                            (["10/1", "5/1"], 50), (["90000/1", "0/0"], 0), ([], 0)):
+            v.file_rates = lambda path: rates
+            assert v.rate_change_ms("x", 60) == want, rates
+        v.file_rates = lambda path: ["24/1", "24/1"]
+        cmd = v.cast_ffmpeg_cmd(__file__, 60, 8_000_000, "x264")    # any file there is
+        assert cmd.index("-threads") < cmd.index("-i"), cmd
+    finally:
+        v.file_rates = real
 
 
 def case_refresh_stream(t):

@@ -93,7 +93,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C23 | 2026-12-19 | 0cc5374 | 200 |
 | C24 | 2026-12-19 | 8fb731e | 200 |
 | C25 | 2026-12-19 | 9a5b648 | 200 |
-| C26 | 2026-12-17 | 0d2b462 | 200 |
+| C26 | 2026-12-19 | d747c0d (release build) | 200 |
 | C27 | 2026-12-17 | 3d406b6 | 200 |
 | C28 | 2026-12-19 | 9a5b648 | 200 |
 | C29 | 2026-12-19 | 8fb731e | 200 |
@@ -117,7 +117,9 @@ pass keeps it.
   C14, C16 to C18, C22 to C24, the part of C29 with a finger, W7.
 - **Not run again:** C15, skipped. It keeps its pass of 2026-12-17, from before the cast over
   Wi-Fi.
-- **Left:** C26, with the release's own build.
+- **With the release's own build** (`release.sh` at d747c0d), on 2026-12-19: C26, and quick
+  checks of a cast over USB and over Wi-Fi, of the capture with its sound and of PS. All
+  passed; the Wi-Fi lost pictures in bursts (TODO.md).
 
 ## How to use it
 

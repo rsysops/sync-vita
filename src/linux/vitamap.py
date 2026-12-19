@@ -29,6 +29,14 @@ def run(v, profile):
     Gtk.main()
 
 
+def scroll_past(widget, event):
+    """The wheel over a row scrolls the window. GTK's lists and numbers take
+    it for themselves: on the way down the window, it changed the values it
+    passed over (Tab saved as F5, seen 2026-12-19)."""
+    widget.stop_emission_by_name("scroll-event")
+    return False        # on to the scrolled window
+
+
 class MapWindow(Gtk.Window):
     def __init__(self, v, path, profile):
         super().__init__(title="VitaSync Cast controls")
@@ -61,6 +69,7 @@ class MapWindow(Gtk.Window):
                 press.set_tooltip_text("Takes the next key, combination or mouse button")
                 press.connect("clicked", self.on_press, key)
                 grid.attach(press, 2, i, 1, 1)
+            combo.connect("scroll-event", scroll_past)
             self.rows[key] = combo
         self.numbers = {}
         for j, (key, label) in enumerate((
@@ -74,6 +83,7 @@ class MapWindow(Gtk.Window):
                                                  .get(key, 1))
             grid.attach(Gtk.Label(label=label, xalign=0), 0, len(v.MAP_SOURCES) + j, 1, 1)
             grid.attach(spin, 1, len(v.MAP_SOURCES) + j, 1, 1)
+            spin.connect("scroll-event", scroll_past)
             self.numbers[key] = spin
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)

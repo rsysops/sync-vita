@@ -298,7 +298,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   slides out. `FRONT_SIZE` (10 to 50, default 25) is their size, in % of the screen's
   width and height; at 50 they cover it all. The example's `corners` profile puts L2, R2,
   L3 and R3 there, and turns the rear touchpad off. A map file made earlier doesn't have
-  that profile: copy it from `cast-map.example.conf`.
+  that profile, nor `ds4-alt`: copy them from `cast-map.example.conf`.
 - **Typing text:** a control mapped to `KEYBOARD` (△ in the `desktop`
   profile) opens the Vita's own keyboard. Type, then ↵ (or START), ○ or
   the collapse button at the bottom left: the text is typed on the PC
@@ -340,7 +340,8 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   `GYRO_PAUSE` work here too (the gyroscope then reads 0). With
   `TOUCHPAD = FRONT` (the `ds4` profile) the screen becomes its touchpad,
   two fingers; it is then neither the PC's touchscreen nor the long press
-  (mapped `FRONT_` corners still work).
+  (mapped `FRONT_` corners still work: the example's `ds4-alt` profile has L2, R2, L3
+  and R3 there, and turns the rear touchpad off).
   `TOUCHPAD = REAR` uses the rear touchpad instead, and its corners then
   press nothing. The Vita can't click a panel, so the touchpad's click is a
   target, `TOUCHPAD_CLICK`, for a button, a rear corner or PS

@@ -138,6 +138,11 @@ pass keeps it.
   plugin, a new app): `zones_test.py`, `meter_test.py`, C25, C28, C31, C32 and C33, then the
   label next to `loop_latency.py`, with the PC loaded, and over Wi-Fi from the two PCs. All
   passed.
+- **Again at 4cd2cec,** with the desktop's share in the lag and the label changing twice a
+  second (the same plugin, a new app): `meter_test.py`, `zones_test.py`, `net_cast_test.py`
+  (28 of 28) and C33, then the label recorded for 8 s in a cast over USB (a change every 483
+  to 517 ms, the PC's part as in `status`), and `cast measure` on the two PCs. All passed. Not
+  run again: the label next to `loop_latency.py`, and a cast over Wi-Fi.
 
 ## How to use it
 

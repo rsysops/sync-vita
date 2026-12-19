@@ -10,7 +10,9 @@
   technique and the hardware values in `speaker.c`, `sceaudio.c` and `audio.c`.
 
 VitaSync's own code is under the GPL-3.0 ([LICENSE](LICENSE)). That doesn't cover xerpi's and
-jeff's parts until they agree to it.
+jeff's parts until they agree to it. Both were asked on 2026-12-19:
+[xerpi](https://github.com/xerpi/vita-udcd-uvc/issues/124),
+[jeff](https://github.com/jeff20001-new/VitaSync/issues/1).
 
 ## The VitaSync Cast app
 

@@ -189,7 +189,7 @@ versions: `vitactl.py`'s, the plugin's and the app's.
 
 ### Casting
 
-Open **VitaSync Cast** on the Vita. While it waits, its screen shows these
+Open **VitaSync Cast** on the Vita. While it waits, its screen shows the main
 commands and, at the bottom, the plugin's version, whether the PC is
 connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
 

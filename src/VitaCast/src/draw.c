@@ -406,14 +406,37 @@ enum menu_kind menu_row_kind(const struct menu_view *v, int row)
 	return v->zone_size && row == v->count ? MENU_SIZE : MENU_REMEMBER;
 }
 
-/* The first profile on screen: the list scrolls to keep the bar in it. */
-static int menu_first(const struct menu_view *v)
+/* first, kept to what the list can scroll to. */
+static int menu_clamp(const struct menu_view *v, int first)
 {
-	int first = v->sel - M_SHOWN / 2;
-
 	if (first > v->count - M_SHOWN)
 		first = v->count - M_SHOWN;
 	return first < 0 ? 0 : first;
+}
+
+/* The first profile on screen. */
+static int menu_first(const struct menu_view *v)
+{
+	return menu_clamp(v, v->first);
+}
+
+void menu_show_bar(struct menu_view *v)
+{
+	v->first = menu_clamp(v, v->sel - M_SHOWN / 2);
+}
+
+int menu_drag(struct menu_view *v, int first, int dy)
+{
+	int rows = (abs(dy) + M_ROW / 2) / M_ROW;
+
+	v->first = menu_clamp(v, dy > 0 ? first - rows : first + rows);
+	if (v->count <= M_SHOWN)
+		return 0;
+	if (v->sel < v->first)
+		v->sel = v->first;
+	else if (v->sel < v->count && v->sel >= v->first + M_SHOWN)
+		v->sel = v->first + M_SHOWN - 1;
+	return rows > 0;
 }
 
 static int menu_shown(const struct menu_view *v)

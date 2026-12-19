@@ -43,6 +43,8 @@ static SceUInt64 repeat_at, combo_since;
 static int combo_armed;			/* START + SELECT were let go since it opened */
 static int touch_was, touch_first, touch_last;	/* the rows under the finger */
 static int touch_x;			/* where it was last, on the screen */
+static int touch_y0, first0;		/* where it came down, and the list then */
+static int dragging;			/* it moved the list: no tap */
 
 static void take(void)
 {
@@ -161,6 +163,7 @@ void menu_set_profiles(const struct cast_profiles *p, unsigned int len)
 		view.count = (int)n;
 		if (is_open)
 			keep_bar(was);
+		menu_drag(&view, view.first, 0);	/* a shorter list: not past its end */
 		view.current = p->current < n ? p->current : -1;
 		view.remember = !!(p->flags & CAST_PROFILES_REMEMBER);
 	}
@@ -204,6 +207,7 @@ void menu_open(void)
 	view.waiting = 0;
 	view.zone_size = pc_size;
 	view.sel = view.current >= 0 ? view.current : 0;
+	menu_show_bar(&view);
 	default_note();
 	give();
 	prev_buttons = buttons_now();	/* what opened it is no press in it */
@@ -301,6 +305,7 @@ static void move(int by)
 	take();
 	rows = menu_rows(&view);
 	view.sel = (view.sel + by + rows) % rows;
+	menu_show_bar(&view);
 	view_gen++;
 	give();
 }
@@ -314,11 +319,26 @@ static void arrow(unsigned int b)
 		resize(b & SCE_CTRL_LEFT ? -1 : 1);
 }
 
-/* A tap: the same row when the finger comes down and when it leaves. */
+/* The finger, now at y, came down on a profile: the list follows it (with
+ * the lock). Not while a choice waits: its row is the bar's. */
+static void drag(int y)
+{
+	int first = view.first, sel = view.sel;
+
+	if (touch_first < 0 || touch_first >= view.count || view.waiting)
+		return;
+	if (menu_drag(&view, first0, y - touch_y0))
+		dragging = 1;
+	if (view.first != first || view.sel != sel)
+		view_gen++;
+}
+
+/* A tap: the same row when the finger comes down and when it leaves, and
+ * the list not dragged meanwhile (it follows the finger: same row too). */
 static void touch_tick(void)
 {
 	SceTouchData t;
-	int down, row = MENU_OUTSIDE;
+	int down, y, row = MENU_OUTSIDE;
 
 	memset(&t, 0, sizeof(t));
 	down = sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0;
@@ -330,12 +350,18 @@ static void touch_tick(void)
 	if (down) {
 		take();
 		touch_x = t.report[0].x / 2;
-		row = menu_row_at(&view, touch_x, t.report[0].y / 2);
-		give();
-		if (!touch_was)
+		y = t.report[0].y / 2;
+		row = menu_row_at(&view, touch_x, y);
+		if (!touch_was) {
 			touch_first = row;
+			touch_y0 = y;
+			first0 = view.first;
+			dragging = 0;
+		}
 		touch_last = row;
-	} else if (touch_was && touch_first == touch_last) {
+		drag(y);
+		give();
+	} else if (touch_was && !dragging && touch_first == touch_last) {
 		if (touch_first == MENU_OUTSIDE)
 			menu_close();
 		else if (touch_first >= 0) {

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The front screen's corner zones, on the PC, without a Vita.
+"""The front screen's corner zones and the app's menu, on the PC, without a
+Vita.
 
 zones_test.py [PICTURE.ppm]
 
@@ -202,8 +203,9 @@ class View(ctypes.Structure):
     """struct menu_view"""
     _fields_ = [("count", ctypes.c_int), ("name", ctypes.c_char * 32 * 32),
                 ("current", ctypes.c_int), ("remember", ctypes.c_int),
-                ("zone_size", ctypes.c_int), ("sel", ctypes.c_int), ("waiting", ctypes.c_int),
-                ("note", ctypes.c_char * 124), ("note_bad", ctypes.c_int)]
+                ("zone_size", ctypes.c_int), ("sel", ctypes.c_int), ("first", ctypes.c_int),
+                ("waiting", ctypes.c_int), ("note", ctypes.c_char * 124),
+                ("note_bad", ctypes.c_int)]
 
 
 MENU_W, MENU_H_MAX, MENU_X = 480, 520, 240
@@ -259,6 +261,41 @@ def case_menu_touch(lib):
     hits = [lib.menu_arrow_at(MENU_X + (p[0] + p[-1]) // 2) for p in parts]
     assert hits == [-1, 0, 1], (hits, [(p[0], p[-1]) for p in parts])
     assert raw != other
+
+
+def case_menu_drag(lib):
+    names = [b"profile%d" % i for i in range(20)]
+
+    def dragged(sel, first, dy, names=names):
+        v = view(names, 0, sel)
+        moved = lib.menu_drag(ctypes.byref(v), first, dy)
+        return moved, v.first, v.sel
+
+    assert dragged(0, 0, -15) == (0, 0, 0), "under half a row: still a tap"
+    assert dragged(0, 0, -16) == (1, 1, 1), "half a row, the bar kept on screen"
+    assert dragged(0, 0, -6 * 32) == (1, 6, 6)
+    assert dragged(12, 6, 3 * 32) == (1, 3, 9), "down: the bar on the last one shown"
+    assert dragged(8, 6, 32) == (1, 5, 8), "the bar stays if it can"
+    assert dragged(0, 0, -900) == (1, 13, 13), "not past the end"
+    assert dragged(19, 13, 900) == (1, 0, 6), "nor the start"
+    assert dragged(21, 0, -64) == (1, 2, 21), "the bar below the list doesn't move"
+    assert dragged(0, 0, -100, names[:7]) == (0, 0, 0), "they all fit"
+    assert dragged(3, 13, 0, names[:8]) == (0, 1, 3), "a list that got shorter"
+
+    # Every row where it is drawn, and the bar in the middle with the D-pad.
+    v = view(names, 0, 0)
+    top = (H - draw(lib, v)[1]) // 2
+    shown = lambda: [lib.menu_row_at(ctypes.byref(v), 480, top + 74 + 16 + 32 * i)
+                     for i in range(7)]
+    assert shown() == list(range(7)), shown()
+    before = draw(lib, v)[0]
+    lib.menu_drag(ctypes.byref(v), 0, -6 * 32)
+    assert shown() == list(range(6, 13)), shown()
+    assert draw(lib, v)[0] != before
+    for sel, first in ((0, 0), (3, 0), (4, 1), (10, 7), (16, 13), (19, 13), (21, 13)):
+        v.sel = sel
+        lib.menu_show_bar(ctypes.byref(v))
+        assert v.first == first, (sel, v.first)
 
 
 def main():

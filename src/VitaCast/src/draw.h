@@ -81,6 +81,7 @@ struct menu_view {
 	int remember;			/* the next casts start with it */
 	int zone_size;			/* the corner zones', in %; 0: no such row */
 	int sel;			/* the row the bar is on */
+	int first;			/* the first profile on screen, if they don't all fit */
 	int waiting;			/* its choice is on its way to the PC */
 	char note[124];			/* under the rows; empty: none */
 	int note_bad;			/* it's a problem */
@@ -91,6 +92,16 @@ enum menu_kind { MENU_PROFILE, MENU_SIZE, MENU_REMEMBER, MENU_QUIT };
 /* How many rows it has, and what a row is. */
 int menu_rows(const struct menu_view *v);
 enum menu_kind menu_row_kind(const struct menu_view *v, int row);
+
+/* Scrolls the profiles: to have the bar's in the middle, as far as the list
+ * goes. */
+void menu_show_bar(struct menu_view *v);
+
+/* Scrolls the profiles as a finger does that has moved dy pixels down since
+ * the first on screen was number first: by whole rows. A bar on a profile
+ * stays on screen, on the nearest one. Returns 1 if the finger moved far
+ * enough to drag, 0 if not or if they all fit. */
+int menu_drag(struct menu_view *v, int first, int dy);
 
 /* Draws the whole panel, opaque, MENU_W pixels a line; returns its height
  * (MENU_H_MAX at most). On screen it goes to MENU_X, menu_top(height). */

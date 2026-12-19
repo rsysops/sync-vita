@@ -275,13 +275,13 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   ```
 
   Or from the Vita, while casting: hold START + SELECT for 1 s. The app's
-  menu lists the profiles; ↑ and ↓ move, × picks one, ○ closes (or tap).
-  The picture goes on behind it, and the PC gets none of the controls
-  meanwhile. Turn on **Remember for next casts** there to start the next
-  casts with the profile in use: each later change, from the menu or with
-  `cast map PROFILE`, replaces it. `cast start --map` still wins, for that
-  cast only. The menu needs the plugin, the app and `vitactl.py` of
-  2.0.0 (cast protocol 9).
+  menu lists the profiles; ↑ and ↓ move, × picks one, ○ closes (or tap; a
+  long list scrolls with the finger). The picture goes on behind it, and the
+  PC gets none of the controls meanwhile. Turn on **Remember for next
+  casts** there to start the next casts with the profile in use: each later
+  change, from the menu or with `cast map PROFILE`, replaces it.
+  `cast start --map` still wins, for that cast only. The menu needs the
+  plugin, the app and `vitactl.py` of 2.0.0 (cast protocol 9).
 
   Key names are Linux's (`KEY_ESC`, `KEY_LEFTALT+KEY_TAB`), so they name
   places on a **US keyboard**: on AZERTY, `KEY_Q` types "a". Esc, Enter, Tab,

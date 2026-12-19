@@ -16,8 +16,9 @@
  *
  * Up and down move, cross chooses, left and right change the size, circle
  * closes; a tap on a row (or on the size's arrows) chooses it, a tap
- * outside closes. START + SELECT held for 1 s again quits, in
- * case the menu can't be seen (it is drawn on the pictures that come). */
+ * outside closes, a finger dragged scrolls a list too long to fit.
+ * START + SELECT held for 1 s again quits, in case the menu can't be seen
+ * (it is drawn on the pictures that come). */
 
 int menu_start(void);
 void menu_stop(void);

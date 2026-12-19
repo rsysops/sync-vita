@@ -37,6 +37,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1077,6 +1078,53 @@ def t_c31(ctx):
             os.remove(state_file)
     want = {"at 25": False, "sent": 35, "leaked": False, "at 35": True, "kept": 35, "tapped": 30}
     return (PASS if got == want else FAIL), f"{name}: " + ", ".join(
+        f"{k} {v}" + ("" if v == want[k] else f" (WRONG, {want[k]} expected)")
+        for k, v in got.items())
+
+
+@test("C32", "A long profile list dragged in the app's menu", app=True, floats=True)
+def t_c32(ctx):
+    the_map = lambda: ((cast_state() or {}).get("map") or {}).get("name")
+    names = ["default"] + [f"p{i:02d}" for i in range(1, 20)]
+    config = os.environ.get("XDG_CONFIG_HOME")
+    got = {}
+    with tempfile.TemporaryDirectory() as folder:
+        # A map file of its own: the user's stays as it is.
+        os.makedirs(os.path.join(folder, "vitasync"))
+        with open(os.path.join(folder, "vitasync", "cast-map.conf"), "w") as f:
+            f.write("# test C32 (testing/run-auto.py)\n" + "".join(f"[{n}]\n" for n in names))
+        os.environ["XDG_CONFIG_HOME"] = folder
+        try:
+            st = start_cast(ctx, "--test")
+            if not st or st["protocol"] < vitactl.CAST_PROTOCOL_MENU:
+                return SKIP, "the plugin can't pass the menu's choices on (cast protocol 9 needed)"
+            with Floated(), hid_events.Capture() as cap:
+                vc_ok("hold", "START", "SELECT", "1300")
+                time.sleep(0.3)
+                # Six rows up, from the seventh to the first (draw.c's sizes).
+                first = (544 - (74 + 32 * 7 + 13 + 2 * 32 + 38)) // 2 + 74 + 16
+                mark = len(cap.reports)
+                vc_ok("swipe", "480", str(first + 6 * 32), "480", str(first), "500")
+                time.sleep(1)
+                # A picture of the list, when the video is on (watch start).
+                vc("shot", os.path.join(ctx["dest"], "c32-menu.png"))
+                got["dragged"] = the_map()
+                vc_ok("touch", "480", str(first))
+                time.sleep(1)
+                got["tapped"] = the_map()
+                got["leaked"] = any(
+                    hid_events.pad(d)[0] if i == hid_events.PAD else
+                    hid_events.touch(d)[0] if i == hid_events.TOUCH else False
+                    for _, i, d in cap.reports[mark:])
+        finally:
+            vc("press", "CIRCLE")       # closes a menu left open
+            vc("cast", "stop")          # its map file goes
+            if config is None:
+                del os.environ["XDG_CONFIG_HOME"]
+            else:
+                os.environ["XDG_CONFIG_HOME"] = config
+    want = {"dragged": names[0], "tapped": names[6], "leaked": False}
+    return (PASS if got == want else FAIL), ", ".join(
         f"{k} {v}" + ("" if v == want[k] else f" (WRONG, {want[k]} expected)")
         for k, v in got.items())
 

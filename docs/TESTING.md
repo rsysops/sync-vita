@@ -1231,6 +1231,20 @@ Commits: the size row's (`CAST_CHOICE_ZONE_SIZE`).
   `cast stop` and `cast start`.
 - **Record:** the runner's line; what the user sees.
 
+### C32. A long profile list, dragged in the app's menu (auto, the rest semi)
+
+Commits: the dragged list's (`menu_drag`). `testing/zones_test.py` checks the rows on the PC.
+
+- **Do:** the runner starts a cast with a map file of 20 profiles, in a temporary
+  `XDG_CONFIG_HOME` (the real one isn't touched); opens the menu, `swipe 480 347 480 155 500`
+  (six rows up), then taps the first row. It stops that cast at the end.
+- **Pass:** the swipe picks nothing (the map stays `default`); the tap picks the 7th profile,
+  `p06`; nothing reaches the PC while the menu shows.
+- **By hand, after a change to the list** (semi): with more than 7 profiles, over a moving
+  picture, the list follows the finger by whole rows and stops at both ends; the bar stays on
+  screen; a finger lifted outside the panel after a drag doesn't close it; a tap still picks.
+- **Record:** the runner's line; what the user sees.
+
 ## W: cast over Wi-Fi
 
 The same cast, with no cable ([README](../README.md#wi-fi)). The Vita and the PC are on
@@ -1443,7 +1457,7 @@ Commits: 3cc6b85, 3671b70.
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 to C19, C24 to C26, C28, C29 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C29, W2 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C32, W2 |
 | The app's `soundbuf.c`, `audio.c` | W6, W9, C2, C9, C10 |
 | `src/VitaSync/include/net_proto.h`; the app's `net.c`, `netrx.c`, `netsec.c`, `link.c` | W1 to W4, W6 to W8 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |

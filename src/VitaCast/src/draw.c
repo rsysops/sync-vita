@@ -198,12 +198,16 @@ static int same_release(const char *plugin)
 #define STATUS_TEXT_X	18	/* from the item's left */
 #define STATUS_GAP_MIN	12
 
-/* The items side by side, from margin to margin. */
+/* The items side by side, from margin to margin. Too long for the row, they
+ * say less: the Wi-Fi address, the last one, went off the screen when the
+ * plugin wasn't the app's version (2026-12-19). */
 static void status_row(uint32_t *fb, int pitch, const struct draw_status *st)
 {
-	struct { uint32_t dot; const char *s; } item[4];
-	char plugin[80], wifi[32];
-	int n = 0, i, x = MARGIN, used = 0, gap = 0;
+	struct { uint32_t dot; const char *s, *less; } item[4];
+	char plugin[80], plugin_less[48], wifi[32];
+	int n = 0, i, x = MARGIN, used, gap = 0, less = 0;
+
+	memset(item, 0, sizeof(item));
 
 	if (!st->known) {
 		item[n].dot = C_WARN;
@@ -217,20 +221,34 @@ static void status_row(uint32_t *fb, int pitch, const struct draw_status *st)
 		else
 			snprintf(plugin, sizeof(plugin), "Plugin %.*s: not the app's version",
 				 (int)strcspn(st->plugin, "+"), st->plugin);
+		snprintf(plugin_less, sizeof(plugin_less), "Plugin %.*s: not the app's",
+			 (int)strcspn(st->plugin, "+"), st->plugin);
 		item[n].dot = same ? C_GOOD : C_WARN;
+		item[n].less = same ? NULL : plugin_less;
 		item[n++].s = plugin;
 		item[n].dot = !st->usb ? C_WARN : st->pc ? C_GOOD : C_OFF;
+		item[n].less = !st->usb ? "USB in use" : st->pc ? NULL : "No PC on USB";
 		item[n++].s = !st->usb ? "USB used by the system" :
 			      st->pc ? "PC connected" : "No PC on the USB cable";
 		item[n].dot = st->video ? C_WARN : C_OFF;
+		item[n].less = st->video ? "Video capture on" : NULL;
 		item[n++].s = st->video ? "Video capture on: it can slow a cast" :
 					  "Video capture off";
 	}
 	snprintf(wifi, sizeof(wifi), st->wifi ? "Wi-Fi %s" : "Wi-Fi off", st->ip);
 	item[n].dot = st->wifi ? C_GOOD : C_OFF;
 	item[n++].s = wifi;
-	for (i = 0; i < n; i++)
-		used += STATUS_TEXT_X + text_width(&font_small, item[i].s);
+	for (;;) {
+		used = (n - 1) * STATUS_GAP_MIN;
+		for (i = 0; i < n; i++)
+			used += STATUS_TEXT_X + text_width(&font_small, item[i].s);
+		if (used <= W - 2 * MARGIN || less == n)
+			break;
+		i = n - 1 - less++;		/* from the right: the plugin's last */
+		if (item[i].less)
+			item[i].s = item[i].less;
+	}
+	used -= (n - 1) * STATUS_GAP_MIN;
 	if (n > 1)
 		gap = (W - 2 * MARGIN - used) / (n - 1);
 	if (gap < STATUS_GAP_MIN)

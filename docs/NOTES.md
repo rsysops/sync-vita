@@ -424,6 +424,28 @@ power save mode" (Settings > Power Save Settings) was **off**.
   same way, found when the app first tried it): PlayStation Remote Play's
   9295-9304 seem kept by the system. The cast uses 20000.
 
+### The cast, once it worked
+
+Measured on 2026-12-19 on the laptop, with the Vita 4 to 20 ms away (ping), by
+`testing/loop_latency.py --wifi`. The totals are in
+[PERFORMANCE.md](PERFORMANCE.md#over-wi-fi).
+
+- **Where the 16 ms go.** The app's "timing:" lines show 4 to 9 of them on the Vita:
+  pictures no longer come at an even pace, so they wait a little in the queue, in the
+  decoder and for the display. The rest, 8 to 12 ms, is the trip there and back.
+- **The test app sends more than a normal one:** it flips a button at each refresh, so
+  the controls go out 60 times a second.
+- **The losses change within minutes,** with nothing moved: from 0.5 to 6 % of datagrams
+  asked again. About two thirds arrive in time.
+- **A lost picture stops the cast for 0.1 to 0.3 s:** 60 ms before the app gives up,
+  then the request, the encoder and a keyframe of some 43 datagrams.
+- **The keyframe can be lost too,** as losses come in bursts. The app then said so only
+  in its next report, up to 500 ms later. Since 563f38d it reports every 100 ms while it
+  skips pictures. With a picture and its keyframe lost on purpose
+  (`testing/net_burst.py key 12`), the median of the 12 longest stops went from about
+  0.6 s to between 0.41 and 0.48 s. Natural losses mix in, so this is rough. In a bad patch
+  that loses two keyframes in a row, a stop of 1 s was still seen.
+
 ## Capture: video
 
 ### USB is the limit
@@ -568,6 +590,8 @@ The kernel has little memory to spare, and that shaped the plugin:
 | The Vita's part | `./build-cast.sh TIMING=1`, then the app's log | C27 |
 | The whole lag, by camera | `testing/cast_latency.py counter DIR` | C27 |
 | The whole lag and the button's return, without a person | `./build-cast.sh TIMING=1`, then `testing/loop_latency.py` | C27 |
+| The same over Wi-Fi | the same app, then `testing/loop_latency.py --wifi` | [W5](TESTING.md#w5-the-lag-usb-against-wi-fi-semi) |
+| How long a burst of losses stops the picture | `testing/net_burst.py` | W4 |
 | A cast's sound against its picture | `testing/av_offset.py` | C10 |
 | A cast's losses and rates | `vitactl.py status` | C2, C11, C25 |
 | The raw speed to the Vita | `vitactl.py cast --bench` | C1 |

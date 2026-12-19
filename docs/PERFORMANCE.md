@@ -4,7 +4,7 @@
 > Avoid casting and capturing at the same time. It works, but it can overload the
 > PC: the sound crackles and the picture falls behind.
 
-Measured with the same Vita, over USB 2.0, on two PCs
+Measured with the same Vita, over USB 2.0 unless said otherwise, on two PCs
 ([more about them](HARDWARE.md#the-pcs)). The tables that compare them are from
 2026-12-14, the other figures from the week before, mostly on the laptop.
 
@@ -51,6 +51,26 @@ to 960x544 before them. The time there and back also includes a button's signal 
   faster on the desktop. It takes load off the processor on both.
 - **Sound** comes 2 to 42 ms after the picture.
 - **A button** pressed on the Vita reaches the PC in about 12 ms.
+
+### Over Wi-Fi
+
+Wi-Fi adds **about 16 ms**, one refresh of the screen. Measured on 2026-12-19 on the
+laptop, there and back, the two links in turn; medians of 200 in each of two runs:
+
+| | USB | Wi-Fi |
+|---|---|---|
+| The PC's 1080p screen, x264 | 96 and 98 ms | 114 and 113 ms |
+| Pictures made by the test, x264 | 71 and 71 | 88 and 86 |
+| Pictures made by the test, VAAPI | 63 and 63 | 79 and 80 |
+| Frames shown a second | 58.7 to 59.9 | 56.7 to 59.0 |
+
+- **The picture also stops now and then,** when a lost packet can't be sent again in
+  time. In two casts of five minutes, with the Vita in the same place, it stopped 24
+  and 57 times: half of them for less than 0.2 s, the longest for 0.6 and 1 s. Other
+  casts of 20 s to 100 s lost nothing. Held in the hands, without the cable, one cast
+  showed about 52 frames/s for 40 s.
+- **The laptop is on Wi-Fi too** (5 GHz, the Vita on 2.4 GHz), so each packet crosses
+  the air twice. A PC on Ethernet should do a little better; not measured.
 
 ### Tried, not viable
 

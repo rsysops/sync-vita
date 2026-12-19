@@ -233,6 +233,29 @@ and wheel. Still to do:
   the lag and brought `--qp 16` back to 60 pictures a second
   ([docs/NOTES.md](docs/NOTES.md#filler-after-vaapis-pictures)).
 
+## Cast over Wi-Fi
+
+Works since 2026-12-19, tried on the laptop only
+([README](README.md#wi-fi), tests W1 to W8). Still to do:
+
+- **The Bazzite desktop:** a cast of its Wayland screen over Wi-Fi, and whether
+  firewalld blocks the search for the Vita. The search's answers come from the
+  Vita's address, not from the broadcast address the PC wrote to, so a firewall may
+  drop them. `--vita IP` should work anyway.
+- **A PC on Ethernet:** the laptop is on Wi-Fi too, so each packet crosses the air
+  twice. One crossing should lose less and arrive sooner; not measured.
+- **Losses with the Vita held in the hands:** one cast without the cable lost 58
+  messages in 40 s (2026-12-19, about 52 pictures shown a second), where most casts with
+  the Vita on the table lost 0 to 30 in as long. One run only: whether it was the hands
+  or the radio at that moment isn't known.
+- **Large keyframes:** a keyframe is about four times an ordinary picture, and takes
+  about 24 ms to send at the 20 Mbit/s that keeps the losses low
+  ([docs/NOTES.md](docs/NOTES.md#cast-over-wi-fi-the-vitas-wi-fi)). It is also what
+  a burst of losses hits most easily. x264 can spread it over several pictures
+  (`intra-refresh`). To check first: whether the Vita's decoder starts and recovers on
+  such a stream, without a full keyframe.
+- **Battery life** of the Vita during a cast without the cable: not measured.
+
 ## Ideas (very low priority)
 
 Not things to fix: ways the project could grow, kept with what was found.

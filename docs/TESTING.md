@@ -22,6 +22,7 @@ eyes or ears, or the user's hands.
 - [F: files over USB](#f-files-over-usb)
 - [Y: VitaShell alongside](#y-vitashell-alongside)
 - [C: cast to the Vita](#c-cast-to-the-vita)
+- [W: cast over Wi-Fi](#w-cast-over-wi-fi)
 - [Normal, not failures](#normal-not-failures)
 - [Which tests for which change](#which-tests-for-which-change)
 - [Not covered here](#not-covered-here)
@@ -67,15 +68,15 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | Y2 | 2026-12-15 | 674ca1e | 200 |
 | Y3 | 2026-12-15 | 674ca1e | 200 |
 | Y4 | 2026-12-16 | 7a0ceea | 200 |
-| C1 | 2026-12-17 | 13d968b | 200 |
-| C2 | 2026-12-17 | 13d968b | 200 |
-| C3 | 2026-12-17 | 13d968b | 200 |
-| C4 | 2026-12-17 | 13d968b | 200 |
+| C1 | 2026-12-19 | 563f38d | 200 |
+| C2 | 2026-12-19 | 563f38d | 200 |
+| C3 | 2026-12-19 | 563f38d | 200 |
+| C4 | 2026-12-19 | 563f38d | 200 |
 | C5 | 2026-12-17 | 13d968b | 200 |
 | C6 | 2026-12-17 | 13d968b | 200 |
 | C7 | 2026-12-17 | 13d968b | 200 |
 | C8 | 2026-12-17 | 13d968b | 200 |
-| C9 | 2026-12-17 | 13d968b | 200 |
+| C9 | 2026-12-19 | 563f38d | 200 |
 | C10 | 2026-12-17 | 13d968b | 200 |
 | C11 | 2026-12-17 | 13d968b | 200 |
 | C12 | 2026-12-17 | f139ce4 | 200 |
@@ -85,17 +86,25 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C16 | 2026-12-17 | 5ca60b5 | 200 |
 | C17 | 2026-12-17 | 5ca60b5 | 200 |
 | C18 | 2026-12-17 | 0d2b462 | 200 |
-| C19 | 2026-12-17 | 13d968b | 200 |
+| C19 | 2026-12-19 | 563f38d | 200 |
 | C20 | 2026-12-17 | 13d968b | 200 |
 | C21 | 2026-12-15 | 674ca1e | 200 |
 | C22 | 2026-12-17 | 5ca60b5 | 200 |
 | C23 | 2026-12-17 | dfe2c1f | 200 |
 | C24 | 2026-12-17 | dfe2c1f | 200 |
-| C25 | 2026-12-17 | 13d968b | 200 |
+| C25 | 2026-12-19 | 563f38d | 200 |
 | C26 | 2026-12-17 | 0d2b462 | 200 |
 | C27 | 2026-12-17 | 3d406b6 | 200 |
-| C28 | 2026-12-17 | 13d968b | 200 |
+| C28 | 2026-12-19 | 563f38d | 200 |
 | C29 | — | | |
+| W1 | 2026-12-19 | 563f38d | 200 |
+| W2 | 2026-12-19 | 563f38d | 200 |
+| W3 | 2026-12-19 | 563f38d | 200 |
+| W4 | 2026-12-19 | 563f38d | 200 |
+| W5 | 2026-12-19 | c5cefaf | 200 |
+| W6 | 2026-12-19 | 563f38d | 200 |
+| W7 | 2026-12-19 | 563f38d | 200 |
+| W8 | 2026-12-19 | 563f38d | 200 |
 
 ## How to use it
 
@@ -1153,6 +1162,123 @@ Commits: the touchpad's (cast protocol 10).
 - **Record:** the runner's line; what the user sees. The app's log has
   "input: touchpad (front panel) to the PC 0x00000000".
 
+## W: cast over Wi-Fi
+
+The same cast, with no cable ([README](../README.md#wi-fi)). The Vita and the PC are on
+the same network, and VitaSync Cast shows its Wi-Fi address at the bottom of its idle
+screen. `vitactl`'s input, shots and file commands still need the cable: a test that
+drives the Vita leaves it in and forces Wi-Fi with `--wifi`.
+
+A cast over Wi-Fi makes its own "SONY PSVita" devices on the PC, next to the plugin's when
+the cable is in. `testing/js_events.py --wifi` reads the Wi-Fi gamepad.
+
+### W1. Pairing (semi)
+
+Commits: 3abd86b, 00ef0f9, 9ba05b1.
+
+- **Do:** `cast unpair --all`, then `cast pair` in a terminal, the app on its idle
+  screen.
+  - Type a wrong code, then the right one, and press ○ on the Vita.
+  - Run `cast pair` again, type the right code, press ×, then run
+    `cast pair --list`.
+- **Pass:** the wrong code gets "Try again" and the Vita keeps showing the same code.
+  After ○, the PC says it was refused and `--list` is empty. After ×, `--list` shows
+  the Vita with its address. The idle screen is back each time.
+- **Record:** what each side said.
+
+### W2. Cast and controls over Wi-Fi (auto with the cable, semi without)
+
+Commits: 00ef0f9, 9ba05b1.
+
+- **Do:** `cast start --test --wifi`; the counters 20 s apart; then every button, rear
+  corner, the D-pad and both sticks, as in C4, read on the Wi-Fi gamepad. The runner
+  skips it when no paired Vita answers.
+- **Pass:** `status` says "link: Wi-Fi"; at least 55 pictures shown a second, no decode
+  error; every control arrives on the Wi-Fi gamepad, and none on the USB one. Under 55 with
+  messages lost is the radio: run it again (on 2026-12-19, 52.7 with 19 lost, then 56.5,
+  57.6 and 54.8 with 1 to 6). Under 55 with nothing lost is a fault.
+- **Without the cable** (semi): unplug it, run `cast start --test`, and have the user
+  look, listen, and press each button with `testing/js_events.py 30 --wifi` running. It
+  picks Wi-Fi by itself. The picture is smooth, the beeps are clear, the buttons arrive,
+  and `cast stop` brings the idle screen back.
+- **Record:** pictures a second, datagrams asked again and recovered, messages lost.
+
+### W3. Finding the Vita (semi)
+
+Commits: 9ba05b1.
+
+- **Do:** each time `cast start --test --wifi`, then `cast stop`:
+  - as it is;
+  - with `--vita` and the right address;
+  - with `--vita` and an address nothing uses;
+  - with the app closed.
+- **Pass:** the first two cast. The other two fail within a few seconds, with a message
+  that says what to check, and leave no cast running.
+- **On a PC with a firewall:** the same. If the search finds nothing, `--vita` still
+  works.
+- **Record:** the messages.
+
+### W4. A lost picture comes back (semi)
+
+Commits: 1f80534, 9ba05b1, 563f38d.
+
+- **Do:** `cast start --test --wifi`, then 8 times `cast _drop`, 1 to 2 s apart: the
+  cast holds back one picture for good. Then read `lost_ms` in
+  `$XDG_RUNTIME_DIR/vitactl/cast.json`.
+- **Then** two losses in a row, with no cast running: `testing/net_burst.py second`,
+  then `testing/net_burst.py key`.
+- **Pass:** each time a keyframe leaves the PC within 400 ms. After the pairs, the median
+  stop is under 250 ms with `second` and under 500 with `key` (163, and 281 and 451, on
+  2026-12-19). Natural losses add stops of their own: run it again if one is over.
+- **Record:** the delays, and the script's line. In the app's log, "gap" then "picture
+  back after N ms".
+
+### W5. The lag, USB against Wi-Fi (semi)
+
+Commits: 9ba05b1, c5cefaf.
+
+- **Do:** with the app built by `./build-cast.sh TIMING=1` and the Vita left in one
+  place, `testing/loop_latency.py` and `testing/loop_latency.py --wifi` in turn, at least
+  twice each; then the same with `--screen`, and with `--encoder vaapi`.
+- **Pass:** USB gives about what [PERFORMANCE.md](PERFORMANCE.md#casting-pc-to-vita)
+  says, or the two aren't comparable. Wi-Fi adds
+  under 25 ms (16 on 2026-12-19).
+- **Record:** the medians, the slowest 5 %, the messages lost.
+
+### W6. The protocol and the signatures, on the PC (by hand)
+
+Commits: 1f80534, 3abd86b, 9ba05b1.
+
+- **Do:** `testing/net_proto_test.py`, `testing/net_sec_test.py` and
+  `testing/net_cast_test.py`. They need a C compiler, and no Vita: they run the app's own
+  receiver and sessions against the PC's side. `--quick` shortens the first two.
+- **Pass:** every case. Among others: 5 % of datagrams lost, late or twice; a datagram
+  changed, replayed, or signed with another key is refused; a wrong code never pairs.
+- **Record:** the last line of each.
+
+### W7. The Vita goes away and comes back (semi)
+
+Commits: 9ba05b1.
+
+- **Do:** during `cast start --test` without the cable:
+  - quit the app (START + SELECT for 1 s, "Quit the app") with a button held, wait 5 s,
+    open it again;
+  - put the Vita to sleep with the power button, wait 10 s, wake it, and go back to the
+    app if it isn't in front.
+- **Pass:** nothing stays pressed on the PC. Each time the cast resumes by itself within
+  a few seconds of the app being back, with its sound and its controls profile. `status`
+  says "opened again".
+- **Record:** `status` while the Vita is away and after; the app's log.
+
+### W8. USB is unchanged (auto)
+
+Commits: 9ba05b1.
+
+- **Do:** with the cable in and the Vita on Wi-Fi too, `cast start --test` with no
+  option, then C2, C3 and C4.
+- **Pass:** `status` says "link: USB", and the three tests pass.
+- **Record:** their lines.
+
 ## Normal, not failures
 
 - **Video:** about 60 frames/s at every size; at 960x544 with the system's
@@ -1172,6 +1298,9 @@ Commits: the touchpad's (cast protocol 10).
 - **Cast counters:** drops "(no app)"
   while the app is closed or in the background, including the half second
   before the plugin counts it gone.
+- **Wi-Fi:** some datagrams asked again in every cast, most of them recovered. Now and
+  then a message lost, with a short stop of the picture: it depends on the radio, and
+  changes from one minute to the next.
 - **"N bad" in the cast counters** after `cast --bench` (C1): the bench's
   blocks aren't messages.
 - **`status` right after `cast map`** may show the old map for up to 0.5 s
@@ -1204,14 +1333,16 @@ Commits: the touchpad's (cast protocol 10).
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 to C19, C24 to C26, C28, C29 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C29 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C29, W2 |
+| `src/VitaSync/include/net_proto.h`; the app's `net.c`, `netrx.c`, `netsec.c`, `link.c` | W1 to W4, W6 to W8 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, I6, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
 | `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25, C27 to C29 |
+| `src/linux/vitactl.py`: `VitaCastNet`, `NetSender`, `CastHid`, pairing and search | W1 to W4, W6 to W8, C24 over Wi-Fi |
 | `src/linux/wayland_grab.py` | C11, C25 and C27 on a Wayland desktop, and the approval by hand: refused, left for a minute, accepted, stopped from the tray ([H6](HARDWARE.md#h6-the-cast-of-the-screen)) |
-| `src/linux/70-vitasync.rules` | B2, F1, C24 |
+| `src/linux/70-vitasync.rules` | B2, F1, C24, W2 |
 | `testing/*.py` | the tests that use them, then the quick pass |
 | The docs only | none |
 
@@ -1222,6 +1353,8 @@ Commits: the touchpad's (cast protocol 10).
 - **Old commits with nothing left to test:** the Windows app and its
   tutorial (removed in 87a059f), the renames (07becda, eb87ce9), the build
   scripts (5e1bec9, a14b6cf) beyond B1, the docs and TODO commits.
+- **Wi-Fi from other PCs:** a PC on Ethernet, a Wayland desktop, and a firewall in the
+  way of the search have not been tried ([TODO.md](../TODO.md)).
 - **Other PCs:** Wayland (the cast captures X11 only), other USB ports and
   VAAPI on other GPUs than this PC's Intel. [HARDWARE.md](HARDWARE.md) plans
   them.

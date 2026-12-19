@@ -1,7 +1,8 @@
 # VitaSync
 
 Use a PS Vita with a Linux PC, over its USB cable. Cast the PC's screen and
-sound to the Vita, with the Vita as the PC's gamepad and touchscreen. Or see,
+sound to the Vita, over the cable or over Wi-Fi, with the Vita as the PC's
+gamepad and touchscreen. Or see,
 hear and control the Vita from the PC, and copy files to and from it, all from
 the command line. VitaSync is a kernel plugin for the Vita, a
 small Linux tool, `vitactl.py`, and an app for casting, VitaSync Cast.
@@ -34,14 +35,15 @@ VitaSync stands on the work of:
 ## What it does
 
 VitaSync does two things between a PS Vita and a **Linux** PC (only Linux,
-for both), over the Vita's USB cable.
+for both). Casting works over the Vita's USB cable or over Wi-Fi; everything
+else needs the cable.
 
 ### 1. Cast the Linux PC to the Vita
 
 The Vita becomes a handheld screen for the PC: it streams the PC's picture and
 sound, and sends its controls back, so you can play PC games on it or use the
-desktop from the couch. For now the cast goes over the USB cable, so the Vita
-stays plugged in.
+desktop from the couch. It goes over the USB cable, or [over Wi-Fi](#wi-fi)
+with nothing plugged in.
 
 - **Picture:** the PC's screen, an area of it, or a video file, at 60 frames
   per second.
@@ -85,7 +87,8 @@ it.
   (PulseAudio or PipeWire), and either an X11 session with `xinput`, or a Wayland
   desktop that lets programs read its screen ([Wayland](#wayland)).
 - Docker, only to build it yourself ([BUILD.md](BUILD.md)).
-- The Vita's USB cable.
+- The Vita's USB cable. To cast only, Wi-Fi is enough: the Vita and the PC on the
+  same network.
 
 ## Quick start
 
@@ -137,6 +140,11 @@ To build VitaSync yourself instead, see [BUILD.md](BUILD.md).
    Stop with `./vitactl.py cast stop`. More in
    [Casting](#casting).
 
+**Without the cable:** open VitaSync Cast with the cable unplugged, and run the same
+`cast start`. The first time, the PC asks for the code the Vita shows
+([Wi-Fi](#wi-fi)). If you never plug the Vita in, do steps 1 to 4 all the same, but
+copy the two files with VitaShell's FTP.
+
 ### Control the Vita from the PC
 
 1. Do steps 1 to 3 above (the plugin, a restart, the PC rule). The app is not
@@ -183,7 +191,7 @@ versions: `vitactl.py`'s, the plugin's and the app's.
 
 Open **VitaSync Cast** on the Vita. While it waits, its screen shows these
 commands and, at the bottom, the plugin's version, whether the PC is
-connected, and whether `watch` is capturing. Then:
+connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
 
 ```bash
 ./src/linux/vitactl.py cast start                # the whole screen
@@ -349,6 +357,40 @@ connected, and whether `watch` is capturing. Then:
 - `status` shows how a cast goes: what the PC sent, the Vita's queue and
   drops, pictures decoded and shown, and the sound buffer.
 
+#### Wi-Fi
+
+`cast start` uses the USB cable when the Vita is on it, and Wi-Fi otherwise.
+Picture, sound, controls, profiles and the app's menu are the same over both.
+
+```bash
+./src/linux/vitactl.py cast start --wifi               # over Wi-Fi, even with the cable in
+./src/linux/vitactl.py cast start --usb                # over the cable, or not at all
+./src/linux/vitactl.py cast start --vita 192.168.1.20  # over Wi-Fi, to this address
+```
+
+- **Pairing, once:** the first `cast start` shows a 6-digit code on the Vita. Type it
+  on the PC, then press × on the Vita (○ refuses). To pair without casting:
+  `cast pair`. `cast pair --list` shows the Vitas this PC knows, and
+  `cast unpair --all` forgets them. A Vita remembers four PCs; a fifth replaces
+  the oldest.
+- **If the Vita isn't found:** the PC searches the network, and tries the Vita's last
+  address. A firewall on the PC can block the answers to the search. Give the address
+  shown at the bottom of the app's screen with `--vita`.
+- **Lag:** about 16 ms more than over USB, so a little over 0.1 s in all
+  ([measurements](docs/PERFORMANCE.md#over-wi-fi)).
+- **Losses:** the PC sends again what the radio loses. When that fails, the picture
+  stops, most often for 0.1 to 0.3 s. It can happen several times a minute, or not at
+  all, with the Vita in the same place. If it bothers you, move closer to the router.
+- **The Vita's Wi-Fi power saving** (Settings > Power Save Settings) can stay on:
+  it made no difference while data was streaming.
+- **Battery:** without the cable, the Vita runs on its battery. How long it lasts
+  hasn't been measured.
+- **Security:** every packet is signed with a key only the PC and the Vita have, so nobody
+  else on the network can cast to your Vita, or type on your PC through it. The picture
+  and the sound aren't encrypted by VitaSync: only your Wi-Fi's own encryption
+  protects them.
+- `watch` and the other commands that drive the Vita still need the cable.
+
 #### Wayland
 
 `cast start` asks your desktop for its screen. The first time, the desktop opens a
@@ -500,6 +542,13 @@ is one command.
 - **VitaSync Cast says "USB used by the system":** the plugin hasn't taken
   USB yet (it does about 40 s after henlo), or VitaShell's USB transfer has
   it.
+- **`cast start` over Wi-Fi: "no Vita answered":** open VitaSync Cast and leave it on
+  its waiting screen. Check that the bottom of that screen shows a Wi-Fi address, and
+  that the PC is on the same network. Then try `--vita` with that address.
+- **`cast start` over Wi-Fi: "the Vita is busy":** it's already casting, over USB or
+  from another PC. Stop that cast first.
+- **`cast start` over Wi-Fi: "isn't paired":** the Vita or the PC has forgotten the
+  other. Run `cast pair` in a terminal.
 - **The cast picture freezes for up to a second** after the app was in the
   background: it waits for the next keyframe. With ffmpeg 6.1 or newer on the
   PC, the app asks for one and gets it in about 0.2 s; with an older one they
@@ -518,7 +567,10 @@ Open problems are listed in [TODO.md](TODO.md).
 - [src/VitaSync/README.md](src/VitaSync/README.md): what the plugin exposes over USB.
   The file transfer protocol is in `src/VitaSync/include/files.h`, the input
   report in `src/VitaSync/include/usb_descriptors.h`, the cast protocol in
-  `src/VitaSync/include/cast_proto.h`.
+  `src/VitaSync/include/cast_proto.h`, and what carries it over Wi-Fi in
+  `src/VitaSync/include/net_proto.h`.
+- `testing/net_proto_test.py`, `net_sec_test.py` and `net_cast_test.py` test the
+  cast over Wi-Fi on the PC alone, with a made-up Vita.
 - `src/VitaCast/`: the VitaSync Cast app (`./build-cast.sh`, same Docker
   image): reader, decoder, sound and controls threads.
 - [docs/TESTING.md](docs/TESTING.md): the tests to run on a real Vita

@@ -461,6 +461,8 @@ where taps would be off by the width of the bars.
   | 60 | 27 | -9 to 10 | 12 to 24 | 8 to 23 |
 
   The desktop over USB wasn't tried: its Vita cable was in the laptop.
+- **A real video without the cable:** a game's 1080p30 cinematic, H.264 and 5.1 sound, from
+  the desktop for about a minute. The user heard no cut, and the sound matched the picture.
 
 ## What the desktop can't do yet
 

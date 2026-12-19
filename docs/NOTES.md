@@ -446,6 +446,36 @@ Measured on 2026-12-19 on the laptop, with the Vita 4 to 20 ms away (ping), by
   0.6 s to between 0.41 and 0.48 s. Natural losses mix in, so this is rough. In a bad patch
   that loses two keyframes in a row, a stop of 1 s was still seen.
 
+### No more keyframes: the decoder goes on after a loss
+
+x264's `intra-refresh` makes no large keyframe after the first. A band of fresh picture
+sweeps across the screen instead, a little in each picture. Measured on 2026-12-19 with
+`testing/refresh_probe.py`, which casts a moving picture it knows and records the Vita's
+screen. The app is unchanged: the script marks every picture as a keyframe, so the app
+decodes the next one whatever is missing. Ten losses a row; medians, with the extremes:
+
+| | lost in a row | the picture stands still | clean again after |
+|---|---|---|---|
+| USB, keyframes (as today) | 1 | 150 ms (34 to 233) | at once |
+| USB, refresh over 15 pictures | 1 | 34 (33 to 50) | 225 ms (101 to 400) |
+| | 3 | 67 (50 to 84) | 342 (117 to 450) |
+| | 15 | 266 (250 to 267) | 300 (167 to 467) |
+| Wi-Fi, keyframes | 1 | 258 (50 to 333) | at once |
+| Wi-Fi, refresh over 15 pictures | 1 | 75 (50 to 100) | 175 (117 to 367) |
+
+- **The Vita's decoder takes it:** no decode error in any run, 2 pictures held as before
+  (no added lag), and it even starts without the opening keyframe.
+- **What shows after a loss** is a few wrong blocks or a strip of the picture, which go
+  on moving until the band has passed.
+- **A shorter cycle cleans sooner:** with 3 lost, 0.25 to 0.8 s over 30 pictures and 0.7
+  to 1.8 s over 60.
+- **Smaller pictures:** the largest goes from 55 to 19 KB on detailed content, the average
+  stays the same.
+- **It costs about 1 dB of quality** at the same bitrate with a cycle of 15 (PSNR 36.2
+  against 37.5, on the PC), 0.8 with 30.
+- **Whether it loses less isn't known.** In six casts of 2 minutes over Wi-Fi, three of
+  each in turn, the radio was too good: 2 messages lost in all, both with keyframes.
+
 ## Capture: video
 
 ### USB is the limit
@@ -592,6 +622,7 @@ The kernel has little memory to spare, and that shaped the plugin:
 | The whole lag and the button's return, without a person | `./build-cast.sh TIMING=1`, then `testing/loop_latency.py` | C27 |
 | The same over Wi-Fi | the same app, then `testing/loop_latency.py --wifi` | [W5](TESTING.md#w5-the-lag-usb-against-wi-fi-semi) |
 | How long a burst of losses stops the picture | `testing/net_burst.py` | W4 |
+| What the Vita shows after a lost picture | `testing/refresh_probe.py` | |
 | A cast's sound against its picture | `testing/av_offset.py` | C10 |
 | A cast's losses and rates | `vitactl.py status` | C2, C11, C25 |
 | The raw speed to the Vita | `vitactl.py cast --bench` | C1 |

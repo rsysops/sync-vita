@@ -659,6 +659,10 @@ the plugin 0,0 during the cast, then the middle at the end: two more jumps, thro
 pointer. Now `vitactl.py` only takes its position during a press, and the app keeps the last
 press's position for the plugin. USB casts alone didn't move the cursor.
 
+One jump was left, to the top left corner: after a long press, the app opened again starts
+from 0,0, and the plugin took that for a move. Since 3671b70 the plugin sends the position of
+the long press's pointer and of the touchscreen only during a press and for its release.
+
 ## Files and raw USB speed
 
 | | speed | commit |

@@ -823,6 +823,76 @@ def t_c8(ctx):
                                     f"{out.splitlines()[-1] if out else rc}; --show: {show}")
 
 
+C30_MAP = """# test C30 (testing/run-auto.py)
+[default]
+FRONT_UL = TL2
+FRONT_LR = KEY_F9
+"""
+
+
+@test("C30", "The front screen's corner zones", app=True, floats=True)
+def t_c30(ctx):
+    path = os.path.join(ctx["dest"], "c30-map.conf")
+    with open(path, "w") as f:
+        f.write(C30_MAP)
+    at = lambda *pts, s=0.3: (vitactl.report(
+        fingers={vitactl.FRONT: [vitactl.to_panel(vitactl.FRONT, *p) for p in pts]}), s)
+    corner, middle = (60, 60), (480, 272)
+    steps = (
+        ("corner", lambda: vc_ok("touch", "60", "60", "300")),
+        ("slide out", lambda: vc_ok("swipe", "60", "60", "480", "272", "400")),
+        ("corner and middle", lambda: vitactl.send([at(corner), at(corner, middle), at(corner)])),
+        ("middle", lambda: vc_ok("touch", "480", "272", "100")),
+        ("drag into it", lambda: vc_ok("swipe", "480", "272", "60", "60", "400")),
+        ("key corner", lambda: vc_ok("touch", "900", "500", "300")),
+        ("corner left alone", lambda: vc_ok("touch", "900", "60", "100")),
+    )
+    # For each step: TL2 presses, F9 presses, where the touchscreen went down.
+    want = {"corner": (1, 0, []), "slide out": (1, 0, []),
+            "corner and middle": (1, 0, [(960, 544)]), "middle": (0, 0, [(960, 544)]),
+            "drag into it": (0, 0, [(960, 544)]), "key corner": (0, 1, []),
+            "corner left alone": (0, 0, [(1800, 120)]), "no zones": (0, 0, [(120, 120)])}
+
+    def presses(states):
+        return sum(1 for a, b in zip([False] + states, states) if b and not a)
+
+    def what(reports):
+        pads = [bool(hid_events.pad(d)[0] & 0x100) for _, i, d in reports if i == hid_events.PAD]
+        keys = [0x42 in hid_events.keyboard(d)[1] for _, i, d in reports
+                if i == hid_events.KEYBOARD]
+        downs, was = [], 0
+        for tip, x, y in (hid_events.touch(d) for _, i, d in reports if i == hid_events.TOUCH):
+            if tip and not was:
+                downs.append((x, y))
+            was = tip
+        stuck = (pads and pads[-1]) or (keys and keys[-1]) or was
+        return presses(pads), presses(keys), downs, bool(stuck)
+
+    got = {}
+    vc_ok("cast", "map", path)
+    time.sleep(0.5)
+    try:
+        with Floated(), hid_events.Capture() as cap:
+            def step(name, do):
+                mark = len(cap.reports)
+                do()
+                time.sleep(0.5)
+                got[name] = what(cap.reports[mark:])
+            for name, do in steps:
+                step(name, do)
+            vc_ok("cast", "map", ctx["default_map"])
+            time.sleep(0.5)
+            step("no zones", lambda: vc_ok("touch", "60", "60", "100"))
+    finally:
+        vc("cast", "map", ctx["default_map"])
+    bad = [k for k, (tl2, f9, downs) in want.items()
+           if got[k][:2] != (tl2, f9) or got[k][3] or len(got[k][2]) != len(downs)
+           or not all(near(a, b, 40) for a, b in zip(got[k][2], downs))]
+    return (FAIL if bad else PASS), "; ".join(
+        f"{k}: TL2 {t}, F9 {f}, touch {d or 'none'}" + (", STUCK" if s else "")
+        + (" (WRONG)" if k in bad else "") for k, (t, f, d, s) in got.items())
+
+
 @test("C28", "The app's menu: the profile from the Vita", app=True, floats=True)
 def t_c28(ctx):
     st = cast_state() or start_cast(ctx, "--test", "--map", ctx["default_map"])

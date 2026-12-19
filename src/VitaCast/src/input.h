@@ -21,7 +21,8 @@
  * where the pointer is, and the long press where the finger is.
  * With GYRO = PAD, TOUCHPAD makes the front or rear panel the PC's virtual
  * DualShock 4's touchpad (two fingers, vsc_touchpad; protocol 10): that
- * panel then does nothing else. */
+ * panel then does nothing else, but for the front screen's corner zones
+ * (FRONT_UL ..), which take the fingers that come down in them (zones.h). */
 
 int input_start(void);
 void input_stop(void);	/* the PC gets everything released */
@@ -29,6 +30,10 @@ void input_stop(void);	/* the PC gets everything released */
 /* A map from the PC (len bytes); a wrong version is ignored. Called by the
  * reader thread; the input thread picks it up at its next read. */
 void input_set_map(const struct cast_input_map *m, unsigned int len);
+
+/* Draws the front screen's zones, if the map has any, over a picture about
+ * to be shown, for a moment after each new map (zones.h; decoder thread). */
+void input_paint_zones(uint32_t *fb, int pitch);
 
 /* The PC's layout (CAST_MSG_KEYMAP, len bytes), as input_set_map. */
 void input_set_keymap(const struct cast_keymap *k, unsigned int len);

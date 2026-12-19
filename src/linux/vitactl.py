@@ -110,7 +110,9 @@ running):
   the Vita, app 2.0.0: none; MOUSE, which moves the pointer; or PAD, a
   virtual DualShock 4 on the PC, with the gamepad's buttons and sticks and
   the motion, for games that read a controller's gyro: plugin 2.0.0 of
-  protocol 8, and the udev rule's /dev/uhid line). Targets: none;
+  protocol 8, and the udev rule's /dev/uhid line), FRONT_UL FRONT_UR
+  FRONT_LL FRONT_LR (corners of the front screen, as buttons; none, the
+  default, leaves them to the touchscreen; app 2.0.0). Targets: none;
   gamepad SOUTH EAST NORTH WEST TL TR TL2 TR2 SELECT START MODE THUMBL THUMBR
   HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
   Linux key names, KEY_ESC or KEY_LEFTALT+KEY_TAB (US key positions: on
@@ -119,11 +121,12 @@ running):
   KEYBOARD_LINES the same over several lines: its ↵ is a new line, ○ types
   it all (app 2.0.0+; an older app opens one line); GYRO_PAUSE (the gyro
   stops while it is held) and GYRO_HOLD (the gyro works only while it is
-  held), for a button, a rear corner or PS. Plus LONGPRESS_MS (0: no long
+  held), for a button, a corner or PS. Plus LONGPRESS_MS (0: no long
   press, the finger touches at once), MOVE_THRESHOLD (front panel units,
   1920 across), STICK_SPEED (1-100, default 20: 1000 pixels/s, 15 wheel
   notches/s at full tilt), GYRO_SPEED_X and GYRO_SPEED_Y (1-100, default
-  20: pixels per degree turned, across and up and down). Mouse buttons click
+  20: pixels per degree turned, across and up and down), FRONT_SIZE (the
+  front corners' size, 10-50 % of the screen, default 25). Mouse buttons click
   where the pointer is; the long press, where the finger is.
 
   Casting over Wi-Fi (app 2.0.0): the PC and the Vita pair once; then
@@ -5522,6 +5525,7 @@ MAP_DEFAULTS = {
     "PS": "MODE",       # plugin build 168+, app 01.02+
     "GYRO": "none",     # app 2.0.0
     "TOUCHPAD": "none",  # app 2.0.0, protocol 10: only with GYRO = PAD
+    "FRONT_UL": "none", "FRONT_UR": "none", "FRONT_LL": "none", "FRONT_LR": "none",
 }
 MAP_SOURCES = list(MAP_DEFAULTS)
 MAP_ON_OFF = ("LSTICK", "RSTICK", "TOUCH")     # on or none; the sticks also MOUSE, SCROLL
@@ -5533,6 +5537,9 @@ GYRO_TARGETS = {"MOUSE": T_POINTER, "PAD": T_ON}
 MAP_TOUCHPAD = "TOUCHPAD"                       # none, FRONT or REAR
 TOUCHPAD_FRONT, TOUCHPAD_REAR = 0, 1            # its code (CAST_TOUCHPAD_*)
 TOUCHPAD_TARGETS = {"FRONT": TOUCHPAD_FRONT, "REAR": TOUCHPAD_REAR}
+# Corner zones of the front screen (app 2.0.0): as buttons; none leaves the
+# corner to the touchscreen. FRONT_SIZE, their size, goes in their entries.
+MAP_FRONT = ("FRONT_UL", "FRONT_UR", "FRONT_LL", "FRONT_LR")
 # Button targets that steer the gyro (any control but the sticks, TOUCH,
 # LONGPRESS and GYRO itself); the control sends nothing to the PC.
 GYRO_BUTTON_TARGETS = {"GYRO_PAUSE": T_GYRO_PAUSE, "GYRO_HOLD": T_GYRO_HOLD}
@@ -5546,10 +5553,13 @@ MAP_LABELS = {
     "RSTICK": "Right stick", "TOUCH": "Front touchscreen", "PS": "PS button",
     "GYRO": "Gyroscope (turning the Vita)",
     "TOUCHPAD": "DS4 touchpad (with GYRO = PAD)",
+    "FRONT_UL": "Front screen, upper left", "FRONT_UR": "Front screen, upper right",
+    "FRONT_LL": "Front screen, lower left", "FRONT_LR": "Front screen, lower right",
 }
 MAP_NUMBERS = {"LONGPRESS_MS": (500, 0, 5000), "MOVE_THRESHOLD": (40, 1, 1000),
                "STICK_SPEED": (20, 1, 100),
-               "GYRO_SPEED_X": (20, 1, 100), "GYRO_SPEED_Y": (20, 1, 100)}
+               "GYRO_SPEED_X": (20, 1, 100), "GYRO_SPEED_Y": (20, 1, 100),
+               "FRONT_SIZE": (25, 10, 50)}      # CAST_ZONE_SIZE, _MIN, _MAX
 # Gamepad buttons: bit = HID button - 1 = Linux code - BTN_SOUTH.
 PAD_TARGETS = {"SOUTH": 0, "EAST": 1, "C": 2, "NORTH": 3, "WEST": 4, "Z": 5, "TL": 6,
                "TR": 7, "TL2": 8, "TR2": 9, "SELECT": 10, "START": 11, "MODE": 12,
@@ -5624,7 +5634,7 @@ def map_target(source, text):
                          (", MOUSE or SCROLL" if source in MAP_STICKS else " or nothing else"))
     if t in GYRO_BUTTON_TARGETS:
         if source == "LONGPRESS":
-            raise ValueError(f"{t} is for a button, a rear corner or PS")
+            raise ValueError(f"{t} is for a button, a corner or PS")
         return (GYRO_BUTTON_TARGETS[t], 0, 0)
     if t in PAD_TARGETS:
         return (T_PAD, PAD_TARGETS[t], 0)
@@ -5739,7 +5749,7 @@ def map_build(sections, profile, path=None, label=None):
     return {"name": label or profile, "profile": profile, "entries": entries, "text": text,
             "longpress_ms": numbers["LONGPRESS_MS"], "move": numbers["MOVE_THRESHOLD"],
             "stick_speed": numbers["STICK_SPEED"], "gyro_speed_x": numbers["GYRO_SPEED_X"],
-            "gyro_speed_y": numbers["GYRO_SPEED_Y"]}
+            "gyro_speed_y": numbers["GYRO_SPEED_Y"], "front_size": numbers["FRONT_SIZE"]}
 
 
 def map_load(spec=None, profile_only=False):
@@ -5768,8 +5778,9 @@ def map_load(spec=None, profile_only=False):
 
 def map_pack(m):
     return CAST_MAP_HDR.pack(CAST_MAP_VERSION, len(m["entries"]), m["longpress_ms"],
-                             m["move"]) + b"".join(struct.pack("<BBBB", k, c, mods, 0)
-                                                    for k, c, mods in m["entries"])
+                             m["move"]) + b"".join(
+        struct.pack("<BBBB", k, c, mods, m.get("front_size", 25) if key in MAP_FRONT else 0)
+        for key, (k, c, mods) in zip(MAP_SOURCES, m["entries"]))
 
 
 def map_print(m):
@@ -5783,7 +5794,8 @@ def map_print(m):
           (" (no long press)" if not m["longpress_ms"] else "") +
           f", MOVE_THRESHOLD = {m['move']}, STICK_SPEED = {m.get('stick_speed', 20)}"
           f", GYRO_SPEED_X = {m.get('gyro_speed_x', 20)}"
-          f", GYRO_SPEED_Y = {m.get('gyro_speed_y', 20)}")
+          f", GYRO_SPEED_Y = {m.get('gyro_speed_y', 20)}"
+          f", FRONT_SIZE = {m.get('front_size', 25)}")
 
 
 # ---- the app's menu (START + SELECT held for 1 s; protocol 9) ----
@@ -6202,7 +6214,8 @@ def learn_map():
             "longpress_ms": MAP_NUMBERS["LONGPRESS_MS"][0], "move": MAP_NUMBERS["MOVE_THRESHOLD"][0],
             "stick_speed": MAP_NUMBERS["STICK_SPEED"][0],
             "gyro_speed_x": MAP_NUMBERS["GYRO_SPEED_X"][0],
-            "gyro_speed_y": MAP_NUMBERS["GYRO_SPEED_Y"][0]}
+            "gyro_speed_y": MAP_NUMBERS["GYRO_SPEED_Y"][0],
+            "front_size": MAP_NUMBERS["FRONT_SIZE"][0]}
 
 
 def find_vita_js():
@@ -6357,8 +6370,9 @@ def cmd_map_learn(args):
         if not map_send_request(learn_map()):
             raise VitaError("the cast didn't take the learning map")
         print(f"Learning profile [{profile}] of {path}. Ctrl+C when done.")
-        print("(Only what the PC can press is learnt here: TOUCHPAD_CLICK, the gyro "
-              "and the touchpad go in with `map edit` or the file.)")
+        print("(Only what the PC can press is learnt here: TOUCHPAD_CLICK, the gyro, "
+              "the touchpad and the front screen's corners go in with `map edit` or the "
+              "file.)")
         events = XiEvents(xi)
         while True:
             while select.select([fd], [], [], 0)[0]:    # what came meanwhile

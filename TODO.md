@@ -341,24 +341,6 @@ to skip it: `SDL_GAMECONTROLLER_IGNORE_DEVICES=0x054c/0x1337` (checked
 2026-12-12 with SDL 3.4.18 and 2.30.0: no longer listed). In Steam that
 would be a game's launch option, followed by `%command%` (not tried).
 
-### Zones on the front screen
-
-Asked for on 2026-12-19, for after 2.0.0. Only the rear touchpad has zones
-(`REAR_UL` to `REAR_LR`, `rear_corners` in the app's `input.c`); the front
-screen is one touchscreen, or the DualShock 4's touchpad. `FRONT_UL`,
-`FRONT_UR`, `FRONT_LL` and `FRONT_LR` could take the same targets (L2, R2, a
-key...), off by default, the rest of the screen staying a touchscreen.
-
-- To settle: how large a zone is, whether the app draws it over the picture,
-  and what a finger does when it slides in or out of one (probably: it stays
-  what it was when it landed).
-- A finger in a zone must reach neither the PC's touchscreen nor the long
-  press, and a second finger must work as the touchscreen meanwhile: today
-  only one is followed (`front_touch`).
-- To change: new sources at the end of `enum cast_src` (`cast_proto.h`; the
-  map has room for 32, 23 are used), the app, `vitactl.py`, `vitamap.py` and
-  the example map. Not the plugin: it passes the map on as it is.
-
 ### Two fingers in a cast
 
 Today the front panel reaches the PC as a single-touch touchscreen ("SONY

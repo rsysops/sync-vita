@@ -356,6 +356,13 @@ static int live_quit(int menu)
 	return quit_requested();
 }
 
+/* Over each picture: the front screen's zones, then the menu. */
+static void paint_over(uint32_t *fb, int pitch)
+{
+	input_paint_zones(fb, pitch);
+	menu_paint(fb, pitch);
+}
+
 static void play_live(void)
 {
 	struct vsc_app_stats rep;
@@ -370,9 +377,8 @@ static void play_live(void)
 	if (ret < 0) {
 		log_line("no menu: menu_start = 0x%08X", ret);
 		menu = 0;
-	} else {
-		video_set_overlay(menu_paint);
 	}
+	video_set_overlay(paint_over);
 	/* Before the reader, which takes from both (link.h). Without it,
 	 * the cast comes over USB only. */
 	net_start();

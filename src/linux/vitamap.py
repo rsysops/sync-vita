@@ -77,7 +77,8 @@ class MapWindow(Gtk.Window):
                 ("MOVE_THRESHOLD", "A still finger may drift (panel units)"),
                 ("STICK_SPEED", "Stick as mouse or wheel: speed (1-100)"),
                 ("GYRO_SPEED_X", "Gyroscope as mouse: pixels per degree across (1-100)"),
-                ("GYRO_SPEED_Y", "Gyroscope as mouse: pixels per degree up/down (1-100)"))):
+                ("GYRO_SPEED_Y", "Gyroscope as mouse: pixels per degree up/down (1-100)"),
+                ("FRONT_SIZE", "Front screen corners: size (10-50 % of the screen)"))):
             _, lo, hi = v.MAP_NUMBERS[key]
             spin = Gtk.SpinButton.new_with_range(lo, hi, {"LONGPRESS_MS": 10, "MOVE_THRESHOLD": 5}
                                                  .get(key, 1))
@@ -147,6 +148,7 @@ class MapWindow(Gtk.Window):
         self.numbers["STICK_SPEED"].set_value(m["stick_speed"])
         self.numbers["GYRO_SPEED_X"].set_value(m["gyro_speed_x"])
         self.numbers["GYRO_SPEED_Y"].set_value(m["gyro_speed_y"])
+        self.numbers["FRONT_SIZE"].set_value(m["front_size"])
         self.status.set_text(f"[{profile}] in {self.path}")
 
     def on_new(self, button):
@@ -215,7 +217,8 @@ class MapWindow(Gtk.Window):
                                MOVE_THRESHOLD=str(base["move"]),
                                STICK_SPEED=str(base["stick_speed"]),
                                GYRO_SPEED_X=str(base["gyro_speed_x"]),
-                               GYRO_SPEED_Y=str(base["gyro_speed_y"]))
+                               GYRO_SPEED_Y=str(base["gyro_speed_y"]),
+                               FRONT_SIZE=str(base["front_size"]))
             values = {k: (t if t != base_values[k] else None) for k, t in values.items()}
         try:
             v.map_file_set(self.path, profile, values)

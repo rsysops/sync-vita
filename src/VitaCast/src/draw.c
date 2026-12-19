@@ -449,24 +449,29 @@ int menu_top(int height)
 	return (H - height) / 2;
 }
 
-static void box(uint32_t *p, int x0, int y0, int w, int h, uint32_t rgb)
+static void fill(uint32_t *p, int pitch, int x0, int y0, int w, int h, uint32_t rgb)
 {
 	int x, y;
 
 	for (y = y0; y < y0 + h; y++)
 		for (x = x0; x < x0 + w; x++)
-			p[y * MENU_W + x] = abgr(rgb);
+			p[y * pitch + x] = abgr(rgb);
+}
+
+static void box(uint32_t *p, int x0, int y0, int w, int h, uint32_t rgb)
+{
+	fill(p, MENU_W, x0, y0, w, h, rgb);
 }
 
 /* s, cut with "..." if it is wider than max. */
-static void text_cut(uint32_t *p, const struct font *f, int x, int y, uint32_t rgb,
-		     const char *s, int max)
+static void text_cut(uint32_t *p, int pitch, const struct font *f, int x, int y,
+		     uint32_t rgb, const char *s, int max)
 {
 	char cut[64];
 	size_t n = strlen(s);
 
 	if (text_width(f, s) <= max) {
-		text(p, MENU_W, f, x, y, rgb, s);
+		text(p, pitch, f, x, y, rgb, s);
 		return;
 	}
 	if (n > sizeof(cut) - 4)
@@ -475,7 +480,7 @@ static void text_cut(uint32_t *p, const struct font *f, int x, int y, uint32_t r
 		memcpy(cut, s, n);
 		memcpy(cut + n, "...", 4);
 	} while (n-- && text_width(f, cut) > max);
-	text(p, MENU_W, f, x, y, rgb, cut);
+	text(p, pitch, f, x, y, rgb, cut);
 }
 
 static void text_right(uint32_t *p, int y, uint32_t rgb, const char *s)
@@ -534,7 +539,7 @@ static void menu_row(uint32_t *p, const struct menu_view *v, int row)
 		state = "in use";
 		state_rgb = C_GOOD;
 	}
-	text_cut(p, &font_body, M_PAD + 4, base, row == v->sel ? C_TITLE : C_TEXT, what,
+	text_cut(p, MENU_W, &font_body, M_PAD + 4, base, row == v->sel ? C_TITLE : C_TEXT, what,
 		 MENU_W - 2 * M_PAD - 80);
 	text_right(p, base - 1, state_rgb, state);
 }
@@ -604,6 +609,32 @@ int menu_row_at(const struct menu_view *v, int x, int y)
 			return i;
 	}
 	return MENU_BLANK;
+}
+
+/* ---- The front screen's zones ---- */
+
+#define Z_PAD		10	/* from the tag's side to its text */
+
+int draw_zone_tag(uint32_t *p, const char *label, int max)
+{
+	int w = text_width(&font_small, label) + 2 * Z_PAD;
+
+	if (max > ZONE_TAG_W)
+		max = ZONE_TAG_W;
+	if (w > max)
+		w = max;
+	fill(p, ZONE_TAG_W, 0, 0, w, ZONE_TAG_H, M_EDGE);
+	fill(p, ZONE_TAG_W, 2, 2, w - 4, ZONE_TAG_H - 4, M_BOTTOM);
+	text_cut(p, ZONE_TAG_W, &font_small, Z_PAD, 21, C_TITLE, label, w - 2 * Z_PAD);
+	return w;
+}
+
+void draw_zone_frame(uint32_t *fb, int pitch, int x, int y, int w, int h)
+{
+	fill(fb, pitch, x, y, w, 2, M_EDGE);
+	fill(fb, pitch, x, y + h - 2, w, 2, M_EDGE);
+	fill(fb, pitch, x, y, 2, h, M_EDGE);
+	fill(fb, pitch, x + w - 2, y, 2, h, M_EDGE);
 }
 
 /* ---- Pairing ---- */

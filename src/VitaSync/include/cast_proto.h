@@ -301,6 +301,10 @@ enum cast_src {
 				 * CAST_TOUCHPAD_FRONT or CAST_TOUCHPAD_REAR. That
 				 * panel then does nothing else: FRONT, no PC
 				 * touchscreen and no long press; REAR, no corners */
+	/* Corner zones of the front screen: as the buttons, or NONE: no zone,
+	 * the screen's touch. A finger elsewhere stays the touchscreen's (or
+	 * the DS4 touchpad's). Their size is in struct cast_map_entry. */
+	CAST_SRC_FRONT_UL, CAST_SRC_FRONT_UR, CAST_SRC_FRONT_LL, CAST_SRC_FRONT_LR,
 	CAST_SRC_COUNT
 };
 
@@ -332,8 +336,14 @@ enum cast_target_kind {
 #define CAST_MAP_MAX		32
 #define CAST_MAP_VERSION	1
 
+/* A front zone's size, in % of the screen's width and height. */
+#define CAST_ZONE_SIZE		25	/* when an entry has 0 */
+#define CAST_ZONE_MIN		10
+#define CAST_ZONE_MAX		50	/* quarters: no screen left between them */
+
 struct cast_map_entry {
-	uint8_t kind, code, mods, reserved;
+	uint8_t kind, code, mods;
+	uint8_t size;			/* CAST_SRC_FRONT_*, the same in the four; else 0 */
 } __attribute__((packed));
 
 struct cast_input_map {

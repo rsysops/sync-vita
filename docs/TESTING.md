@@ -1179,6 +1179,28 @@ Commits: the touchpad's (cast protocol 10).
 - **Record:** the runner's line; what the user sees. The app's log has
   "input: touchpad (front panel) to the PC 0x00000000".
 
+### C30. The front screen's corner zones (auto, the rest semi)
+
+Commits: the zones' (`FRONT_UL` to `FRONT_LR`).
+
+- **Do:** the runner sends a map with `FRONT_UL = TL2` and `FRONT_LR = KEY_F9`, then touches
+  the upper left corner, slides from it to the middle, holds it while a second finger taps
+  the middle, taps the middle alone, drags from the middle into the corner, touches the
+  lower right corner, then the upper right one, which has nothing. Last, with the default
+  map, the upper left corner again.
+- **Pass:** a corner with a target presses it once, as long as the finger is down, even once
+  it has slid out, and the touchscreen gets nothing; the middle is the touchscreen, also
+  while a corner is held; a drag that ends in a corner stays a drag; a corner with nothing,
+  or the default map, is the touchscreen. Nothing stays pressed.
+- **By hand, after a change to the zones** (shots, semi): with a profile that maps corners
+  (`corners` in `cast-map.example.conf`), the outlines and their labels show for about 3 s
+  when the cast starts and when the profile is picked in the menu, then nothing is left of
+  them. Two thumbs on two corners press both, while a third finger drags in the middle. A
+  thumb kept on a corner while START + SELECT opens the menu: the PC sees it released, and
+  nothing until it's lifted and put down again after the menu closes. With `ds4` and a corner
+  mapped, the corner isn't on the DualShock 4's touchpad.
+- **Record:** the runner's line; what the user sees.
+
 ## W: cast over Wi-Fi
 
 The same cast, with no cable ([README](../README.md#wi-fi)). The Vita and the PC are on
@@ -1279,7 +1301,7 @@ Commits: 9ba05b1, c5cefaf.
 Commits: 1f80534, 3abd86b, 9ba05b1.
 
 - **Do:** `testing/net_proto_test.py`, `testing/net_sec_test.py`,
-  `testing/net_cast_test.py` and `testing/soundbuf_test.py`. They need a C compiler, and no
+  `testing/net_cast_test.py`, `testing/soundbuf_test.py` and `testing/zones_test.py`. They need a C compiler, and no
   Vita: they run the app's own receiver, sessions and sound player against the PC's side.
   `--quick` shortens the first two.
 - **Pass:** every case. Among others: 5 % of datagrams lost, late or twice; a datagram

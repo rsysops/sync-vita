@@ -289,6 +289,16 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   `LONGPRESS_MS` (default 500, 0 for none: the finger then touches at once)
   and `MOVE_THRESHOLD` tune the long press. A bad line is refused with its
   line number when the cast starts.
+- **Buttons on the front screen:** each corner of the screen can be a button too:
+  `FRONT_UL`, `FRONT_UR`, `FRONT_LL` and `FRONT_LR` (upper or lower, left or right) take
+  the same targets as the Vita's buttons. They're off (`none`) until you map them. The
+  rest of the screen stays a touchscreen, even while a corner is held. The app outlines
+  the corners in use, with what each does, for 3 s when the cast starts and when you
+  change profile. A finger holds the corner it landed in until it's lifted, even if it
+  slides out. `FRONT_SIZE` (10 to 50, default 25) is their size, in % of the screen's
+  width and height; at 50 they cover it all. The example's `corners` profile puts L2, R2,
+  L3 and R3 there, and turns the rear touchpad off. A map file made earlier doesn't have
+  that profile: copy it from `cast-map.example.conf`.
 - **Typing text:** a control mapped to `KEYBOARD` (△ in the `desktop`
   profile) opens the Vita's own keyboard. Type, then ↵ (or START), ○ or
   the collapse button at the bottom left: the text is typed on the PC
@@ -312,8 +322,8 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   degree (default 20: a 10° turn moves it 200 pixels). A control mapped to
   `GYRO_HOLD` turns the gyro on only while it's held, so the Vita can be
   brought back without moving the pointer; one mapped to `GYRO_PAUSE`
-  stops it while held. Either can be a button, a rear touchpad corner or
-  PS, and the PC sees nothing of it. The example's `gyro` profile aims
+  stops it while held. Either can be a button, a corner of the rear
+  touchpad or of the front screen, or PS, and the PC sees nothing of it. The example's `gyro` profile aims
   while L is held and clicks with R. To add it to the `desktop` profile:
 
   ```ini
@@ -329,7 +339,8 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   as "PS4 Controller", and games show PlayStation buttons. `GYRO_HOLD` and
   `GYRO_PAUSE` work here too (the gyroscope then reads 0). With
   `TOUCHPAD = FRONT` (the `ds4` profile) the screen becomes its touchpad,
-  two fingers; it is then neither the PC's touchscreen nor the long press.
+  two fingers; it is then neither the PC's touchscreen nor the long press
+  (mapped `FRONT_` corners still work).
   `TOUCHPAD = REAR` uses the rear touchpad instead, and its corners then
   press nothing. The Vita can't click a panel, so the touchpad's click is a
   target, `TOUCHPAD_CLICK`, for a button, a rear corner or PS
@@ -580,7 +591,7 @@ Open problems are listed in [TODO.md](TODO.md).
   `src/VitaSync/include/net_proto.h`.
 - `testing/net_proto_test.py`, `net_sec_test.py` and `net_cast_test.py` test the
   cast over Wi-Fi on the PC alone, with a made-up Vita; `soundbuf_test.py`, the app's
-  sound player.
+  sound player; `zones_test.py`, the front screen's corners.
 - `src/VitaCast/`: the VitaSync Cast app (`./build-cast.sh`, same Docker
   image): reader, decoder, sound and controls threads.
 - [docs/TESTING.md](docs/TESTING.md): the tests to run on a real Vita

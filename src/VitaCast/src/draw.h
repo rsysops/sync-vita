@@ -98,4 +98,15 @@ int menu_top(int height);
 #define MENU_OUTSIDE	-2
 int menu_row_at(const struct menu_view *v, int x, int y);
 
+/* ---- The front screen's zones (zones.c) ---- */
+
+/* A label in a box, ZONE_TAG_H high and ZONE_TAG_W pixels a line, the label
+ * cut if the box would be wider than max; returns the box's width. */
+#define ZONE_TAG_W	240
+#define ZONE_TAG_H	30
+int draw_zone_tag(uint32_t *p, const char *label, int max);
+
+/* The zone's outline; it reads nothing back from fb. */
+void draw_zone_frame(uint32_t *fb, int pitch, int x, int y, int w, int h);
+
 #endif

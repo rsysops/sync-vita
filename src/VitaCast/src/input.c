@@ -15,6 +15,7 @@
 #include "log.h"
 #include "menu.h"
 #include "timing.h"
+#include "zones.h"
 
 #define TICK_US		(4 * 1000)
 /* A press, tap or long press lasts at least this long (16 ms): the plugin
@@ -64,6 +65,10 @@ static void default_map(struct cast_input_map *m)
 		[CAST_SRC_PS]		= {CAST_T_PAD, 12, 0, 0},	/* MODE */
 		[CAST_SRC_GYRO]		= {CAST_T_NONE, 0, 0, 0},
 		[CAST_SRC_TOUCHPAD]	= {CAST_T_NONE, 0, 0, 0},
+		[CAST_SRC_FRONT_UL]	= {CAST_T_NONE, 0, 0, 0},
+		[CAST_SRC_FRONT_UR]	= {CAST_T_NONE, 0, 0, 0},
+		[CAST_SRC_FRONT_LL]	= {CAST_T_NONE, 0, 0, 0},
+		[CAST_SRC_FRONT_LR]	= {CAST_T_NONE, 0, 0, 0},
 	};
 
 	memset(m, 0, sizeof(*m));
@@ -103,6 +108,16 @@ void input_set_map(const struct cast_input_map *in, unsigned int len)
 	map_gen++;
 	log_line("input map: %u entries, long press %u ms, move %u", n,
 		 m->longpress_ms, m->move_threshold);
+}
+
+void input_paint_zones(uint32_t *fb, int pitch)
+{
+	unsigned int gen = map_gen;		/* before map_cur: set after it */
+
+	if (menu_is_open())
+		return;				/* they show once it closes */
+	__sync_synchronize();
+	zones_paint(fb, pitch, &maps[map_cur], gen, now_us());
 }
 
 /* ---- The PS button ---- */
@@ -441,8 +456,14 @@ static void front_touch(const struct cast_input_map *m, int down, int x, int y,
 	in->touch.y = touch_y;
 }
 
-/* Ticks left of each button, rear corner's or PS's (CROSS .. REAR_LR, PS)
- * shortest press, counted from when it went down. */
+/* The controls that are down or up: buttons, rear corners, PS, front zones. */
+static int is_button(unsigned int src)
+{
+	return src < CAST_SRC_LONGPRESS || src == CAST_SRC_PS ||
+	       (src >= CAST_SRC_FRONT_UL && src <= CAST_SRC_FRONT_LR);
+}
+
+/* Ticks left of each one's shortest press, counted from when it went down. */
 static uint8_t hold[CAST_SRC_COUNT];
 static uint32_t prev_on;
 
@@ -458,7 +479,7 @@ static void press_sources(struct build *b, const struct cast_input_map *m, uint3
 	for (i = 0; i < CAST_SRC_COUNT; i++) {
 		uint32_t bit = 1u << i;
 
-		if (i >= CAST_SRC_LONGPRESS && i != CAST_SRC_PS)
+		if (!is_button(i))
 			continue;	/* the long press, sticks and touch: elsewhere */
 
 		if (m->entry[i].kind == CAST_T_GYRO_HOLD) {
@@ -904,7 +925,38 @@ static unsigned int rear_corners(void)
 /* Controls down as the menu or the keyboard closed: each is kept from the
  * PC until it's let go (set_aside_held). */
 static uint32_t set_aside;		/* buttons, rear corners, PS: bits of enum cast_src */
-static int finger_aside;		/* a finger on the front panel */
+static struct zone_state front_fingers;	/* each finger on the front panel: its role */
+
+/* The front panel's fingers, as zones.h takes them. */
+static int front_points(const SceTouchData *d, struct zone_point p[ZONE_FINGERS])
+{
+	int i, n = d->reportNum < ZONE_FINGERS ? (int)d->reportNum : ZONE_FINGERS;
+
+	for (i = 0; i < n; i++) {
+		p[i].id = d->report[i].id;
+		p[i].x = d->report[i].x;
+		p[i].y = d->report[i].y;
+	}
+	return n;
+}
+
+/* Reads the front panel: the zones held, as bits of enum cast_src; d keeps
+ * the other fingers. */
+static uint32_t read_front(const struct cast_input_map *m, SceTouchData *d)
+{
+	struct zone_point p[ZONE_FINGERS];
+	unsigned int zones, screen, i, n = 0;
+
+	memset(d, 0, sizeof(*d));
+	if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, d, 1) < 0)
+		d->reportNum = 0;
+	zones = zones_track(&front_fingers, m, p, front_points(d, p), &screen);
+	for (i = 0; i < ZONE_FINGERS; i++)
+		if (screen & 1u << i)
+			d->report[n++] = d->report[i];
+	d->reportNum = n;
+	return zones << CAST_SRC_FRONT_UL;
+}
 
 static void read_controls(struct vsc_input *in)
 {
@@ -940,6 +992,7 @@ static void read_controls(struct vsc_input *in)
 		on |= rear_corners() << CAST_SRC_REAR_UL;
 	if (ps_down)
 		on |= 1u << CAST_SRC_PS;
+	on |= read_front(m, &front);
 	set_aside &= on;		/* let go: the next press is the PC's */
 	on &= ~set_aside;
 	combo_tick(&on);
@@ -953,15 +1006,6 @@ static void read_controls(struct vsc_input *in)
 	 * absolute one. */
 	rel_buttons = b.mouse;
 	b.mouse = 0;
-	memset(&front, 0, sizeof(front));
-	if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &front, 1) < 0)
-		front.reportNum = 0;
-	if (finger_aside) {
-		if (front.reportNum)
-			front.reportNum = 0;
-		else
-			finger_aside = 0;
-	}
 	if (panel == CAST_TOUCHPAD_FRONT) {
 		/* The screen is the touchpad: no touchscreen, no long press. */
 		touchpad_send(&front, panel);
@@ -1015,7 +1059,7 @@ static void reset_controls(void)
 	combo_since = 0;
 	combo_replay = 0;
 	set_aside = 0;
-	finger_aside = 0;
+	memset(&front_fingers, 0, sizeof(front_fingers));
 }
 
 /* After the menu or the keyboard: the controls down as it closed (the
@@ -1026,6 +1070,7 @@ static void reset_controls(void)
  * aside too: they don't open the menu again. A control mapped to GYRO_HOLD
  * or GYRO_PAUSE isn't: it sends nothing, and a finger kept on the rear
  * corner that holds the gyro stopped it until lifted (2026-12-17, C22).
+ * The fingers on the front panel are set aside one by one (zones.h).
  * PS is as the plugin saw it at the last send: a neutral report (what the
  * PC already has) refreshes it. */
 static void set_aside_held(void)
@@ -1034,7 +1079,9 @@ static void set_aside_held(void)
 	struct vsc_input in;
 	SceCtrlData pad;
 	SceTouchData t;
+	struct zone_point p[ZONE_FINGERS];
 	unsigned int i;
+	int fingers;
 
 	neutral(&in);
 	send_input(&in);
@@ -1053,10 +1100,12 @@ static void set_aside_held(void)
 		if (m->entry[i].kind == CAST_T_GYRO_HOLD || m->entry[i].kind == CAST_T_GYRO_PAUSE)
 			set_aside &= ~(1u << i);
 	memset(&t, 0, sizeof(t));
-	finger_aside = sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) >= 0 && t.reportNum > 0;
-	if (set_aside || finger_aside)
-		log_line("input: set aside until let go: 0x%08X%s", (unsigned int)set_aside,
-			 finger_aside ? ", a finger" : "");
+	if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &t, 1) < 0)
+		t.reportNum = 0;
+	fingers = zones_set_aside(&front_fingers, m, p, front_points(&t, p));
+	if (set_aside || fingers)
+		log_line("input: set aside until let go: 0x%08X, %d finger(s)",
+			 (unsigned int)set_aside, fingers);
 }
 
 static int input_thread(SceSize args, void *argp)

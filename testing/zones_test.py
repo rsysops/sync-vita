@@ -161,10 +161,10 @@ def case_labels(lib):
     assert not unnamed, f"no label for {unnamed}"
 
 
-def paint(lib, m, gen, now):
+def paint(lib, m, gen, now, keep=0):
     """A grey picture after zones_paint."""
     fb = (ctypes.c_uint32 * (W * H)).from_buffer_copy(b"\x80\x80\x80\xff" * (W * H))
-    lib.zones_paint(fb, W, m, gen, ctypes.c_uint64(now))
+    lib.zones_paint(fb, W, m, gen, ctypes.c_uint64(now), keep)
     return bytes(fb)
 
 
@@ -189,10 +189,76 @@ def case_drawing(lib):
     assert changed(paint(lib, every, 1, 3_999_999)), "still there before 3 s"
     assert not changed(paint(lib, every, 1, 4_000_001)), "gone after 3 s"
     assert not changed(paint(lib, every, 1, 900_000_000)), "and stays away"
+    assert changed(paint(lib, every, 1, 900_000_001, 1)), "back while the menu changes the size"
+    assert not changed(paint(lib, every, 1, 900_000_002)), "and gone again"
+    assert not changed(paint(lib, the_map(), 99, 900_000_003, 1)), "nothing to keep"
     for gen, (key, where) in enumerate(corner.items(), 2):
         one = the_map(**{key: "KEY_LEFTCTRL+KEY_LEFTSHIFT+KEY_SCROLLLOCK"})
         assert changed(paint(lib, one, gen, gen * 10_000_000)) == {where}, key
     assert not changed(paint(lib, the_map(), 9, 1_000_000)), "a map without zones"
+
+
+class View(ctypes.Structure):
+    """struct menu_view"""
+    _fields_ = [("count", ctypes.c_int), ("name", ctypes.c_char * 32 * 32),
+                ("current", ctypes.c_int), ("remember", ctypes.c_int),
+                ("zone_size", ctypes.c_int), ("sel", ctypes.c_int), ("waiting", ctypes.c_int),
+                ("note", ctypes.c_char * 124), ("note_bad", ctypes.c_int)]
+
+
+MENU_W, MENU_H_MAX, MENU_X = 480, 520, 240
+PROFILE, SIZE, REMEMBER, QUIT = range(4)
+
+
+def view(names, size, sel=0, note=b""):
+    v = View(count=len(names), current=0, zone_size=size, sel=sel, note=note)
+    for i, name in enumerate(names):
+        v.name[i].value = name
+    return v
+
+
+def draw(lib, v):
+    """(the panel's pixels, its height)"""
+    panel = (ctypes.c_uint32 * (MENU_W * (MENU_H_MAX + 40)))()
+    h = lib.draw_menu(panel, ctypes.byref(v))
+    assert not any(panel[MENU_W * h:]), "drawn below its height"
+    return bytes(panel)[:MENU_W * h * 4], h
+
+
+def case_menu_rows(lib):
+    kinds = lambda v: [lib.menu_row_kind(ctypes.byref(v), i)
+                       for i in range(lib.menu_rows(ctypes.byref(v)))]
+    assert kinds(view([b"a", b"b"], 25)) == [PROFILE, PROFILE, SIZE, REMEMBER, QUIT]
+    assert kinds(view([b"a", b"b"], 0)) == [PROFILE, PROFILE, REMEMBER, QUIT]
+    assert kinds(view([], 0)) == [QUIT]
+    tallest = view([b"profile%d" % i for i in range(20)], 25, 20, b"word " * 24)
+    assert draw(lib, tallest)[1] <= MENU_H_MAX, "the panel's memory"
+
+
+def case_menu_touch(lib):
+    """Each arrow drawn is where a tap on it is taken."""
+    v = view([b"a", b"b"], 25, 2)
+    raw, h = draw(lib, v)
+    top = (H - h) // 2
+    rows = [lib.menu_row_at(ctypes.byref(v), 300, top + 74 + 32 * 2 + 13 + 16 + 32 * i)
+            for i in range(3)]
+    assert rows == [2, 3, 4], rows
+    other = draw(lib, view([b"a", b"b"], 0, 2))[0]
+    base = (74 + 32 * 2 + 13) * MENU_W * 4
+    # The ink of "<", of the size and of ">", by columns, on the row's bar.
+    row = raw[base + 2 * MENU_W * 4:base + 30 * MENU_W * 4]
+    bar = row[(MENU_W - 30) * 4 + 8:(MENU_W - 30) * 4 + 12]
+    ink = [x for x in range(260, MENU_W - 14)
+           if any(row[(y * MENU_W + x) * 4:(y * MENU_W + x) * 4 + 4] != bar for y in range(28))]
+    parts = [[ink[0]]]
+    for a, b in zip(ink, ink[1:]):
+        if b - a > 20:
+            parts.append([])
+        parts[-1].append(b)
+    assert len(parts) == 3, [(p[0], p[-1]) for p in parts]
+    hits = [lib.menu_arrow_at(MENU_X + (p[0] + p[-1]) // 2) for p in parts]
+    assert hits == [-1, 0, 1], (hits, [(p[0], p[-1]) for p in parts])
+    assert raw != other
 
 
 def main():

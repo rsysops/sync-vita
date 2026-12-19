@@ -2,7 +2,9 @@
 #include <math.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include "cast_proto.h"
 #include "draw.h"
 #include "font.h"
 #include "video.h"
@@ -387,10 +389,21 @@ void draw_spinner(uint32_t *fb, int pitch, unsigned int ms)
 #define M_NOTE_LINE	22
 #define M_NOTE_LINES	3
 #define M_FOOT		38
+#define M_LARGER	(MENU_W - M_PAD - 18)	/* the size row's arrows: their middles */
+#define M_SMALLER	(M_LARGER - 110)
 
 int menu_rows(const struct menu_view *v)
 {
-	return v->count > 0 ? v->count + 2 : 1;
+	return v->count > 0 ? v->count + 2 + !!v->zone_size : 1;
+}
+
+enum menu_kind menu_row_kind(const struct menu_view *v, int row)
+{
+	if (row >= menu_rows(v) - 1)
+		return MENU_QUIT;
+	if (row < v->count)
+		return MENU_PROFILE;
+	return v->zone_size && row == v->count ? MENU_SIZE : MENU_REMEMBER;
 }
 
 /* The first profile on screen: the list scrolls to keep the bar in it. */
@@ -534,12 +547,18 @@ static void button(uint32_t *p, float cx, float cy, int circle, uint32_t rgb)
 	button_sized(p, MENU_W, cx, cy, circle, rgb, 1);
 }
 
+static void text_mid(uint32_t *p, const struct font *f, int x, int y, uint32_t rgb, const char *s)
+{
+	text(p, MENU_W, f, x - text_width(f, s) / 2, y, rgb, s);
+}
+
 static void menu_row(uint32_t *p, const struct menu_view *v, int row)
 {
 	int y = menu_row_y(v, row), base = y + 23;
-	int quit = row == menu_rows(v) - 1, remember = !quit && row == v->count;
-	const char *what = quit ? "Quit the app" :
-			   remember ? "Remember for next casts" : v->name[row];
+	enum menu_kind kind = menu_row_kind(v, row);
+	const char *what = kind == MENU_QUIT ? "Quit the app" :
+			   kind == MENU_REMEMBER ? "Remember for next casts" :
+			   kind == MENU_SIZE ? "Corner size" : v->name[row];
 	const char *state = "";
 	uint32_t state_rgb = C_DIM;
 
@@ -547,13 +566,23 @@ static void menu_row(uint32_t *p, const struct menu_view *v, int row)
 		return;
 	if (row == v->sel)
 		box(p, M_PAD - 8, y, MENU_W - 2 * (M_PAD - 8), M_ROW, M_BAR);
-	if (row == v->sel && v->waiting) {
+	if (kind == MENU_SIZE) {
+		uint32_t rgb = row == v->sel ? C_TITLE : C_TEXT;
+		char size[8];
+
+		snprintf(size, sizeof(size), "%d %%", v->zone_size);
+		text_mid(p, &font_small, (M_SMALLER + M_LARGER) / 2, base - 1, rgb, size);
+		text_mid(p, &font_body, M_SMALLER, base,
+			 v->zone_size > CAST_ZONE_MIN ? rgb : C_DIM, "<");
+		text_mid(p, &font_body, M_LARGER, base,
+			 v->zone_size < CAST_ZONE_MAX ? rgb : C_DIM, ">");
+	} else if (row == v->sel && v->waiting) {
 		state = "...";
 		state_rgb = C_TITLE;
-	} else if (remember) {
+	} else if (kind == MENU_REMEMBER) {
 		state = v->remember ? "on" : "off";
 		state_rgb = v->remember ? C_GOOD : row == v->sel ? C_TITLE : C_DIM;
-	} else if (!quit && row == v->current) {
+	} else if (kind == MENU_PROFILE && row == v->current) {
 		state = "in use";
 		state_rgb = C_GOOD;
 	}
@@ -604,8 +633,14 @@ int draw_menu(uint32_t *p, const struct menu_view *v)
 	}
 
 	y = h - 15;
-	button(p, M_PAD + 8, y - 5, 0, 0x9CB8F0);
-	text(p, MENU_W, &font_small, M_PAD + 24, y, C_DIM, "choose");
+	if (menu_row_kind(v, v->sel) == MENU_SIZE) {
+		text(p, MENU_W, &font_small, M_PAD + 4, y, 0x9CB8F0, "< >");
+		text(p, MENU_W, &font_small, M_PAD + 14 + text_width(&font_small, "< >"), y, C_DIM,
+		     "change");
+	} else {
+		button(p, M_PAD + 8, y - 5, 0, 0x9CB8F0);
+		text(p, MENU_W, &font_small, M_PAD + 24, y, C_DIM, "choose");
+	}
 	x = MENU_W - M_PAD - text_width(&font_small, "close");
 	text(p, MENU_W, &font_small, x, y, C_DIM, "close");
 	button(p, x - 16, y - 5, 1, 0xF08C84);
@@ -627,6 +662,12 @@ int menu_row_at(const struct menu_view *v, int x, int y)
 			return i;
 	}
 	return MENU_BLANK;
+}
+
+int menu_arrow_at(int x)
+{
+	x -= MENU_X;
+	return abs(x - M_SMALLER) <= 30 ? -1 : abs(x - M_LARGER) <= 30;
 }
 
 /* ---- The front screen's zones ---- */

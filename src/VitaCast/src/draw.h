@@ -69,23 +69,28 @@ void draw_spinner(uint32_t *fb, int pitch, unsigned int ms);
 
 #define MENU_PROFILES	32	/* names it can list (CAST_PROFILES_MAX) */
 #define MENU_W		480
-#define MENU_H_MAX	488
+#define MENU_H_MAX	520
 #define MENU_X		((960 - MENU_W) / 2)
 
-/* Rows: the profiles, then, if there is any, "remember", then "quit". */
+/* Rows: the profiles; then, if there is any, the corner zones' size (if it
+ * can change) and "remember"; then "quit". */
 struct menu_view {
 	int count;			/* profiles; 0: they can't be changed */
 	char name[MENU_PROFILES][32];
 	int current;			/* the one in use, -1: none of them */
 	int remember;			/* the next casts start with it */
+	int zone_size;			/* the corner zones', in %; 0: no such row */
 	int sel;			/* the row the bar is on */
 	int waiting;			/* its choice is on its way to the PC */
 	char note[124];			/* under the rows; empty: none */
 	int note_bad;			/* it's a problem */
 };
 
-/* How many rows it has; the last one quits. */
+enum menu_kind { MENU_PROFILE, MENU_SIZE, MENU_REMEMBER, MENU_QUIT };
+
+/* How many rows it has, and what a row is. */
 int menu_rows(const struct menu_view *v);
+enum menu_kind menu_row_kind(const struct menu_view *v, int row);
 
 /* Draws the whole panel, opaque, MENU_W pixels a line; returns its height
  * (MENU_H_MAX at most). On screen it goes to MENU_X, menu_top(height). */
@@ -97,6 +102,9 @@ int menu_top(int height);
 #define MENU_BLANK	-1
 #define MENU_OUTSIDE	-2
 int menu_row_at(const struct menu_view *v, int x, int y);
+
+/* The size row's arrow at x on the screen: -1 smaller, 1 larger, 0 none. */
+int menu_arrow_at(int x);
 
 /* ---- The front screen's zones (zones.c) ---- */
 

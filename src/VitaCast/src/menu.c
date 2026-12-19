@@ -11,10 +11,12 @@
 #include "menu.h"
 
 #define QUIT_HOLD_US	(1000 * 1000)
-#define REPEAT_FIRST_US	(400 * 1000)	/* up or down held: the first repeat */
+#define REPEAT_FIRST_US	(400 * 1000)	/* an arrow held: the first repeat */
 #define REPEAT_US	(100 * 1000)
 #define ANSWER_US	(3 * 1000 * 1000)	/* the PC has this long to answer a choice */
 #define COMBO		(SCE_CTRL_START | SCE_CTRL_SELECT)
+#define ARROWS		(SCE_CTRL_UP | SCE_CTRL_DOWN | SCE_CTRL_LEFT | SCE_CTRL_RIGHT)
+#define SIZE_STEP	5	/* %: the corner zones' size goes by this much */
 
 static SceUID lock = -1;
 static volatile int is_open, quit;
@@ -25,7 +27,8 @@ static struct menu_view view;
 static unsigned int view_gen;		/* counts its changes */
 static int have_profiles;		/* the PC sent some */
 static int pending_seq;			/* the choice the PC hasn't answered, 0: none */
-static int pending_profile;		/* it is a profile: the menu closes on the answer */
+static enum menu_kind pending_kind;	/* a profile: the menu closes on the answer */
+static int pc_size;			/* the zones' size the PC last gave */
 static SceUInt64 pending_since;
 
 /* The panel as drawn, in ordinary memory: blending reads it back, which is
@@ -39,6 +42,7 @@ static unsigned int prev_buttons;
 static SceUInt64 repeat_at, combo_since;
 static int combo_armed;			/* START + SELECT were let go since it opened */
 static int touch_was, touch_first, touch_last;	/* the rows under the finger */
+static int touch_x;			/* where it was last, on the screen */
 
 static void take(void)
 {
@@ -64,7 +68,7 @@ int menu_start(void)
 {
 	memset(&view, 0, sizeof(view));
 	view.current = -1;
-	is_open = quit = have_profiles = pending_seq = 0;
+	is_open = quit = have_profiles = pending_seq = pc_size = 0;
 	lock = sceKernelCreateMutex("vsc_menu", 0, 0, NULL);
 	return lock < 0 ? lock : 0;
 }
@@ -80,6 +84,18 @@ void menu_stop(void)
 int menu_is_open(void)
 {
 	return is_open;
+}
+
+int menu_on_size(void)
+{
+	int on;
+
+	if (!is_open)
+		return 0;
+	take();
+	on = menu_row_kind(&view, view.sel) == MENU_SIZE;
+	give();
+	return on;
 }
 
 int menu_quit_chosen(void)
@@ -100,6 +116,20 @@ static void default_note(void)
 		set_note("", 0);
 }
 
+/* The rows changed: the bar stays on the same one, or the nearest (with
+ * the lock). */
+static void keep_bar(enum menu_kind was)
+{
+	int last = menu_rows(&view) - 1;
+
+	if (was == MENU_QUIT)
+		view.sel = last;
+	else if (was != MENU_PROFILE && last)	/* above "quit": "remember", then the size */
+		view.sel = was == MENU_SIZE && view.zone_size ? last - 2 : last - 1;
+	else if (view.sel > view.count - 1)
+		view.sel = view.count ? view.count - 1 : 0;
+}
+
 void menu_set_profiles(const struct cast_profiles *p, unsigned int len)
 {
 	unsigned int i, n;
@@ -118,16 +148,19 @@ void menu_set_profiles(const struct cast_profiles *p, unsigned int len)
 	take();
 	/* An older plugin can't pass a choice on: no rows for them. */
 	if (vsc_present(vsc_select)) {
-		int was_quit = view.sel == menu_rows(&view) - 1;
-		int was_remember = view.count && view.sel == view.count;
+		enum menu_kind was = menu_row_kind(&view, view.sel);
 
 		for (i = 0; i < n; i++)
 			snprintf(view.name[i], sizeof(view.name[i]), "%.*s",
 				 CAST_PROFILE_NAME - 1, p->name[i]);
-		if (is_open && n != (unsigned int)view.count)
-			view.sel = was_quit ? (int)n + 1 : was_remember ? (int)n :
-				   view.sel > (int)n - 1 ? (int)n - 1 : view.sel;
+		pc_size = p->zone_size;
+		/* A size on its way stays on screen until the PC's answer to it. */
+		if (!pc_size || !pending_seq || pending_kind != MENU_SIZE ||
+		    p->answer == pending_seq)
+			view.zone_size = pc_size;
 		view.count = (int)n;
+		if (is_open)
+			keep_bar(was);
 		view.current = p->current < n ? p->current : -1;
 		view.remember = !!(p->flags & CAST_PROFILES_REMEMBER);
 	}
@@ -144,7 +177,7 @@ void menu_set_profiles(const struct cast_profiles *p, unsigned int len)
 			set_note(error, 1);
 		} else {
 			default_note();
-			if (pending_profile)
+			if (pending_kind == MENU_PROFILE)
 				is_open = 0;
 		}
 	}
@@ -169,6 +202,7 @@ void menu_open(void)
 	take();
 	pending_seq = 0;
 	view.waiting = 0;
+	view.zone_size = pc_size;
 	view.sel = view.current >= 0 ? view.current : 0;
 	default_note();
 	give();
@@ -199,39 +233,65 @@ static void do_quit(const char *how)
 	quit = 1;
 }
 
+/* Hands a choice to the PC, with the lock: the answer waits for it. */
+static void send_choice(unsigned int choice, enum menu_kind kind)
+{
+	int seq = link_select(choice);
+
+	if (seq > 0) {
+		pending_seq = seq;
+		pending_kind = kind;
+		pending_since = now_us();
+		view.waiting = kind != MENU_SIZE;	/* the size shows at once */
+		set_note("", 0);
+	} else {
+		view.zone_size = pc_size;
+		set_note("The plugin didn't take the choice.", 1);
+	}
+	log_line("menu: choice 0x%02X, number %d", choice, seq);
+}
+
 /* The row's action: profiles, remember, quit (draw.h). */
 static void choose(int row)
 {
-	int seq, profile;
-	unsigned int choice;
+	enum menu_kind kind;
 
 	take();
 	view.sel = row;
 	view_gen++;
-	if (row == menu_rows(&view) - 1) {
+	kind = menu_row_kind(&view, row);
+	if (kind == MENU_QUIT) {
 		give();
 		do_quit("chosen");
 		return;
 	}
-	if (pending_seq || row < 0 || row > view.count) {
-		give();
-		return;
-	}
-	profile = row < view.count;
-	choice = profile ? (unsigned int)row :
-		 view.remember ? CAST_CHOICE_REMEMBER_OFF : CAST_CHOICE_REMEMBER_ON;
-	seq = link_select(choice);	/* with the lock: the answer waits for it */
-	if (seq > 0) {
-		pending_seq = seq;
-		pending_profile = profile;
-		pending_since = now_us();
-		view.waiting = 1;
-		set_note("", 0);
-	} else {
-		set_note("The plugin didn't take the choice.", 1);
+	if (!pending_seq && row >= 0 && kind != MENU_SIZE)
+		send_choice(kind == MENU_PROFILE ? (unsigned int)row :
+			    view.remember ? CAST_CHOICE_REMEMBER_OFF : CAST_CHOICE_REMEMBER_ON,
+			    kind);
+	give();
+}
+
+/* The size row: the next size up or down. It doesn't wait for the answer to
+ * the one before: the PC only does the last. */
+static void resize(int by)
+{
+	int size;
+
+	take();
+	size = view.zone_size;
+	size = by > 0 ? (size / SIZE_STEP + 1) * SIZE_STEP : (size - 1) / SIZE_STEP * SIZE_STEP;
+	if (size < CAST_ZONE_MIN)
+		size = CAST_ZONE_MIN;
+	if (size > CAST_ZONE_MAX)
+		size = CAST_ZONE_MAX;
+	if (menu_row_kind(&view, view.sel) == MENU_SIZE && size != view.zone_size &&
+	    (!pending_seq || pending_kind == MENU_SIZE)) {
+		view.zone_size = size;
+		view_gen++;
+		send_choice(CAST_CHOICE_ZONE_SIZE | (unsigned int)size, MENU_SIZE);
 	}
 	give();
-	log_line("menu: choice 0x%02X, number %d", choice, seq);
 }
 
 static void move(int by)
@@ -243,6 +303,15 @@ static void move(int by)
 	view.sel = (view.sel + by + rows) % rows;
 	view_gen++;
 	give();
+}
+
+/* An arrow pressed, or held long enough. */
+static void arrow(unsigned int b)
+{
+	if (b & (SCE_CTRL_UP | SCE_CTRL_DOWN))
+		move(b & SCE_CTRL_UP ? -1 : 1);
+	else
+		resize(b & SCE_CTRL_LEFT ? -1 : 1);
 }
 
 /* A tap: the same row when the finger comes down and when it leaves. */
@@ -260,7 +329,8 @@ static void touch_tick(void)
 	}
 	if (down) {
 		take();
-		row = menu_row_at(&view, t.report[0].x / 2, t.report[0].y / 2);
+		touch_x = t.report[0].x / 2;
+		row = menu_row_at(&view, touch_x, t.report[0].y / 2);
 		give();
 		if (!touch_was)
 			touch_first = row;
@@ -268,8 +338,11 @@ static void touch_tick(void)
 	} else if (touch_was && touch_first == touch_last) {
 		if (touch_first == MENU_OUTSIDE)
 			menu_close();
-		else if (touch_first >= 0)
-			choose(touch_first);
+		else if (touch_first >= 0) {
+			choose(touch_first);	/* the size row: only the bar moves */
+			if (menu_arrow_at(touch_x))
+				resize(menu_arrow_at(touch_x));
+		}
 	}
 	touch_was = down;
 }
@@ -298,12 +371,12 @@ void menu_tick(void)
 		}
 	}
 
-	dir = b & (SCE_CTRL_UP | SCE_CTRL_DOWN);
-	if (pressed & (SCE_CTRL_UP | SCE_CTRL_DOWN)) {
-		move(pressed & SCE_CTRL_UP ? -1 : 1);
+	dir = b & ARROWS;
+	if (pressed & ARROWS) {
+		arrow(pressed);
 		repeat_at = now + REPEAT_FIRST_US;
 	} else if (dir && repeat_at && now >= repeat_at) {
-		move(dir & SCE_CTRL_UP ? -1 : 1);
+		arrow(dir);
 		repeat_at = now + REPEAT_US;
 	} else if (!dir) {
 		repeat_at = 0;
@@ -324,6 +397,7 @@ void menu_tick(void)
 	if (pending_seq && now - pending_since > ANSWER_US) {
 		pending_seq = 0;
 		view.waiting = 0;
+		view.zone_size = pc_size;
 		set_note("The PC didn't answer.", 1);
 		log_line("menu: no answer from the PC");
 	}

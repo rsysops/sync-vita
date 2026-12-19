@@ -1209,6 +1209,24 @@ Commits: the zones' (`FRONT_UL` to `FRONT_LR`).
   mapped, the corner isn't on the DualShock 4's touchpad.
 - **Record:** the runner's line; what the user sees.
 
+### C31. The corners' size from the app's menu (auto, the rest semi)
+
+Commits: the size row's (`CAST_CHOICE_ZONE_SIZE`).
+
+- **Before:** a profile with `FRONT_UL = TL2` and `FRONT_SIZE` at 25 in the map file
+  (`ds4-alt` of `cast-map.example.conf`).
+- **Do:** the runner picks that profile and touches a point at 31 % of the width and 29 % of
+  the height; opens the menu, goes down to "Corner size", `press RIGHT` twice, ○; touches the
+  point again; opens the menu again and taps the row's `<`. It puts the map and
+  `cast-state.json` back.
+- **Pass:** the point presses L2 only at 35 %; the size is 35 in the cast and for the next one,
+  then 30 after the tap; nothing reaches the PC while the menu shows.
+- **By hand, after a change to the row** (shots, semi): the corners' outlines show behind the
+  menu while the bar is on the row, and follow the size; held, ← and → go on to 10 and 50; the
+  row isn't there for a profile without a corner (`default`). The size is still there after
+  `cast stop` and `cast start`.
+- **Record:** the runner's line; what the user sees.
+
 ## W: cast over Wi-Fi
 
 The same cast, with no cable ([README](../README.md#wi-fi)). The Vita and the PC are on

@@ -390,6 +390,7 @@ struct cast_keymap {
 /* vsc_select's choices: a profile's index, or one of these. */
 #define CAST_CHOICE_REMEMBER_ON	 0x40
 #define CAST_CHOICE_REMEMBER_OFF 0x41
+#define CAST_CHOICE_ZONE_SIZE	 0x80	/* | the corner zones' new size, in % */
 
 struct cast_profiles {
 	uint16_t version;		/* CAST_PROFILES_VERSION */
@@ -398,7 +399,8 @@ struct cast_profiles {
 	uint8_t  flags;			/* CAST_PROFILES_* */
 	uint8_t  answer;		/* the number of the last choice handled, 0: none */
 	uint8_t  refused;		/* that choice couldn't be done: error says why */
-	uint8_t  reserved;
+	uint8_t  zone_size;		/* the corner zones' size, in %; 0: the menu
+					 * can't change it (none mapped, not a profile) */
 	char     error[120];		/* ASCII, NUL-terminated */
 	char     name[][CAST_PROFILE_NAME];	/* ASCII, NUL-terminated */
 } __attribute__((packed));

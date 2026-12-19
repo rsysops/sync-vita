@@ -5773,7 +5773,7 @@ def map_load(spec=None, profile_only=False):
         if profile != "default" and profile not in sections:
             raise VitaError(f"no profile [{profile}] in {CAST_MAP_FILE} (profiles: "
                             f"{', '.join(sorted(set(sections) | {'default'}))})")
-        m = map_build(sections, profile, CAST_MAP_FILE)
+        m = front_size_apply(map_build(sections, profile, CAST_MAP_FILE))
     m["spec"] = spec
     return m
 
@@ -5797,7 +5797,9 @@ def map_print(m):
           f", MOVE_THRESHOLD = {m['move']}, STICK_SPEED = {m.get('stick_speed', 20)}"
           f", GYRO_SPEED_X = {m.get('gyro_speed_x', 20)}"
           f", GYRO_SPEED_Y = {m.get('gyro_speed_y', 20)}"
-          f", FRONT_SIZE = {m.get('front_size', 25)}")
+          f", FRONT_SIZE = {m.get('front_size', 25)}" +
+          (f" (set on the Vita; {m['front_size_file']} in the map file)"
+           if m.get("front_size_file", m.get("front_size")) != m.get("front_size") else ""))
 
 
 # ---- the app's menu (START + SELECT held for 1 s; protocol 9) ----
@@ -5806,39 +5808,96 @@ def map_print(m):
 # (struct cast_profiles) and the app answers with an index through the
 # plugin (cast_stats), so only this side reads the file. Its "Remember"
 # switch keeps the profile in use for the next `cast start` without --map,
-# in CAST_STATE_FILE: the map file is the user's own.
+# and its "Corner size" row the profile's FRONT_SIZE, both in CAST_STATE_FILE:
+# the map file is the user's own.
 
 MSG_PROFILES = 6
 CAST_PROTOCOL_MENU = 9
-CAST_PROFILES = struct.Struct("<HBBBBBx120s")   # version, count, current, flags, answer, refused, error
+# version, count, current, flags, answer, refused, zone size, error
+CAST_PROFILES = struct.Struct("<HBBBBBB120s")
 CAST_PROFILES_VERSION, CAST_PROFILES_MAX, CAST_PROFILE_NAME = 1, 32, 32
 CAST_PROFILE_NONE = 0xFF
 CHOICE_REMEMBER_ON, CHOICE_REMEMBER_OFF = 0x40, 0x41
+CHOICE_ZONE_SIZE = 0x80     # | FRONT_SIZE
 CAST_STATE_FILE = os.path.join(os.path.dirname(CAST_MAP_FILE), "cast-state.json")
 # What the desktop gave for the screen chosen under Wayland, so that the next
 # cast doesn't ask: for wayland_grab.py.
 CAST_SCREEN_FILE = os.path.join(os.path.dirname(CAST_MAP_FILE), "cast-screen")
 
 
-def cast_remember_read():
-    """{"remember": bool, "profile": name or None}; off if the file is
-    missing or damaged."""
+def cast_kept_read():
+    """What CAST_STATE_FILE holds; {} if it's missing or damaged."""
     try:
         with open(CAST_STATE_FILE) as f:
             st = json.load(f)
-        profile = st.get("profile")
-        return {"remember": st.get("remember") is True,
-                "profile": profile if isinstance(profile, str) else None}
-    except (OSError, ValueError, AttributeError):
-        return {"remember": False, "profile": None}
+        return st if isinstance(st, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
-def cast_remember_write(remember, profile):
+def cast_kept_write(**changes):
+    st = {**cast_kept_read(), **changes}
     os.makedirs(os.path.dirname(CAST_STATE_FILE), exist_ok=True)
     tmp = CAST_STATE_FILE + ".tmp"
     with open(tmp, "w") as f:
-        json.dump({"remember": remember, "profile": profile}, f)
+        json.dump(st, f)
     os.replace(tmp, CAST_STATE_FILE)
+
+
+def cast_remember_read():
+    """{"remember": bool, "profile": name or None}; off if the file is
+    missing or damaged."""
+    st = cast_kept_read()
+    profile = st.get("profile")
+    return {"remember": st.get("remember") is True,
+            "profile": profile if isinstance(profile, str) else None}
+
+
+def cast_remember_write(remember, profile):
+    cast_kept_write(remember=remember, profile=profile)
+
+
+def front_sizes_read():
+    """{profile: [the size set on the Vita, the map file's at that time]}"""
+    _, lo, hi = MAP_NUMBERS["FRONT_SIZE"]
+    sizes = cast_kept_read().get("front_sizes")
+    return {k: v for k, v in (sizes.items() if isinstance(sizes, dict) else ())
+            if isinstance(v, list) and len(v) == 2
+            and all(type(n) is int and lo <= n <= hi for n in v)}
+
+
+def front_size_write(profile, size, in_file):
+    """Keeps PROFILE's size set on the Vita; the map file's own, or None,
+    forgets it."""
+    sizes = front_sizes_read()
+    sizes.pop(profile, None)
+    if size is not None and size != in_file:
+        sizes[profile] = [size, in_file]
+    cast_kept_write(front_sizes=sizes)
+
+
+def front_size_apply(m):
+    """Gives M, a profile of the map file, the size set on the Vita. The last
+    change wins: if the file's FRONT_SIZE has changed since, that one."""
+    m["front_size_file"] = m["front_size"]
+    size, in_file = front_sizes_read().get(m["profile"], (None, None))
+    if size is None:
+        return m
+    if in_file == m["front_size"]:
+        m["front_size"] = size
+    else:
+        try:
+            front_size_write(m["profile"], None, None)
+        except OSError:
+            pass
+    return m
+
+
+def map_zone_size(m):
+    """The corners' size for the app's menu, 0 when it can't change there:
+    no corner does anything, or the map isn't a profile."""
+    used = any(e[0] != T_NONE for key, e in zip(MAP_SOURCES, m["entries"]) if key in MAP_FRONT)
+    return m.get("front_size", 0) if used and map_profile_of(m) else 0
 
 
 def remembered_profile():
@@ -5877,11 +5936,12 @@ def vita_ascii(text, size):
     return plain.encode("ascii", "replace")[:size - 1]
 
 
-def profiles_pack(names, current, remember, answer=0, error=None):
+def profiles_pack(names, current, remember, answer=0, error=None, zone_size=0):
     names = names[:CAST_PROFILES_MAX]
     index = names.index(current) if current in names else CAST_PROFILE_NONE
     return CAST_PROFILES.pack(CAST_PROFILES_VERSION, len(names), index, int(remember), answer,
-                              int(error is not None), vita_ascii(error or "", 120)) + \
+                              int(error is not None), zone_size,
+                              vita_ascii(error or "", 120)) + \
         b"".join(vita_ascii(n, CAST_PROFILE_NAME).ljust(CAST_PROFILE_NAME, b"\0") for n in names)
 
 
@@ -5909,7 +5969,8 @@ class ProfileMenu:
         except VitaError as e:      # a line it can't read: the names it had
             print(f"profiles: {e}", flush=True)
         self.cast.send_msg(MSG_PROFILES, profiles_pack(
-            self.names, map_profile_of(cur_map), cast_remember_read()["remember"], answer, error))
+            self.names, map_profile_of(cur_map), cast_remember_read()["remember"], answer, error,
+            map_zone_size(cur_map)))
 
     def check_file(self, cur_map):
         """New names when the map file changed."""
@@ -5922,6 +5983,20 @@ class ProfileMenu:
         profile = map_profile_of(m)
         if profile and cast_remember_read()["remember"]:
             cast_remember_write(True, profile)
+
+    def resize(self, cur_map, size):
+        """The profile in use with its corners' size changed, kept for the
+        next casts."""
+        _, lo, hi = MAP_NUMBERS["FRONT_SIZE"]
+        if not map_zone_size(cur_map) or not lo <= size <= hi:
+            raise VitaError(f"the corners' size can't be {size} % here")
+        profile = map_profile_of(cur_map)
+        in_file = map_load(profile, profile_only=True).get("front_size_file", size)
+        front_size_write(profile, size, in_file)
+        new_map = {**cur_map, "front_size": size, "front_size_file": in_file}
+        self.cast.send_msg(MSG_INPUT_MAP, map_pack(new_map))
+        print(f"map: {new_map['name']}, FRONT_SIZE {size} (set on the Vita)", flush=True)
+        return new_map
 
     def poll(self, choice, cur_map):
         """Does what was picked in the menu and answers the app. Returns the
@@ -5936,6 +6011,8 @@ class ProfileMenu:
                 on = what == CHOICE_REMEMBER_ON
                 cast_remember_write(on, map_profile_of(cur_map) if on else None)
                 print(f"menu: remember the profile: {'on' if on else 'off'}", flush=True)
+            elif what >= CHOICE_ZONE_SIZE:
+                new_map = self.resize(cur_map, what - CHOICE_ZONE_SIZE)
             elif what >= len(self.names):
                 raise VitaError("this profile isn't in the map file any more")
             elif cur_map["spec"] == "learn":

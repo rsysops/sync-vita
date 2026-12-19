@@ -5,16 +5,18 @@
 #include "vsc.h"
 
 /* The menu over a cast: START + SELECT held for 1 s opens it (input.c). It
- * lists the controls profiles of the PC's map file, whether the next casts
- * start with the one picked, and quits the app. The picture keeps playing
+ * lists the controls profiles of the PC's map file, the size of the front
+ * screen's corner zones (zones.h) if the profile has any, whether the next
+ * casts start with the one picked, and quits the app. The picture keeps playing
  * behind it, and the PC gets none of the controls while it shows.
  *
  * The PC keeps the map file: the names come from it (CAST_MSG_PROFILES), a
  * choice goes back through the plugin (vsc_select), and the menu closes
  * when the PC says the profile is in use, or shows why it can't be.
  *
- * Up and down move, cross chooses, circle closes; a tap on a row chooses
- * it, a tap outside closes. START + SELECT held for 1 s again quits, in
+ * Up and down move, cross chooses, left and right change the size, circle
+ * closes; a tap on a row (or on the size's arrows) chooses it, a tap
+ * outside closes. START + SELECT held for 1 s again quits, in
  * case the menu can't be seen (it is drawn on the pictures that come). */
 
 int menu_start(void);
@@ -31,6 +33,9 @@ void menu_close(void);
 void menu_tick(void);
 
 int menu_is_open(void);
+
+/* Open, with the bar on the zones' size: they show behind it. */
+int menu_on_size(void);
 
 /* "Quit the app" was chosen. */
 int menu_quit_chosen(void);

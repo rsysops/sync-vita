@@ -846,6 +846,72 @@ def case_input(t):
     assert h.releases == 1, "let go once"
 
 
+def case_corner_size(t):
+    """menu: the corners' size from the Vita, kept per profile; the last change wins"""
+    folder = tempfile.mkdtemp(dir=t.tmp)
+    real = v.CAST_MAP_FILE, v.CAST_STATE_FILE
+    v.CAST_MAP_FILE, v.CAST_STATE_FILE = (os.path.join(folder, n) for n in ("map", "state.json"))
+
+    def write(size):
+        with open(v.CAST_MAP_FILE, "w") as f:
+            f.write(f"[default]\nFRONT_SIZE = {size}\n[zones]\nFRONT_UL = TL2\n"
+                    "[small]\nFRONT_UL = TL2\nFRONT_SIZE = 10\n")
+
+    class Link:
+        sent = []
+
+        def send_msg(self, mtype, payload=b""):
+            self.sent.append((mtype, payload))
+
+    def answer():
+        """(refused, the size the menu shows, the size in the last map)"""
+        profiles = [p for m, p in Link.sent if m == v.MSG_PROFILES][-1]
+        maps = [p for m, p in Link.sent if m == v.MSG_INPUT_MAP]
+        i = 8 + 4 * v.MAP_SOURCES.index("FRONT_UL") + 3
+        return profiles[6], profiles[7], maps[-1][i] if maps else None
+
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            write(25)
+            menu = v.ProfileMenu(Link(), 0)
+            m = v.map_load("zones")
+            menu.send(m)
+            assert answer() == (0, 25, None), answer()
+            menu.send(v.map_load("default"))
+            assert answer()[1] == 0, "no corner: no row"
+            v.cast_remember_write(True, "zones")
+            m = menu.poll((1, v.CHOICE_ZONE_SIZE | 35), m)
+            assert m["front_size"] == 35 and answer() == (0, 35, 35), answer()
+            assert menu.poll((1, v.CHOICE_ZONE_SIZE | 35), m) is None, "done once"
+            assert menu.poll((2, v.CHOICE_ZONE_SIZE | 60), m) is None
+            assert answer() == (1, 35, 35), "out of range: refused"
+            assert v.cast_remember_read() == {"remember": True, "profile": "zones"}
+            v.cast_remember_write(False, None)
+            size = lambda name: v.map_load(name)["front_size"]
+            assert (size("zones"), size("small"), size("default")) == (35, 10, 25)
+            assert v.map_build(v.map_file_read(v.CAST_MAP_FILE), "zones")["front_size"] == 25, \
+                "the map file's own"
+            v.map_print(v.map_load("zones"))
+            assert "FRONT_SIZE = 35 (set on the Vita; 25 in the map file)" in out.getvalue()
+            write(30)
+            assert size("zones") == 30, "the file changed since: it wins"
+            write(25)
+            assert size("zones") == 25, "and the old one is forgotten"
+            menu.poll((3, v.CHOICE_ZONE_SIZE | 40), m)
+            menu.poll((4, v.CHOICE_ZONE_SIZE | 25), m)
+            assert size("zones") == 25 and not v.front_sizes_read()
+            own = v.map_load(v.CAST_MAP_FILE)       # a file of its own: no profile
+            own["entries"][v.MAP_SOURCES.index("FRONT_UL")] = (v.T_PAD, 8, 0)
+            assert v.map_zone_size(own) == 0
+            for bad in ('[]', '{"front_sizes": 3}', '{"front_sizes": {"zones": [99, 25]}}', '{'):
+                with open(v.CAST_STATE_FILE, "w") as f:
+                    f.write(bad)
+                assert size("zones") == 25 and not v.cast_remember_read()["remember"], bad
+    finally:
+        v.CAST_MAP_FILE, v.CAST_STATE_FILE = real
+
+
 def case_app_back(t):
     """link: the app quits and comes back: a new session, the maps again"""
     f, store = t.paired()

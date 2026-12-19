@@ -295,8 +295,11 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   rest of the screen stays a touchscreen, even while a corner is held. The app outlines
   the corners in use, with what each does, for 3 s when the cast starts and when you
   change profile. A finger holds the corner it landed in until it's lifted, even if it
-  slides out. `FRONT_SIZE` (10 to 50, default 25) is their size, in % of the screen's
-  width and height; at 50 they cover it all. The example's `ds4-alt` profile puts L2, R2,
+  slides out. Their size is in % of the screen's width and height, from 10 to 50 (default
+  25; at 50 they cover it all). Change it from the Vita, with ← and → on **Corner size**
+  in the app's menu (START + SELECT for 1 s): the corners show while you do. Each profile
+  keeps its own size for the next casts from that PC, without a change to your map file.
+  Or set `FRONT_SIZE` there: the last change wins. The example's `ds4-alt` profile puts L2, R2,
   L3 and R3 there, and turns the rear touchpad off. A map file made earlier doesn't have
   that profile: copy it from `cast-map.example.conf`.
 - **Typing text:** a control mapped to `KEYBOARD` (△ in the `desktop`

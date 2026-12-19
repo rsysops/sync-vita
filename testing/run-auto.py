@@ -904,6 +904,8 @@ def t_c28(ctx):
     state_file = vitactl.CAST_STATE_FILE
     before = open(state_file).read() if os.path.exists(state_file) else None
     remember = vitactl.cast_remember_read()["remember"]
+    # A profile with front corners has one more row, their size.
+    size_row = bool(vitactl.map_zone_size(vitactl.map_load(names[1], profile_only=True)))
     the_map = lambda: ((cast_state() or {}).get("map") or {}).get("name")
     open_menu = lambda: (vc_ok("hold", "START", "SELECT", "1300"), time.sleep(0.3))
 
@@ -931,7 +933,7 @@ def t_c28(ctx):
             picked = the_map()
             # Again, on the profile in use: down to "Remember", over and back.
             open_menu()
-            press("DOWN", len(names) - 1)
+            press("DOWN", len(names) - 1 + size_row)
             press("CROSS")
             time.sleep(0.6)
             over = vitactl.cast_remember_read()
@@ -943,7 +945,7 @@ def t_c28(ctx):
             kept = the_map()
             # A tap on the first row (draw.c's sizes; no scrolling up to 7).
             shown = min(len(names), 7)
-            top = (544 - (74 + 32 * shown + 13 + 2 * 32 + 38)) // 2
+            top = (544 - (74 + 32 * shown + 13 + (2 + size_row) * 32 + 38)) // 2
             vc_ok("cast", "map", names[1])
             open_menu()
             vc_ok("touch", "480", str(top + 74 + 16))
@@ -1000,6 +1002,82 @@ def t_c28(ctx):
                                     f"and the cross after it reach the PC: {short}; square "
                                     f"held through the menu, the PC got {[hex(b) for b in through]} "
                                     f"(0x10 0x0 0x1 0x0 0x10 0x0 expected)")
+
+
+@test("C31", "The corners' size from the app's menu", app=True, floats=True)
+def t_c31(ctx):
+    st = cast_state() or start_cast(ctx, "--test", "--map", ctx["default_map"])
+    if not st or st["protocol"] < vitactl.CAST_PROTOCOL_MENU:
+        return SKIP, "the plugin can't pass the menu's choices on (cast protocol 9 needed)"
+    names = vitactl.map_profiles()
+    sections = vitactl.map_file_read(vitactl.CAST_MAP_FILE) if len(names) > 1 else {}
+    fits = [n for n in names if sections and (m := vitactl.map_build(sections, n))["front_size"] == 25
+            and m["text"]["FRONT_UL"] == "TL2"]
+    if not fits:
+        return SKIP, f"no profile with FRONT_UL = TL2 and FRONT_SIZE = 25 in {vitactl.CAST_MAP_FILE}"
+    name = fits[0]
+    state_file = vitactl.CAST_STATE_FILE
+    before = open(state_file).read() if os.path.exists(state_file) else None
+    size = lambda: ((cast_state() or {}).get("map") or {}).get("front_size")
+
+    def open_menu():
+        vc_ok("hold", "START", "SELECT", "1300")
+        time.sleep(0.3)
+
+    def press(button, times=1):
+        for _ in range(times):
+            vc_ok("press", button, "80")
+            time.sleep(0.15)
+
+    def corner(cap):
+        """Does a touch at 31 % of the width and 29 % of the height press TL2?"""
+        mark = len(cap.reports)
+        vc_ok("touch", "300", "160", "200")
+        time.sleep(0.4)
+        return any(hid_events.pad(d)[0] & 0x100 for _, i, d in cap.reports[mark:]
+                   if i == hid_events.PAD)
+
+    got = {}
+    try:
+        vitactl.front_size_write(name, None, None)
+        vc_ok("cast", "map", name)
+        time.sleep(1)
+        with Floated(), hid_events.Capture() as cap:
+            got["at 25"] = corner(cap)
+            mark = len(cap.reports)
+            open_menu()
+            press("DOWN", len(names) - names.index(name))
+            press("RIGHT", 2)
+            time.sleep(1.2)
+            shot(ctx, "c31-menu")
+            got["sent"] = size()
+            press("CIRCLE")
+            time.sleep(0.5)
+            got["leaked"] = any(hid_events.pad(d)[0] or hid_events.pad(d)[1] & 15 != 8
+                                for _, i, d in cap.reports[mark:] if i == hid_events.PAD)
+            got["at 35"] = corner(cap)
+            got["kept"] = vitactl.map_load(name)["front_size"]
+            # A tap on the row's "<" (draw.c's sizes).
+            shown = min(len(names), 7)
+            rows = 74 + 32 * shown + 13
+            open_menu()
+            vc_ok("touch", "572", str((544 - (rows + 3 * 32 + 38)) // 2 + rows + 16), "80")
+            time.sleep(1.2)
+            got["tapped"] = size()
+            press("CIRCLE")
+            time.sleep(0.5)
+    finally:
+        vc("press", "CIRCLE")       # closes a menu left open
+        vc("cast", "map", ctx["default_map"])
+        if before is not None:
+            with open(state_file, "w") as f:
+                f.write(before)
+        elif os.path.exists(state_file):
+            os.remove(state_file)
+    want = {"at 25": False, "sent": 35, "leaked": False, "at 35": True, "kept": 35, "tapped": 30}
+    return (PASS if got == want else FAIL), f"{name}: " + ", ".join(
+        f"{k} {v}" + ("" if v == want[k] else f" (WRONG, {want[k]} expected)")
+        for k, v in got.items())
 
 
 C29_MAP = """# test C29 (testing/run-auto.py)

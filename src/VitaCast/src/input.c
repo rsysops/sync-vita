@@ -113,11 +113,12 @@ void input_set_map(const struct cast_input_map *in, unsigned int len)
 void input_paint_zones(uint32_t *fb, int pitch)
 {
 	unsigned int gen = map_gen;		/* before map_cur: set after it */
+	int resizing = menu_on_size();
 
-	if (menu_is_open())
+	if (menu_is_open() && !resizing)
 		return;				/* they show once it closes */
 	__sync_synchronize();
-	zones_paint(fb, pitch, &maps[map_cur], gen, now_us());
+	zones_paint(fb, pitch, &maps[map_cur], gen, now_us(), resizing);
 }
 
 /* ---- The PS button ---- */

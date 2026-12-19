@@ -52,11 +52,11 @@ int zones_set_aside(struct zone_state *s, const struct cast_input_map *m,
 void zone_label(const struct cast_map_entry *e, char label[ZONE_LABEL]);
 
 /* Draws the zones over a picture (VIDEO_WIDTH x VIDEO_HEIGHT, A8B8G8R8) for
- * ZONES_SHOW_US after each new map: gen changes with the map, now_us is the
- * time. It only writes to fb: reading video memory back is slow. Returns
+ * ZONES_SHOW_US after each new map, or as long as keep is set: gen changes
+ * with the map, now_us is the time. It only writes to fb: reading video memory back is slow. Returns
  * whether they show. */
 #define ZONES_SHOW_US	(3 * 1000 * 1000)
 int zones_paint(uint32_t *fb, int pitch, const struct cast_input_map *m,
-		unsigned int gen, uint64_t now_us);
+		unsigned int gen, uint64_t now_us, int keep);
 
 #endif

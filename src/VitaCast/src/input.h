@@ -32,7 +32,8 @@ void input_stop(void);	/* the PC gets everything released */
 void input_set_map(const struct cast_input_map *m, unsigned int len);
 
 /* Draws the front screen's zones, if the map has any, over a picture about
- * to be shown, for a moment after each new map (zones.h; decoder thread). */
+ * to be shown, for a moment after each new map and while the menu changes
+ * their size (zones.h; decoder thread). */
 void input_paint_zones(uint32_t *fb, int pitch);
 
 /* The PC's layout (CAST_MSG_KEYMAP, len bytes), as input_set_map. */

@@ -173,7 +173,7 @@ void zone_label(const struct cast_map_entry *e, char label[ZONE_LABEL])
 /* ---- Drawing (decoder thread) ---- */
 
 int zones_paint(uint32_t *fb, int pitch, const struct cast_input_map *m,
-		unsigned int gen, uint64_t now_us)
+		unsigned int gen, uint64_t now_us, int keep)
 {
 	static uint32_t tag[ZONES][ZONE_TAG_W * ZONE_TAG_H];
 	static int tag_w[ZONES];	/* 0: no such zone */
@@ -194,10 +194,10 @@ int zones_paint(uint32_t *fb, int pitch, const struct cast_input_map *m,
 							     VIDEO_WIDTH * size / 100 - 8) : 0;
 		}
 	}
-	if (now_us >= until || !(tag_w[0] | tag_w[1] | tag_w[2] | tag_w[3])) {
+	if (now_us >= until)
 		until = 0;
+	if (!(until || keep) || !(tag_w[0] | tag_w[1] | tag_w[2] | tag_w[3]))
 		return 0;
-	}
 	for (i = 0; i < ZONES; i++) {
 		int w = VIDEO_WIDTH * size / 100, h = VIDEO_HEIGHT * size / 100;
 		int x0 = i & 1 ? VIDEO_WIDTH - w : 0, y0 = i & 2 ? VIDEO_HEIGHT - h : 0;

@@ -128,6 +128,10 @@ pass keeps it.
   `net_cast_test.py`, 27 of 27, and a Wi-Fi cast of the desktop's Wayland screen, the app quit
   and opened again twice: one keyframe each time, sent within 96 ms of the request, the
   picture clean.
+- **Again at d682d7d,** with the corners' size in the menu (the same plugin, a new app): C28,
+  C30 and C31, then a cast over USB and one over Wi-Fi with `ds4-alt`: the outlines follow the
+  size from 10 to 50 %, and the size is still there after `cast stop` and `cast start`. All
+  passed.
 
 ## How to use it
 

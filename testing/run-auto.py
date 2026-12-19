@@ -1049,7 +1049,8 @@ def t_c31(ctx):
             press("DOWN", len(names) - names.index(name))
             press("RIGHT", 2)
             time.sleep(1.2)
-            shot(ctx, "c31-menu")
+            # A picture of the row, when the video is on (watch start).
+            vc("shot", os.path.join(ctx["dest"], "c31-menu.png"))
             got["sent"] = size()
             press("CIRCLE")
             time.sleep(0.5)

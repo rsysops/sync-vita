@@ -4497,6 +4497,11 @@ class CastHidState:
                 HID_KEYBOARD_ID: bytes([HID_KEYBOARD_ID]) + kbd[1:],
                 HID_MOUSE_ID: bytes([HID_MOUSE_ID]) + mouse[1:],
                 HID_TOUCH_ID: bytes([HID_TOUCH_ID]) + touch[1:]}
+        if not mouse[1] and not self.sent[HID_MOUSE_ID][1]:
+            # The absolute pointer is there for the long press: where it was
+            # last (the middle at first) isn't a move, or each cast would
+            # take the PC's cursor there.
+            want[HID_MOUSE_ID] = self.sent[HID_MOUSE_ID]
         self.rel_buttons = rel[1]
         totals = (inp["rel_x"], inp["rel_y"], inp["wheel"], inp["pan"])
         if self.totals is not None:

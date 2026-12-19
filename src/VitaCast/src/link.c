@@ -166,6 +166,26 @@ static void neutral(struct vsc_input *in)
 	in->rel.id = CAST_HID_RELMOUSE_ID;
 }
 
+/* To the plugin. The absolute pointer is there for the long press: a
+ * position without a press would move the PC's cursor there (to the middle at
+ * the first cast, to the corner with neutral's). So it stays at the last
+ * press's, 0,0 at first, as the plugin's does. */
+static int usb_input(const struct vsc_input *in)
+{
+	static uint16_t x, y;
+	static int pressed;
+	struct vsc_input out = *in;
+
+	if (in->mouse.buttons || pressed) {
+		x = in->mouse.x;
+		y = in->mouse.y;
+	}
+	pressed = !!in->mouse.buttons;
+	out.mouse.x = x;
+	out.mouse.y = y;
+	return vsc_input(&out);
+}
+
 int link_input(const struct vsc_input *in)
 {
 	struct vsc_input none;
@@ -174,11 +194,11 @@ int link_input(const struct vsc_input *in)
 	int ret, flags, changed;
 
 	if (holder != LINK_WIFI)
-		return vsc_input(in);
+		return usb_input(in);
 
 	/* The plugin still tells PS; it gets nothing to send. */
 	neutral(&none);
-	ret = vsc_input(&none);
+	ret = usb_input(&none);
 	flags = (ret < 0 ? 0 : ret & ~VSC_IN_WHEEL_FINE) |
 		(net_wheel_fine() ? VSC_IN_WHEEL_FINE : 0);
 

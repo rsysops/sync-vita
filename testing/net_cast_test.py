@@ -327,6 +327,24 @@ def case_hid_mouse(t):
     assert out == [v.HID_RELMOUSE_S.pack(7, 1, 0, 0, 0, 0)], out
 
 
+def case_hid_pointer(t):
+    """HID: the absolute pointer only moves while pressed (the long press)"""
+    s = v.CastHidState()
+
+    def at(b, x, y):
+        return [r for r in s.feed(inp(vin(mouse=(b, x, y)))) if r[0] == 5]
+
+    def rep(b, x, y):
+        return [struct.pack("<BBHHb", 5, b, x, y, 0)]
+
+    assert at(0, 960, 544) == [], "the app's first position: the middle"
+    assert at(2, 300, 200) == rep(2, 300, 200)
+    assert at(2, 310, 200) == rep(2, 310, 200), "dragged"
+    assert at(0, 320, 200) == rep(0, 320, 200), "let go"
+    assert at(0, 960, 544) == [], "the app was opened again"
+    assert at(2, 960, 544) == rep(2, 960, 544)
+
+
 def case_hid_release(t):
     """HID: let go after silence, the pointer stays"""
     s = v.CastHidState()

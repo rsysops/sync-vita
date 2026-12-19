@@ -99,17 +99,17 @@ running):
   The map file is ~/.config/vitasync/cast-map.conf: [default], then profiles
   that change some of its lines, as in cast-map.example.conf. On the Vita,
   START + SELECT held for 1 s during a cast opens a menu that changes the
-  profile too (plugin and app 2.0.0-dev of protocol 9); with its "Remember"
+  profile too (plugin and app 2.0.0 of protocol 9); with its "Remember"
   on, `cast start` without --map takes the last profile used. A line is
   CONTROL = TARGET. Controls: CROSS CIRCLE TRIANGLE SQUARE L R SELECT START
   UP DOWN LEFT RIGHT REAR_UL REAR_UR REAR_LL REAR_LR LONGPRESS (a finger held
   still on the screen), LSTICK RSTICK (on, none, MOUSE: moves the pointer,
   SCROLL: the wheel, up/down and left/right, smooth with plugin and app
-  2.0.0-dev of protocol 7; plugin build 159+), TOUCH (on or none), PS (plugin
+  2.0.0 of protocol 7; plugin build 159+), TOUCH (on or none), PS (plugin
   build 168+: during a cast the Vita's shell doesn't get it), GYRO (turning
-  the Vita, app 2.0.0-dev: none; MOUSE, which moves the pointer; or PAD, a
+  the Vita, app 2.0.0: none; MOUSE, which moves the pointer; or PAD, a
   virtual DualShock 4 on the PC, with the gamepad's buttons and sticks and
-  the motion, for games that read a controller's gyro: plugin 2.0.0-dev of
+  the motion, for games that read a controller's gyro: plugin 2.0.0 of
   protocol 8, and the udev rule's /dev/uhid line). Targets: none;
   gamepad SOUTH EAST NORTH WEST TL TR TL2 TR2 SELECT START MODE THUMBL THUMBR
   HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
@@ -117,7 +117,7 @@ running):
   AZERTY, KEY_Q types "a"); KEYBOARD (not for the sticks or TOUCH) opens
   the Vita's own keyboard, whose text is typed on the PC with OK;
   KEYBOARD_LINES the same over several lines: its ↵ is a new line, ○ types
-  it all (app 2.0.0-dev+; an older app opens one line); GYRO_PAUSE (the gyro
+  it all (app 2.0.0+; an older app opens one line); GYRO_PAUSE (the gyro
   stops while it is held) and GYRO_HOLD (the gyro works only while it is
   held), for a button, a rear corner or PS. Plus LONGPRESS_MS (0: no long
   press, the finger touches at once), MOVE_THRESHOLD (front panel units,
@@ -126,7 +126,7 @@ running):
   20: pixels per degree turned, across and up and down). Mouse buttons click
   where the pointer is; the long press, where the finger is.
 
-  Casting over Wi-Fi (app 2.0.0-dev): the PC and the Vita pair once; then
+  Casting over Wi-Fi (app 2.0.0): the PC and the Vita pair once; then
   every datagram of a cast is signed with a key only they have, so nobody
   else on the network can cast to the Vita or type on this PC through it.
   Nothing is encrypted (the Wi-Fi is). The keys are in
@@ -3207,7 +3207,7 @@ class VitaCastNet:
                  port=NET_PORT, first_report_s=NET_FIRST_REPORT_S):
         self.address, self.vita_id, self.key, self.pc_id = address, vita_id, key, pc_id
         self.pace_bps = pace_bps
-        self.protocol = CAST_PROTOCOL_TOUCHPAD  # the Wi-Fi app is 2.0.0-dev: all of it
+        self.protocol = CAST_PROTOCOL_TOUCHPAD  # the Wi-Fi app is 2.0.0: all of it
         self.control_names = {MSG_CONFIG: "config", MSG_INPUT_MAP: "input_map",
                               MSG_KEYMAP: "keymap", MSG_PROFILES: "profiles"}
         self.lock = threading.RLock()
@@ -4013,7 +4013,7 @@ def cast_touch_map_new(matrix, before, stop, wait_s=10.0):
 
 # ---- the gyro as a gamepad: a virtual DualShock 4 (GYRO = PAD) ----
 #
-# With GYRO = PAD in the map (app 2.0.0-dev, plugin protocol 8), the app
+# With GYRO = PAD in the map (app 2.0.0, plugin protocol 8), the app
 # sends the Vita's motion, which the plugin passes on as vendor input
 # report 9 (struct cast_hid_motion: 1/16 degree a second, 1/8192 g). The
 # cast then makes a wired DualShock 4 (054c:05c4) through /dev/uhid, which
@@ -4733,7 +4733,7 @@ class Ds4Sync:
             print(self.note, flush=True)
         if want and (protocol or 0) < CAST_PROTOCOL_MOTION:
             self.error = (f"GYRO = PAD needs the plugin of cast protocol "
-                          f"{CAST_PROTOCOL_MOTION} (2.0.0-dev; this one speaks {protocol})")
+                          f"{CAST_PROTOCOL_MOTION} (2.0.0; this one speaks {protocol})")
             print(self.error, flush=True)
             want = False
         if want and not self.ds4:
@@ -5520,8 +5520,8 @@ MAP_DEFAULTS = {
     "REAR_UL": "TL2", "REAR_UR": "TR2", "REAR_LL": "THUMBL", "REAR_LR": "THUMBR",
     "LONGPRESS": "MOUSE_RIGHT", "LSTICK": "on", "RSTICK": "on", "TOUCH": "on",
     "PS": "MODE",       # plugin build 168+, app 01.02+
-    "GYRO": "none",     # app 2.0.0-dev
-    "TOUCHPAD": "none",  # app 2.0.0-dev, protocol 10: only with GYRO = PAD
+    "GYRO": "none",     # app 2.0.0
+    "TOUCHPAD": "none",  # app 2.0.0, protocol 10: only with GYRO = PAD
 }
 MAP_SOURCES = list(MAP_DEFAULTS)
 MAP_ON_OFF = ("LSTICK", "RSTICK", "TOUCH")     # on or none; the sticks also MOUSE, SCROLL
@@ -5555,7 +5555,7 @@ PAD_TARGETS = {"SOUTH": 0, "EAST": 1, "C": 2, "NORTH": 3, "WEST": 4, "Z": 5, "TL
                "TR": 7, "TL2": 8, "TR2": 9, "SELECT": 10, "START": 11, "MODE": 12,
                "THUMBL": 13, "THUMBR": 14,
                # Bit 15 is the generic gamepad's padding: only the virtual
-               # DS4 reads it (app 2.0.0-dev; an older app ignores it).
+               # DS4 reads it (app 2.0.0; an older app ignores it).
                "TOUCHPAD_CLICK": 15}
 HAT_TARGETS = {"HAT_UP": 0, "HAT_RIGHT": 1, "HAT_DOWN": 2, "HAT_LEFT": 3}
 MOUSE_TARGETS = {"MOUSE_LEFT": 1, "MOUSE_RIGHT": 2, "MOUSE_MIDDLE": 4}
@@ -5730,7 +5730,7 @@ def map_build(sections, profile, path=None, label=None):
             raise VitaError(f"{where(num)}{key}: {e}")
         if key == MAP_GYRO and entry[0] == T_POINTER:
             # code: pixels per degree across; mods: up and down (app
-            # 2.0.0-dev reads mods, 0 meaning the same as code).
+            # 2.0.0 reads mods, 0 meaning the same as code).
             entry = (entry[0], numbers["GYRO_SPEED_X"], numbers["GYRO_SPEED_Y"])
         elif entry[0] in (T_POINTER, T_SCROLL):
             entry = (entry[0], numbers["STICK_SPEED"], 0)

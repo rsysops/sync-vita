@@ -300,7 +300,7 @@ of the same device a control presses.
 
 ### The virtual DualShock 4: what it doesn't do
 
-Since 2.0.0-dev, `GYRO = PAD` makes a virtual DualShock 4 on the PC
+Since 2.0.0, `GYRO = PAD` makes a virtual DualShock 4 on the PC
 (`VirtualDS4` in `vitactl.py`, through `/dev/uhid`; README, test C24). Left
 out:
 

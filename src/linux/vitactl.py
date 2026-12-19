@@ -59,6 +59,9 @@ running):
                                        --pick-screen (needs wayland_grab.py);
                                        x264 aims at --bitrate, vaapi (Intel GPU)
                                        uses a constant --qp (default 24).
+                                       Over Wi-Fi, x264 goes on after a lost
+                                       picture (a few wrong blocks for 0.2 s)
+                                       where vaapi waits for a keyframe.
                                        Screen sound: what plays on the "PSVita"
                                        output, there while casting;
                                        --default-sink makes it the default until
@@ -2430,27 +2433,38 @@ class VitaCast(VitaUsb):
         return cast_send_au(self, au, pts_us)
 
 
-def cast_send_au(link, au, pts_us):
+def cast_send_au(link, au, pts_us, mark=False):
     """An access unit in VIDEO messages of at most CAST_PIECE bytes, through
     link.send_msg (VitaCast over USB, VitaCastNet over Wi-Fi). Returns
-    whether it is a keyframe."""
+    whether it is a keyframe. mark: flagged as one whatever it is, so that
+    the app decodes it even right after a loss."""
     key = is_keyframe(au)
     for off in range(0, len(au), CAST_PIECE):
         piece = au[off:off + CAST_PIECE]
-        flags = (F_KEYFRAME if key and off == 0 else 0) | \
+        flags = (F_KEYFRAME if (key or mark) and off == 0 else 0) | \
             (F_CONTINUED if off + CAST_PIECE < len(au) else 0)
         link.send_msg(MSG_VIDEO, piece, flags, pts_us)
     return key
 
 
-def is_keyframe(au):
-    """An IDR slice (NAL type 5) in this access unit."""
+def has_nal(au, kind):
     i = au.find(b"\x00\x00\x01")
     while i >= 0 and i + 3 < len(au):
-        if au[i + 3] & 0x1F == 5:
+        if au[i + 3] & 0x1F == kind:
             return True
         i = au.find(b"\x00\x00\x01", i + 3)
     return False
+
+
+def is_keyframe(au):
+    """An IDR slice (NAL type 5) in this access unit."""
+    return has_nal(au, 5)
+
+
+def starts_cycle(au):
+    """With intra-refresh, a new sweep begins at this access unit: x264
+    writes the SPS (NAL type 7) again there."""
+    return has_nal(au, 7)
 
 
 # ---- cast over Wi-Fi: the datagrams ----
@@ -2997,6 +3011,7 @@ NET_STATE_S = 0.1               # a PC_STATE this often
 NET_REPORT_ONLINE_S = 1.0       # the app counts as there while REPORTs come this often
 NET_RECONNECT_S = 3.0           # no REPORT for this long: HELLO again (the app restarted)
 NET_RESEND_CONTROL_S = 0.3      # a control message the app hasn't taken by then goes again
+NET_KEY_WAIT_S = 0.5            # refresh: a session without a keyframe by then starts on a sweep
 NET_FIRST_REPORT_S = 1.5        # the opening waits this long for the app's first REPORT
 NET_NOT_FOUND = ("no Vita answered on the network. Is VitaSync Cast open on the Vita, on its "
                  "idle screen, with Wi-Fi on and the same network as this PC? A firewall "
@@ -3199,6 +3214,10 @@ class VitaCastNet:
         self.rehello_note = None
         self.ended = None       # why the session ended (the app's BYE)
         self.drop_video = self.stopping = False
+        # The encoder makes no regular keyframes (cast_ffmpeg_cmd's refresh):
+        # every picture is marked as one, so the app goes on after a loss.
+        # Not until a session has had a clean picture to start from, though.
+        self.refresh = self.marking = False
         self.thread = self.hid = self.hid_error = None
         self.counts = dict.fromkeys(("nacks", "reports", "inputs", "bytes", "send_errors",
                                      "controls_again", "reconnects", "dropped_aus"), 0)
@@ -3254,6 +3273,7 @@ class VitaCastNet:
         sender = NetSender(self._send_raw, session=self.sess.session, mac=self.sess.mac,
                            pace_bps=self.pace_bps)
         sender.pc_state(0, self._wheel_fine())     # the Vita takes the session on this
+        self.marking = False
         return sender
 
     def _wheel_fine(self):
@@ -3298,7 +3318,17 @@ class VitaCastNet:
                 self.counts["dropped_aus"] += 1
                 self._pump()
                 return False
-        return cast_send_au(self, au, pts_us)
+            if self.refresh and self.sender and not self.marking:
+                # An ffmpeg that can't be asked for a keyframe never makes
+                # another one: a new sweep does then, and cleans the picture.
+                self.marking = is_keyframe(au) or (
+                    time.monotonic() - self.opened_at > NET_KEY_WAIT_S and starts_cycle(au))
+            return cast_send_au(self, au, pts_us, self.marking)
+
+    def key_needed(self):
+        """With refresh: the app still waits for this session's keyframe."""
+        with self.lock:
+            return not self.marking
 
     def drop_next_video(self):
         with self.lock:
@@ -3592,6 +3622,19 @@ KEY_SHIFT_S = 0.003
 KEY_SHIFTS = 3          # shifts of 0, 1 and 2 times that, in turn: under a frame's time
 
 
+def cast_refresh_cycle(opts):
+    """Pictures x264's intra-refresh takes to sweep across the screen, 0 for
+    keyframes. Over Wi-Fi only: a lost picture there stopped the cast until
+    the next keyframe, 258 ms, and now for 75. Over USB nothing is lost, and
+    it costs 1 dB of quality. A quarter of a second cleans the picture
+    soonest (docs/NOTES.md). ffmpeg's VAAPI encoder has no such mode."""
+    if opts.get("refresh") is not None:     # the test scripts
+        return opts["refresh"]
+    if opts.get("link") != "wifi" or opts["encoder"] != "x264":
+        return 0
+    return max(2, round(opts["fps"] / 4))
+
+
 def ffmpeg_takes_key_requests():
     """setpts takes a new expression while running (ffmpeg 6.1 and newer)."""
     try:
@@ -3697,7 +3740,7 @@ def cast_file_av_offset():
 
 
 def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_requests=False,
-                    screen_fd=None):
+                    screen_fd=None, refresh=0):
     """ffmpeg reading source (test, a file, or an X11 area 'WxH+X+Y' / None for
     the whole screen) and writing Annex B H.264 with AUDs to stdout. x264 aims
     at bitrate; VAAPI uses constant QP (this PC's Intel driver offers no other
@@ -3706,7 +3749,9 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
     without sound gets none. The screen's sound isn't made here: it takes a
     process of its own (cast_sound_cmd). With key_requests, keyframes can be
     asked for on its stdin (KeyframeAsker). screen_fd: where WaylandGrab
-    writes the screen, read instead of X11's."""
+    writes the screen, read instead of X11's. refresh (x264 only): no regular
+    keyframes, but a band of fresh picture that crosses the screen in that
+    many pictures, over and over (cast_refresh_cycle)."""
     # Four threads for the filters: ffmpeg's own choice, one per core, takes
     # 10 ms longer a picture on 8 cores. Fewer (2 or 3) halve the PC's load
     # and gain 10 ms more, but the pictures leave less evenly and the Vita
@@ -3771,6 +3816,8 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
     if key_requests:
         vf += ",settb=1/90000,setpts@key=expr=PTS"
         x264_params += ":force-cfr=1"       # the rate control mustn't see the shifts
+    if refresh:
+        x264_params += ":intra-refresh=1"
     rate = ["-b:v", str(bitrate), "-maxrate", str(bitrate), "-bufsize", str(bitrate // 4)]
     if encoder == "vaapi":
         cmd += ["-vf", vf + ",format=nv12,hwupload", "-c:v", "h264_vaapi",
@@ -3783,7 +3830,7 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
     else:
         cmd += ["-vf", vf + ",format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
                 "-tune", "zerolatency", "-profile:v", "main", "-level", "4.1", "-refs", "1",
-                "-bf", "0", "-g", str(fps), "-x264-params", x264_params] + rate
+                "-bf", "0", "-g", str(refresh or fps), "-x264-params", x264_params] + rate
     cmd = cmd[:cmd.index("-vf")] + ["-map", "0:v:0"] + cmd[cmd.index("-vf"):]
     if key_requests:
         shift = f"t-n/{fps}"    # ld(0): the shift of the last keyframe made here
@@ -4664,7 +4711,9 @@ class Ds4Sync:
 class KeyframeAsker:
     """Asks the running ffmpeg for a keyframe when the app waits for one: its
     count of skipped access units grew. Without it the picture would stay
-    frozen until the next keyframe, up to a second later."""
+    frozen until the next keyframe, up to a second later. With refresh, the
+    app goes on after a loss: it's only asked for when a session has to
+    start, or when the decoder fails."""
 
     RETRY_S = 0.3       # no keyframe by then: asked again
     # Once the keyframe asked for is out, the app has to get it and report
@@ -4674,17 +4723,20 @@ class KeyframeAsker:
     def __init__(self, fd):
         self.fd = fd            # ffmpeg's stdin; None: it can't be asked
         self.supported = fd is not None
-        self.dropped = None     # the app's count at the last poll
+        self.dropped = self.errors = None       # the app's counts at the last poll
         self.needed_at = None   # when the app was first seen waiting
         self.asked_at = None
         self.settled_at = 0.0
         self.shift = 0
         self.asked, self.last_ms, self.max_ms = 0, None, 0
 
-    def poll(self, dropped, now):
+    def poll(self, dropped, now, waits=True, errors=0):
+        """waits: a skipped access unit means that the app waits for a
+        keyframe. errors: its decode errors, which do too."""
         # A lower count is a new instance of the app, counting from 0.
-        grew = self.dropped is not None and dropped != self.dropped and dropped > 0
-        self.dropped = dropped
+        grew = waits and self.dropped is not None and dropped != self.dropped and dropped > 0
+        grew = grew or (self.errors is not None and errors != self.errors and errors > 0)
+        self.dropped, self.errors = dropped, errors
         if self.fd is None or now < self.settled_at:
             return
         if grew and self.needed_at is None:
@@ -4751,6 +4803,7 @@ def cast_run(opts):
         afd_r, afd_w = os.pipe()
     also_local = bool(opts.get("also_local"))
     key_requests = ffmpeg_takes_key_requests()
+    refresh = cast_refresh_cycle(opts)
     screen = source != "test" and not (source and os.path.exists(source))
     grab = None
     if screen and on_wayland():
@@ -4766,7 +4819,7 @@ def cast_run(opts):
             print("stopped", flush=True)
             return
     cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, None if screen else afd_w,
-                          key_requests, grab.video if grab else None)
+                          key_requests, grab.video if grab else None, refresh)
     sound_cmd = cast_sound_cmd(also_local) if screen and opts["sound"] else None
     sound = bool(sound_cmd) or (afd_w is not None and f"pipe:{afd_w}" in cmd)
     if not sound and afd_w is not None:
@@ -4812,6 +4865,9 @@ def cast_run(opts):
                 afd_w = None
             vfd = proc.stdout.fileno()
             widen_pipe(vfd)
+            marks = bool(refresh) and isinstance(c, VitaCastNet)
+            if marks:
+                c.refresh = True
             c.send_msg(MSG_CONFIG, CAST_CONFIG.pack(
                 CAST_W, CAST_H, fps, CAST_CHANNELS if sound else 0,
                 CAST_RATE if sound else 0, opts["av_offset"], 0))
@@ -4834,7 +4890,8 @@ def cast_run(opts):
                 nonlocal aus, keys, sent_bytes, lost_at
                 if drop_req and lost_at is None and not is_keyframe(au):
                     drop_req.pop()
-                    lost_at = time.monotonic()
+                    if not marks:       # else no keyframe to wait for
+                        lost_at = time.monotonic()
                     if hasattr(c, "drop_next_video"):
                         # Over Wi-Fi: its datagrams are never sent.
                         c.drop_next_video()
@@ -4913,7 +4970,11 @@ def cast_run(opts):
                     if now >= next_poll:
                         next_poll = now + 0.1
                         st = c.stats()
-                        asker.poll(st["app_stats"]["dropped"], now)
+                        a = st["app_stats"]
+                        if marks:
+                            asker.poll(a["dropped"], now, c.key_needed(), a["errors"])
+                        else:
+                            asker.poll(a["dropped"], now)
                         new_map = menu.poll(st["choice"], cur_map)
                         if new_map:
                             cur_map = new_map
@@ -4935,7 +4996,8 @@ def cast_run(opts):
                         st.update({"time": time.time(), "pid": os.getpid(),
                                    "source": source or "screen", "encoder": encoder,
                                    "bitrate": bitrate, "qp": qp, "fps": fps, "aus": aus,
-                                   "keyframes": keys, "sent_bytes": sent_bytes,
+                                   "keyframes": keys, "refresh": refresh,
+                                   "sent_bytes": sent_bytes,
                                    "sound": sound, "audio_msgs": audio_msgs,
                                    "av_offset": opts["av_offset"],
                                    "sink": bool(sink_module),
@@ -5282,14 +5344,17 @@ def print_cast_state():
     quality = f"QP {st['qp']}" if st["encoder"] == "vaapi" else f"{st['bitrate'] / 1e6:g} Mbit/s"
     kr = st.get("key_requests") or {}
     asked = ""
+    keyframes = f"{st['keyframes']} keyframe" + ("" if st["keyframes"] == 1 else "s")
     if kr.get("asked"):
         asked = f" ({kr['asked']} asked for by the Vita" + (
             f", sent within {kr['max_ms']} ms)" if kr["last_ms"] is not None else ")")
-    elif kr.get("supported") is False:
+    elif kr.get("supported") is False and not st.get("refresh"):
         asked = " (one a second only: ffmpeg older than 6.1)"
+    if st.get("refresh"):
+        asked += f", the picture refreshed every {st['refresh'] / st['fps']:.2f} s"
     print(f"cast:   {st['source']}, {st['encoder']} {quality}; sent "
           f"{st['aus']} access units ({st['aus'] / max(st['elapsed'], 0.1):.1f}/s), "
-          f"{st['keyframes']} keyframes{asked}, {st['sent_bytes'] / 1e6:.1f} MB")
+          f"{keyframes}{asked}, {st['sent_bytes'] / 1e6:.1f} MB")
     if st.get("link") == "wifi":
         n = st.get("net") or {}
         state = ("app reading" if st["app"] else

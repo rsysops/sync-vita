@@ -44,6 +44,7 @@ USB_STATS = {"protocol", "online", "app", "transfers", "bytes", "errors", "last_
              "bad", "dropped_full", "dropped_no_app", "app_stats", "choice"}
 AU_KEY = v.AUD + b"\x10\x00\x00\x01\x65"
 AU_P = v.AUD + b"\x30\x00\x00\x01\x41"
+AU_SWEEP = v.AUD + b"\x30\x00\x00\x01\x67\x00\x00\x01\x68\x00\x00\x01\x06\x00\x00\x01\x41"
 
 
 def wait_for(cond, seconds=3.0):
@@ -78,6 +79,7 @@ class FakeVita(threading.Thread):
         self.deaf = False           # no answer to anything, as with the app closed
         self.peer = None
         self.msgs, self.gaps = [], []       # (session, type, seq, payload); (lost, video_lost)
+        self.marks = []             # (session, F_KEYFRAME), one for each VIDEO message
         self.last = {}
         self.choice = (0, 0)
         self.sessions = self.byes = 0
@@ -157,7 +159,9 @@ class FakeVita(threading.Thread):
             if n <= 0:
                 break
             msg = self.buf.raw[:n]
-            _, mtype, _, _, seq, _, _ = v.CAST_HDR.unpack_from(msg)
+            _, mtype, flags, _, seq, _, _ = v.CAST_HDR.unpack_from(msg)
+            if mtype == v.MSG_VIDEO:
+                self.marks.append((self.sessions, bool(flags & v.F_KEYFRAME)))
             self.msgs.append((self.sessions, mtype, seq, msg[v.CAST_HDR.size:]))
             self.last[mtype] = seq
             if gap.lost:
@@ -563,6 +567,131 @@ def case_drop(t):
     assert wait_for(lambda: len(f.msgs) == 3), f.msgs
     assert f.gaps == [(1, 1)], f.gaps
     assert c.stats()["net"]["dropped_aus"] == 1
+
+
+def case_refresh_command(t):
+    """refresh: over Wi-Fi with x264 only; USB's command as before"""
+    opts = {"link": "wifi", "encoder": "x264", "fps": 60}
+    assert v.cast_refresh_cycle(opts) == 15
+    assert v.cast_refresh_cycle({**opts, "fps": 30}) == 8
+    assert v.cast_refresh_cycle({**opts, "refresh": 0}) == 0
+    assert v.cast_refresh_cycle({**opts, "encoder": "vaapi"}) == 0
+    assert v.cast_refresh_cycle({**opts, "link": "usb"}) == 0
+    usb = v.cast_ffmpeg_cmd("test", 60, 8_000_000, "x264", key_requests=True)
+    wifi = v.cast_ffmpeg_cmd("test", 60, 8_000_000, "x264", key_requests=True, refresh=15)
+    assert usb[usb.index("-g") + 1] == "60" and "intra-refresh" not in " ".join(usb)
+    i = wifi.index("-g") + 1
+    assert wifi[i] == "15"
+    wifi[i] = "60"
+    assert [a.replace(":intra-refresh=1", "") for a in wifi] == usb, wifi
+
+
+def case_refresh_stream(t):
+    """refresh: ffmpeg's stream, one keyframe then sweeps, and one when asked"""
+    if not v.ffmpeg_takes_key_requests():
+        return "ffmpeg 6.1 or newer needed"
+    cmd = v.cast_ffmpeg_cmd("test", 60, 8_000_000, "x264", key_requests=True, refresh=15)
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL)
+    asker = v.KeyframeAsker(p.stdin.fileno())
+    data, aus, asked = b"", [], None
+    try:
+        while len(aus) < 150:
+            chunk = os.read(p.stdout.fileno(), 1 << 20)
+            assert chunk, "ffmpeg ended"
+            data += chunk
+            *whole, data = data.split(v.AUD)
+            aus += [v.AUD + au for au in whole if au]
+            if asked is None and len(aus) >= 65:
+                asked = len(aus)
+                asker.poll(1, 1.0)
+                asker.poll(2, 1.1)
+    finally:
+        p.kill()
+        p.wait()
+    keys = [i for i, au in enumerate(aus) if v.is_keyframe(au)]
+    assert len(keys) == 2 and keys[0] == 0 and keys[1] >= asked, (keys, asked)
+    sweeps = [i for i, au in enumerate(aus) if v.starts_cycle(au)]
+    assert sweeps[:4] == [0, 15, 30, 45], sweeps
+
+
+def case_refresh_marks(t):
+    """refresh: each picture decodable after a loss, once a keyframe has gone"""
+    f, store = t.paired()
+    c = t.link(f, store)
+    c.refresh = True
+    assert c.key_needed()
+    assert not c.send_au(AU_P, 0) and not c.send_au(AU_SWEEP, 1)
+    assert c.key_needed()
+    assert c.send_au(AU_KEY, 2) and not c.key_needed()
+    assert not c.send_au(AU_P, 3)
+    for n in range(2):                      # and again: no keyframe in between
+        c.drop_next_video()
+        c.send_au(AU_P, 4)
+        c.send_au(AU_P + bytes(v.CAST_PIECE), 5)        # two messages: the first is marked
+    assert wait_for(lambda: len(f.marks) == 8), f.marks
+    assert [m for _, m in f.marks] == [False, False, True, True] + [True, False] * 2, f.marks
+    assert c.stats()["net"]["dropped_aus"] == 2
+
+
+def case_refresh_off(t):
+    """refresh: without it, only the keyframes are marked, as before"""
+    f, store = t.paired()
+    c = t.link(f, store)
+    for au in (AU_KEY, AU_P, AU_SWEEP, AU_KEY, AU_P):
+        c.send_au(au, 0)
+    assert wait_for(lambda: len(f.marks) == 5), f.marks
+    assert [m for _, m in f.marks] == [True, False, False, True, False], f.marks
+
+
+def case_refresh_back(t):
+    """refresh: the app back waits for a keyframe, or a sweep after 0.5 s"""
+    f, store = t.paired()
+    c = t.link(f, store)
+    c.refresh = True
+    c.send_au(AU_KEY, 0)
+    for session, first in ((2, AU_KEY), (3, AU_SWEEP)):
+        with contextlib.redirect_stdout(io.StringIO()):
+            f.bye()
+            assert wait_for(lambda: f.sessions == session), "no new session"
+            assert wait_for(lambda: c.stats()["online"])
+        assert c.key_needed()
+        c.send_au(AU_SWEEP, 1)              # too early for a sweep
+        if first is AU_SWEEP:
+            time.sleep(v.NET_KEY_WAIT_S)
+        for au in (AU_P, first, AU_P):
+            c.send_au(au, 2)
+        assert wait_for(lambda: len(f.of(v.MSG_VIDEO, session)) == 4), f.marks
+        assert [m for s, m in f.marks if s == session] == [False, False, True, True], f.marks
+        assert not c.key_needed()
+
+
+def case_asker(t):
+    """refresh: a keyframe is asked for by a new session or a decode error only"""
+    r, w = os.pipe()
+    os.set_blocking(r, False)
+
+    def asks(*polls):
+        a = v.KeyframeAsker(w)
+        for i, (dropped, waits, errors) in enumerate(polls):
+            a.poll(dropped, 10 + i / 10, waits, errors)
+        try:
+            return len(os.read(r, 4096).splitlines())
+        except BlockingIOError:
+            return 0
+
+    try:
+        assert asks((0, False, 0), (1, False, 0), (5, False, 0)) == 0, "an ordinary loss"
+        assert asks((5, False, 0), (5, True, 0), (6, True, 0)) == 1, "the app is back"
+        assert asks((5, False, 0), (6, False, 0), (6, True, 0)) == 0, "nothing new skipped"
+        assert asks((0, False, 0), (0, False, 1), (0, False, 1)) == 1, "a decode error"
+        a = v.KeyframeAsker(w)              # over USB: as before
+        a.poll(0, 10)
+        a.poll(1, 10.1)
+        assert a.state()["asked"] == 1
+    finally:
+        os.close(r)
+        os.close(w)
 
 
 class FakeHid:

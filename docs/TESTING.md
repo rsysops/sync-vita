@@ -79,31 +79,31 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C9 | 2026-12-19 | 9a5b648 | 200 |
 | C10 | 2026-12-19 | 9a5b648 | 200 |
 | C11 | 2026-12-19 | 9a5b648 | 200 |
-| C12 | 2026-12-17 | f139ce4 | 200 |
-| C13 | 2026-12-17 | dfe2c1f | 200 |
-| C14 | 2026-12-17 | 5ca60b5 | 200 |
+| C12 | 2026-12-19 | 8fb731e | 200 |
+| C13 | 2026-12-19 | 0cc5374 | 200 |
+| C14 | 2026-12-19 | 8fb731e | 200 |
 | C15 | 2026-12-17 | dfe2c1f | 200 |
-| C16 | 2026-12-17 | 5ca60b5 | 200 |
-| C17 | 2026-12-17 | 5ca60b5 | 200 |
-| C18 | 2026-12-17 | 0d2b462 | 200 |
+| C16 | 2026-12-19 | 0cc5374 | 200 |
+| C17 | 2026-12-19 | 0cc5374 | 200 |
+| C18 | 2026-12-19 | 8fb731e | 200 |
 | C19 | 2026-12-19 | 9a5b648 | 200 |
 | C20 | 2026-12-19 | 9a5b648 | 200 |
 | C21 | 2026-12-15 | 674ca1e | 200 |
-| C22 | 2026-12-17 | 5ca60b5 | 200 |
-| C23 | 2026-12-17 | dfe2c1f | 200 |
-| C24 | 2026-12-17 | dfe2c1f | 200 |
+| C22 | 2026-12-19 | 0cc5374 | 200 |
+| C23 | 2026-12-19 | 0cc5374 | 200 |
+| C24 | 2026-12-19 | 8fb731e | 200 |
 | C25 | 2026-12-19 | 9a5b648 | 200 |
 | C26 | 2026-12-17 | 0d2b462 | 200 |
 | C27 | 2026-12-17 | 3d406b6 | 200 |
 | C28 | 2026-12-19 | 9a5b648 | 200 |
-| C29 | 2026-12-19 (auto part) | 9a5b648 | 200 |
+| C29 | 2026-12-19 | 8fb731e | 200 |
 | W1 | 2026-12-19 | 563f38d | 200 |
 | W2 | 2026-12-19 | 9a5b648 | 200 |
 | W3 | 2026-12-19 | 563f38d | 200 |
 | W4 | 2026-12-19 | 6e9d32d | 200 |
 | W5 | 2026-12-19 | c5cefaf | 200 |
 | W6 | 2026-12-19 | 9a5b648 | 200 |
-| W7 | 2026-12-19 | 563f38d | 200 |
+| W7 | 2026-12-19 | 8fb731e | 200 |
 | W8 | 2026-12-19 | 6e9d32d | 200 |
 | W9 | 2026-12-19 | 58821f5 | 200 |
 | W10 | 2026-12-19 | 3671b70 | 200 |
@@ -113,8 +113,11 @@ pass keeps it.
 
 - **Kept:** B3, B5, V4, A2 to A4, I4, I7, I8, Y1 to Y4 (the plugin outside `cast.c`, the
   same since 2026-12-15); C21 (C20 covers it), C27, W1, W3 to W5, W8 to W10.
-- **To run again** (the app changed with the cast over Wi-Fi): C12 to C18, C22 to C24, C26,
-  the part of C29 with a finger, W7.
+- **Run again on 2026-12-19, all passed** (the app changed with the cast over Wi-Fi): C12 to
+  C14, C16 to C18, C22 to C24, the part of C29 with a finger, W7.
+- **Not run again:** C15, skipped. It keeps its pass of 2026-12-17, from before the cast over
+  Wi-Fi.
+- **Left:** C26, with the release's own build.
 
 ## How to use it
 

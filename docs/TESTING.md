@@ -132,6 +132,8 @@ pass keeps it.
   C30 and C31, then a cast over USB and one over Wi-Fi with `ds4-alt`: the outlines follow the
   size from 10 to 50 %, and the size is still there after `cast stop` and `cast start`. All
   passed.
+- **Again at 196c2d8,** with the profile list dragged by a finger (the same plugin, a new app):
+  `zones_test.py`, C28, C31 and C32, then the list by hand. All passed.
 
 ## How to use it
 

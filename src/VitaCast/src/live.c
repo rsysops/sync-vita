@@ -107,6 +107,15 @@ static int on_config(const struct cast_config *c, int n)
 	return ok;
 }
 
+static void log_stop(void)
+{
+	struct audio_stats as;
+
+	audio_get_stats(&as);
+	log_line("stop; sound since the app started: %u underruns, %u ms made up, %u ms silent",
+		 as.underruns, as.bridged_ms, as.silent_ms);
+}
+
 static int reader(SceSize args, void *argp)
 {
 	unsigned int last_seq = 0, au_fill = 0;
@@ -164,7 +173,7 @@ static int reader(SceSize args, void *argp)
 			audio_ok = on_config((const void *)msg_buf, n);
 			break;
 		case CAST_MSG_STOP:
-			log_line("stop");
+			log_stop();
 			au_fill = 0;
 			waiting_key = 1;
 			skipping = 0;

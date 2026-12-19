@@ -359,6 +359,7 @@ static int live_quit(int menu)
 static void play_live(void)
 {
 	struct vsc_app_stats rep;
+	struct audio_stats as;
 	uint32_t last_shown = 0;
 	int live = 0, ticking = 0, menu = 1;
 	int ret = audio_init();
@@ -436,11 +437,13 @@ static void play_live(void)
 	menu_stop();
 	audio_fini();
 	live_get_stats(&rep);
+	audio_get_stats(&as);
 	link_report(&rep);
 	log_line("live: %u decoded, %u shown, %u hidden, %u dropped, %u errors; sound: "
-		 "%u messages, %u underruns, %u trimmed, %u padded, %u overflows",
+		 "%u messages, %u underruns (%u ms made up, %u ms silent), %u trimmed, "
+		 "%u padded, %u overflows",
 		 rep.decoded, rep.shown, rep.hidden, rep.dropped, rep.errors,
-		 rep.audio_msgs, rep.audio_underruns, rep.audio_trimmed,
+		 rep.audio_msgs, rep.audio_underruns, as.bridged_ms, as.silent_ms, rep.audio_trimmed,
 		 rep.audio_padded, rep.audio_overflows);
 	log_decoder();
 }

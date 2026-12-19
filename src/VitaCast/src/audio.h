@@ -4,15 +4,8 @@
 #include <stdint.h>
 
 /* The PC's sound: 48 kHz stereo signed 16-bit, pushed as it arrives and
- * played through the Vita's main audio port by a thread of its own.
- *
- * The buffer aims at a level, the target: it holds the sound back that
- * long, which both covers the PC's uneven delivery and lines the sound up
- * with the pictures (which come out of the decoder later than they arrive).
- * The PC's sample clock and the Vita's differ a little: when the level
- * drifts off the target, each grain is stretched or squeezed by one sample
- * frame (linear interpolation, 0.4 %) until it is back. When the buffer
- * runs dry, the port gets silence until the target is reached again. */
+ * played through the Vita's main audio port by a thread of its own. How long
+ * it is held back, and what plays when it runs dry: soundbuf.h. */
 
 #define AUDIO_RATE	48000
 #define AUDIO_CHANNELS	2
@@ -20,7 +13,9 @@
 struct audio_stats {
 	uint32_t level_ms;	/* buffered now */
 	uint32_t target_ms;
-	uint32_t underruns;
+	uint32_t underruns;	/* times it ran dry */
+	uint32_t bridged_ms;	/* made-up sound meanwhile */
+	uint32_t silent_ms;	/* silence, once that had faded out */
 	uint32_t trimmed;	/* sample frames dropped */
 	uint32_t padded;	/* sample frames repeated */
 	uint32_t overflows;	/* pushes that didn't fit */

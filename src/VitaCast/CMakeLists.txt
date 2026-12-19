@@ -68,6 +68,7 @@ add_executable(VitaSyncCast
   src/main.c
   src/live.c
   src/audio.c
+  src/soundbuf.c
   src/input.c
   src/video.c
   src/kbd.c

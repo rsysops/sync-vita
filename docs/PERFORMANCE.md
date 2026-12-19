@@ -78,7 +78,12 @@ The PC's part is the sum of three:
 | desktop, Wayland, 4K | 31 ms | 31 to 32 |
 
 On the laptop it depends on how the grabs fall against the screen's refresh, which changes
-with each cast: the label can be 10 ms off there. The transfer is only good
+with each cast: the label can be 10 ms off there.
+
+Checked against the real delay on the laptop (2026-12-19, USB, six casts of the screen, 80
+changes timed in each, the label read six times in each): 87 ms measured there and back, less
+3.5 for the button's way back; 93 on the label. From one cast to the next, the label's average
+was 2 to 8 ms over. A single reading moves more, 77 to 116. The transfer is only good
 to a few ms: the two clocks aren't set to each other, so the fastest picture is taken to
 have had the shortest trip (1 ms by USB, half the best round trip over Wi-Fi).
 

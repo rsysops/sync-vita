@@ -142,7 +142,8 @@ pass keeps it.
   second (the same plugin, a new app): `meter_test.py`, `zones_test.py`, `net_cast_test.py`
   (28 of 28) and C33, then the label recorded for 8 s in a cast over USB (a change every 483
   to 517 ms, the PC's part as in `status`), and `cast measure` on the two PCs. All passed. Not
-  run again: the label next to `loop_latency.py`. Then a cast over Wi-Fi from each of the two
+  run again then: the label next to `loop_latency.py`, done later that day with the `TIMING=1`
+  app: 2 to 8 ms over in six casts. Then a cast over Wi-Fi from each of the two
   PCs, 25 s each: 0 and 1 message lost, 0 decode errors, the label `59|28:6:75` from the
   laptop and `60|39:6:58` from the desktop. With the release's own build (`release.sh` at
   db819d8, the same plugin file), a short cast over USB.

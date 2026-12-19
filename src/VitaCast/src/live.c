@@ -47,8 +47,9 @@ static volatile uint32_t st_dropped, st_audio_msgs;
 /* Signalled when the reader starts and stops skipping pictures for want of
  * a keyframe (live_wait_drop). */
 static SceUID drop_sema = -1;
-static int key_wait;			/* skipping now (reader only, as below) */
-static SceUInt64 key_wait_start;
+#define KEY_WAIT_AGAIN_US	(100 * 1000)	/* the PC reads the count as often */
+static volatile int key_wait;		/* skipping now (written by the reader) */
+static SceUInt64 key_wait_start;	/* reader only, as below */
 static uint32_t key_wait_dropped;	/* st_dropped before the first skip */
 
 static unsigned char *au_slot(uint32_t n)
@@ -338,7 +339,12 @@ int live_wait_drop(unsigned int timeout_us, uint32_t *dropped)
 		sceKernelDelayThread(timeout_us);
 		return 0;
 	}
-	if (sceKernelWaitSema(drop_sema, 1, &timeout) < 0)
+	/* Losses over Wi-Fi come in bursts: the keyframe asked for can be lost
+	 * too, or the report that asks. So as long as pictures are skipped, the
+	 * PC is told again, not only once. */
+	if (key_wait && timeout > KEY_WAIT_AGAIN_US)
+		timeout = KEY_WAIT_AGAIN_US;
+	if (sceKernelWaitSema(drop_sema, 1, &timeout) < 0 && !key_wait)
 		return 0;
 	*dropped = st_dropped;
 	return 1;

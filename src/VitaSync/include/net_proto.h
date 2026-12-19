@@ -32,8 +32,9 @@
  *                 frag_next tells the app of FRAG datagrams lost at the end
  *                 of a burst, which no later piece reveals.
  *   NET_NACK      Vita -> PC: struct net_nack, FRAG numbers to send again.
- *   NET_REPORT    Vita -> PC, every 500 ms and at once when the app starts
- *                 or stops skipping pictures: struct net_report.
+ *   NET_REPORT    Vita -> PC, every 500 ms, at once when the app starts or
+ *                 stops skipping pictures, and every 100 ms while it skips
+ *                 them: struct net_report.
  *   NET_INPUT     Vita -> PC, when the controls change and at least every
  *                 NET_INPUT_KEEP_US: struct net_input. 300 ms without one
  *                 (NET_INPUT_GONE_US) and the PC releases everything.

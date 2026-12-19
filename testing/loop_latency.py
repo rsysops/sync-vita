@@ -125,7 +125,7 @@ class VblankClock:
 
 class Pictures:
     """Moving pictures with the marker, in place of vitactl's WaylandGrab: raw
-    I420 on .video."""
+    I420 on .video, and on .times when each one was handed over."""
 
     def __init__(self, fps, top=0, clock=None, offset=0.0):
         self.fps, self.top, self.state, self.flips = fps, top, False, []
@@ -141,6 +141,8 @@ class Pictures:
             self.frames.append([self.marked(raw[i:i + size], on, top) for on in (False, True)])
         self.video, self.out = os.pipe()
         vitactl.widen_pipe(self.video)
+        self.times, self.times_out = os.pipe()
+        os.set_blocking(self.times_out, False)
         self.ended = False
         threading.Thread(target=self.run, daemon=True).start()
 
@@ -176,6 +178,10 @@ class Pictures:
                 if flip:
                     self.state = self.asked
                 now = time.monotonic()
+                try:
+                    os.write(self.times_out, vitactl.GRAB_TIME.pack(n, time.time()))
+                except BlockingIOError:
+                    pass
                 view = memoryview(self.frames[n % len(self.frames)][self.state])
                 while view:
                     view = view[os.write(self.out, view):]

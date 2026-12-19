@@ -7,6 +7,7 @@
 #include "cast_proto.h"
 #include "draw.h"
 #include "font.h"
+#include "meter.h"
 #include "video.h"
 
 #ifndef APP_VERSION
@@ -385,22 +386,24 @@ void draw_spinner(uint32_t *fb, int pitch, unsigned int ms)
 #define M_HEAD		74		/* above the rows: the title and "Controls" */
 #define M_ROW		32
 #define M_GAP		13		/* the rule between the profiles and the rest */
-#define M_SHOWN		7		/* profiles on screen at once */
+#define M_SHOWN		6		/* profiles on screen at once */
 #define M_NOTE_LINE	22
 #define M_NOTE_LINES	3
 #define M_FOOT		38
-#define M_LARGER	(MENU_W - M_PAD - 18)	/* the size row's arrows: their middles */
+#define M_LARGER	(MENU_W - M_PAD - 18)	/* a row's arrows: their middles */
 #define M_SMALLER	(M_LARGER - 110)
 
 int menu_rows(const struct menu_view *v)
 {
-	return v->count > 0 ? v->count + 2 + !!v->zone_size : 1;
+	return v->count > 0 ? v->count + 3 + !!v->zone_size : 2;
 }
 
 enum menu_kind menu_row_kind(const struct menu_view *v, int row)
 {
 	if (row >= menu_rows(v) - 1)
 		return MENU_QUIT;
+	if (row == menu_rows(v) - 2)
+		return MENU_METER;
 	if (row < v->count)
 		return MENU_PROFILE;
 	return v->zone_size && row == v->count ? MENU_SIZE : MENU_REMEMBER;
@@ -450,7 +453,7 @@ static int menu_row_y(const struct menu_view *v, int row)
 	int first = menu_first(v);
 
 	if (!v->count)
-		return M_HEAD;
+		return M_HEAD + row * M_ROW;
 	if (row >= v->count)
 		return M_HEAD + menu_shown(v) * M_ROW + M_GAP + (row - v->count) * M_ROW;
 	if (row < first || row >= first + menu_shown(v))
@@ -575,30 +578,40 @@ static void text_mid(uint32_t *p, const struct font *f, int x, int y, uint32_t r
 	text(p, MENU_W, f, x - text_width(f, s) / 2, y, rgb, s);
 }
 
+/* A row's value between two arrows, dim at an end. */
+static void menu_choice(uint32_t *p, int base, uint32_t rgb, const char *s, int first, int last)
+{
+	text_mid(p, &font_small, (M_SMALLER + M_LARGER) / 2, base - 1, rgb, s);
+	text_mid(p, &font_body, M_SMALLER, base, first ? C_DIM : rgb, "<");
+	text_mid(p, &font_body, M_LARGER, base, last ? C_DIM : rgb, ">");
+}
+
 static void menu_row(uint32_t *p, const struct menu_view *v, int row)
 {
 	int y = menu_row_y(v, row), base = y + 23;
 	enum menu_kind kind = menu_row_kind(v, row);
 	const char *what = kind == MENU_QUIT ? "Quit the app" :
-			   kind == MENU_REMEMBER ? "Remember for next casts" :
-			   kind == MENU_SIZE ? "Corner size" : v->name[row];
+			   kind == MENU_REMEMBER ? "Remember last profile" :
+			   kind == MENU_SIZE ? "Corner size" :
+			   kind == MENU_METER ? "FPS and latency" : v->name[row];
 	const char *state = "";
-	uint32_t state_rgb = C_DIM;
+	uint32_t state_rgb = C_DIM, rgb = row == v->sel ? C_TITLE : C_TEXT;
 
 	if (y < 0)
 		return;
 	if (row == v->sel)
 		box(p, M_PAD - 8, y, MENU_W - 2 * (M_PAD - 8), M_ROW, M_BAR);
 	if (kind == MENU_SIZE) {
-		uint32_t rgb = row == v->sel ? C_TITLE : C_TEXT;
 		char size[8];
 
 		snprintf(size, sizeof(size), "%d %%", v->zone_size);
-		text_mid(p, &font_small, (M_SMALLER + M_LARGER) / 2, base - 1, rgb, size);
-		text_mid(p, &font_body, M_SMALLER, base,
-			 v->zone_size > CAST_ZONE_MIN ? rgb : C_DIM, "<");
-		text_mid(p, &font_body, M_LARGER, base,
-			 v->zone_size < CAST_ZONE_MAX ? rgb : C_DIM, ">");
+		menu_choice(p, base, rgb, size, v->zone_size <= CAST_ZONE_MIN,
+			    v->zone_size >= CAST_ZONE_MAX);
+	} else if (kind == MENU_METER) {
+		static const char *const modes[METER_MODES] = {"Off", "Short", "Detail"};
+
+		menu_choice(p, base, rgb, modes[v->meter], v->meter == METER_OFF,
+			    v->meter == METER_MODES - 1);
 	} else if (row == v->sel && v->waiting) {
 		state = "...";
 		state_rgb = C_TITLE;
@@ -609,7 +622,7 @@ static void menu_row(uint32_t *p, const struct menu_view *v, int row)
 		state = "in use";
 		state_rgb = C_GOOD;
 	}
-	text_cut(p, MENU_W, &font_body, M_PAD + 4, base, row == v->sel ? C_TITLE : C_TEXT, what,
+	text_cut(p, MENU_W, &font_body, M_PAD + 4, base, rgb, what,
 		 MENU_W - 2 * M_PAD - 80);
 	text_right(p, base - 1, state_rgb, state);
 }
@@ -656,7 +669,8 @@ int draw_menu(uint32_t *p, const struct menu_view *v)
 	}
 
 	y = h - 15;
-	if (menu_row_kind(v, v->sel) == MENU_SIZE) {
+	if (menu_row_kind(v, v->sel) == MENU_SIZE ||
+	    menu_row_kind(v, v->sel) == MENU_METER) {
 		text(p, MENU_W, &font_small, M_PAD + 4, y, 0x9CB8F0, "< >");
 		text(p, MENU_W, &font_small, M_PAD + 14 + text_width(&font_small, "< >"), y, C_DIM,
 		     "change");

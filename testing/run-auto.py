@@ -894,6 +894,15 @@ def t_c30(ctx):
         + (" (WRONG)" if k in bad else "") for k, (t, f, d, s) in got.items())
 
 
+# The app's menu, as draw.c makes it (M_*), without a note under the rows.
+MENU_SHOWN = 6          # profiles on screen at once
+
+
+def menu_top(profiles, size_row):
+    """The panel's top on the Vita's screen."""
+    return (544 - (74 + 32 * min(profiles, MENU_SHOWN) + 13 + (3 + size_row) * 32 + 38)) // 2
+
+
 @test("C28", "The app's menu: the profile from the Vita", app=True, floats=True)
 def t_c28(ctx):
     st = cast_state() or start_cast(ctx, "--test", "--map", ctx["default_map"])
@@ -944,9 +953,8 @@ def t_c28(ctx):
             press("CIRCLE")
             time.sleep(0.8)
             kept = the_map()
-            # A tap on the first row (draw.c's sizes; no scrolling up to 7).
-            shown = min(len(names), 7)
-            top = (544 - (74 + 32 * shown + 13 + (2 + size_row) * 32 + 38)) // 2
+            # A tap on the first row (no scrolling up to MENU_SHOWN).
+            top = menu_top(len(names), size_row)
             vc_ok("cast", "map", names[1])
             open_menu()
             vc_ok("touch", "480", str(top + 74 + 16))
@@ -994,7 +1002,7 @@ def t_c28(ctx):
             os.remove(state_file)
     switch = over["remember"] != remember and back == remember and (
         remember or over["profile"] == names[1])
-    first = tapped == names[0] if len(names) <= 7 else True
+    first = tapped == names[0] if len(names) <= MENU_SHOWN else True
     ok = (picked == names[1] and kept == picked and first and switch and not leaked and short
           and held_ok)
     return (PASS if ok else FAIL), (f"picked {names[1]}: map {picked}, {kept} after closing with "
@@ -1059,11 +1067,10 @@ def t_c31(ctx):
                                 for _, i, d in cap.reports[mark:] if i == hid_events.PAD)
             got["at 35"] = corner(cap)
             got["kept"] = vitactl.map_load(name)["front_size"]
-            # A tap on the row's "<" (draw.c's sizes).
-            shown = min(len(names), 7)
-            rows = 74 + 32 * shown + 13
+            # A tap on the row's "<".
+            row = menu_top(len(names), True) + 74 + 32 * min(len(names), MENU_SHOWN) + 13 + 16
             open_menu()
-            vc_ok("touch", "572", str((544 - (rows + 3 * 32 + 38)) // 2 + rows + 16), "80")
+            vc_ok("touch", "572", str(row), "80")
             time.sleep(1.2)
             got["tapped"] = size()
             press("CIRCLE")
@@ -1101,10 +1108,10 @@ def t_c32(ctx):
             with Floated(), hid_events.Capture() as cap:
                 vc_ok("hold", "START", "SELECT", "1300")
                 time.sleep(0.3)
-                # Six rows up, from the seventh to the first (draw.c's sizes).
-                first = (544 - (74 + 32 * 7 + 13 + 2 * 32 + 38)) // 2 + 74 + 16
+                # Five rows up, from the sixth to the first.
+                first = menu_top(len(names), False) + 74 + 16
                 mark = len(cap.reports)
-                vc_ok("swipe", "480", str(first + 6 * 32), "480", str(first), "500")
+                vc_ok("swipe", "480", str(first + 5 * 32), "480", str(first), "500")
                 time.sleep(1)
                 # A picture of the list, when the video is on (watch start).
                 vc("shot", os.path.join(ctx["dest"], "c32-menu.png"))
@@ -1123,10 +1130,76 @@ def t_c32(ctx):
                 del os.environ["XDG_CONFIG_HOME"]
             else:
                 os.environ["XDG_CONFIG_HOME"] = config
-    want = {"dragged": names[0], "tapped": names[6], "leaked": False}
+    want = {"dragged": names[0], "tapped": names[5], "leaked": False}
     return (PASS if got == want else FAIL), ", ".join(
         f"{k} {v}" + ("" if v == want[k] else f" (WRONG, {want[k]} expected)")
         for k, v in got.items())
+
+
+def label_width(shot):
+    """Pixels across of the label at the top right of a shot, 0 without one:
+    its frame's upper side (meter.c: 8 from the edges; draw.c's M_EDGE)."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", shot, "-vf", "crop=960:1:0:8", "-f",
+                          "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+    n = 0
+    while n < 940 and all(abs(c - want) < 40 for c, want in
+                          zip(raw[(950 - n) * 3:(951 - n) * 3], (0x5C, 0x84, 0xB8))):
+        n += 1
+    return n
+
+
+@test("C33", "Pictures a second and the lag on the Vita's screen", app=True, floats=True)
+def t_c33(ctx):
+    """The label's values from the menu, in shots of a cast of the screen."""
+    st = start_cast(ctx, "--map", ctx["default_map"])
+    if not st:
+        return SKIP, "no cast of the screen"
+    ensure_watch(ctx)
+
+    def label(name):
+        """The top right corner, where the label is, once the menu's shut."""
+        path = os.path.join(ctx["dest"], f"c33-{name}.png")
+        vc_ok("shot", path)
+        return path, label_width(path)
+
+    def menu(*buttons):
+        vc_ok("hold", "START", "SELECT", "1300")
+        time.sleep(0.3)
+        # The menu opens on the first row when the map is no profile; up from
+        # there is "Quit", then the label's row.
+        for b in ("UP", "UP") + buttons + ("CIRCLE",):
+            vc_ok("press", b, "80")
+            time.sleep(0.15)
+        time.sleep(1.5)
+
+    kept = ctx["dest"] + "/c33-overlay.bin"
+    vc("pull", "ux0:data/VitaSyncCast/overlay.bin", kept)
+    was = open(kept, "rb").read()[0] if os.path.exists(kept) else 0
+    got = {}
+    with Floated(), hid_events.Capture() as cap:
+        try:
+            menu("LEFT", "LEFT")
+            mark = len(cap.reports)
+            got["off"] = label("off")[1]
+            menu("RIGHT")
+            got["short"] = label("short")[1]
+            menu("RIGHT")
+            got["detail"] = label("detail")[1]
+            menu("RIGHT")               # the end: it stays
+            got["still detail"] = label("still")[1]
+            menu("CROSS")               # around, to Off
+            got["cross"] = label("cross")[1]
+            pc_ms = (cast_state() or {}).get("pc_delay_ms")
+            leaked = any(hid_events.pad(d)[0] & ~0xC00 for _, i, d in cap.reports[mark:]
+                         if i == hid_events.PAD)
+        finally:
+            vc("press", "CIRCLE")
+            menu(*["LEFT"] * 2 + ["RIGHT"] * was)
+    ok = (not got["off"] and not got["cross"] and 30 < got["short"] < got["detail"]
+          and abs(got["detail"] - got["still detail"]) < 25 and pc_ms and not leaked)
+    return (PASS if ok else FAIL), (
+        "label's width in pixels: " + ", ".join(f"{k} {v}" for k, v in got.items())
+        + f"; the PC's part {pc_ms} ms; reached the PC meanwhile: {leaked}; left at {was}")
 
 
 C29_MAP = """# test C29 (testing/run-auto.py)

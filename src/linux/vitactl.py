@@ -2318,6 +2318,8 @@ CAST_HDR = struct.Struct("<IBBHIIQ")   # magic, type, flags, reserved, seq, len,
 CAST_PIECE = CAST_MSG_MAX - CAST_HDR.size - 512
 CAST_CONFIG = struct.Struct("<HHHHIHH16x")
 MSG_CONFIG, MSG_VIDEO, MSG_AUDIO, MSG_STOP = range(4)
+MSG_PC_DELAY = 7        # u32: PcDelay's, in 0.1 ms
+GRAB_TIME = struct.Struct("<Qd")         # wayland_grab.py: picture number, time.time()
 F_KEYFRAME, F_CONTINUED = 0x01, 0x02
 CAST_W, CAST_H = 960, 544
 AUD = b"\x00\x00\x00\x01\x09"
@@ -3671,6 +3673,83 @@ KEY_SHIFT_S = 0.003
 KEY_SHIFTS = 3          # shifts of 0, 1 and 2 times that, in turn: under a frame's time
 
 
+class PcDelay:
+    """The PC's own part of the picture's lag, for the Vita's label: from the
+    grab of the screen to the send. One line or record says when picture N
+    was grabbed, and the Nth access unit out is that picture (there is one for
+    each: -fps_mode passthrough). On X11 ffmpeg says it (cast_ffmpeg_cmd's
+    times_fd: the pictures' input timestamps, which -copyts leaves on the wall
+    clock), under Wayland wayland_grab.py does."""
+
+    PERIOD_S = 1.0
+    MAX_S = 2.0         # more than that isn't a lag, but a clock that was set
+
+    def __init__(self, fd, records):
+        self.fd, self.records = fd, records
+        os.set_blocking(fd, False)
+        self.buf, self.grabbed = b"", {}
+        self.n = 0              # access units so far
+        self.delays = []
+        self.next_at = None
+        self.ms = self.ms_at = None     # the last period's
+
+    def _read(self):
+        """Picture numbers and the time.time() of their grab (None: an old
+        picture sent again)."""
+        while True:
+            try:
+                chunk = os.read(self.fd, 1 << 16)
+            except BlockingIOError:
+                break
+            if not chunk:
+                break
+            self.buf += chunk
+        if self.records:
+            size = GRAB_TIME.size
+            whole = len(self.buf) // size * size
+            for n, at in GRAB_TIME.iter_unpack(self.buf[:whole]):
+                self.grabbed[n] = at
+            self.buf = self.buf[whole:]
+            return
+        *lines, self.buf = self.buf.split(b"\n")
+        for line in lines:
+            try:
+                n, pts, base = line.split()
+                num, den = base.split(b"/")
+                self.grabbed[int(n)] = int(pts) * int(num) / int(den)
+            except ValueError:
+                pass            # no timestamp
+
+    def sent(self):
+        """The next access unit is about to go. Its picture's time is already
+        there: it's written before the picture is."""
+        self._read()
+        at = self.grabbed.get(self.n)
+        for n in [n for n in self.grabbed if n <= self.n]:
+            del self.grabbed[n]
+        self.n += 1
+        delay = time.time() - at if at else -1
+        if 0 < delay < self.MAX_S:
+            self.delays.append(delay)
+
+    def message(self, now):
+        """Each second, the PC_DELAY message's payload, if there is one."""
+        if self.next_at is None:
+            self.next_at = now + self.PERIOD_S
+        if now < self.next_at:
+            return None
+        self.next_at = now + self.PERIOD_S
+        if not self.delays:
+            return None
+        self.ms = sum(self.delays) / len(self.delays) * 1000
+        self.ms_at = now
+        self.delays = []
+        return struct.pack("<I", round(self.ms * 10))
+
+    def state(self, now):
+        return round(self.ms, 1) if self.ms_at and now - self.ms_at < 3 else None
+
+
 def cast_refresh_cycle(opts):
     """Pictures x264's intra-refresh takes to sweep across the screen, 0 for
     keyframes. Over Wi-Fi only: a lost picture there stopped the cast until
@@ -3718,19 +3797,23 @@ class WaylandGrab:
     pictures of CAST_W x CAST_H on .video, to be read by ffmpeg."""
 
     def __init__(self, fps, log=None):
+        # .times: when each picture was grabbed (GRAB_TIME, for PcDelay). The
+        # grabber doesn't wait if nobody reads it.
         path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wayland_grab.py")
         if not os.path.exists(path):
             raise VitaError(f"casting a Wayland screen needs {path}, which comes with vitactl.py")
         self.video, video_w = os.pipe()
         self.status, status_w = os.pipe()
+        self.times, times_w = os.pipe()
         widen_pipe(self.video)
         self.lines = b""
         self.proc = subprocess.Popen(
             [sys.executable, path, str(fps), str(CAST_W), str(CAST_H), str(video_w),
-             str(status_w), CAST_SCREEN_FILE],
-            stdin=subprocess.DEVNULL, stdout=log, stderr=log, pass_fds=(video_w, status_w))
-        os.close(video_w)
-        os.close(status_w)
+             str(status_w), CAST_SCREEN_FILE, str(times_w)],
+            stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+            pass_fds=(video_w, status_w, times_w))
+        for fd in (video_w, status_w, times_w):
+            os.close(fd)
 
     def read(self, timeout):
         """The next status line as [word, text], None without one yet."""
@@ -3771,7 +3854,7 @@ class WaylandGrab:
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.wait()
-        for fd in (self.video, self.status):
+        for fd in (self.video, self.status, self.times):
             os.close(fd)
 
 
@@ -3794,7 +3877,7 @@ def cast_file_timing(wifi, sound=True, held_ms=0):
 
 
 def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_requests=False,
-                    screen_fd=None, refresh=0, delay_ms=0):
+                    screen_fd=None, refresh=0, delay_ms=0, times_fd=None):
     """ffmpeg reading source (test, a file, or an X11 area 'WxH+X+Y' / None for
     the whole screen) and writing Annex B H.264 with AUDs to stdout. x264 aims
     at bitrate; VAAPI uses constant QP (this PC's Intel driver offers no other
@@ -3807,7 +3890,8 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
     keyframes, but a band of fresh picture that crosses the screen in that
     many pictures, over and over (cast_refresh_cycle). delay_ms: a file's
     picture (or the test's) leaves that much later than its sound
-    (cast_file_timing), after as much black."""
+    (cast_file_timing), after as much black. times_fd (an X11 screen, with
+    key_requests): when each picture was grabbed goes there, for PcDelay."""
     # Four threads for the filters: ffmpeg's own choice, one per core, takes
     # 10 ms longer a picture on 8 cores. Fewer (2 or 3) halve the PC's load
     # and gain 10 ms more, but the pictures leave less evenly and the Vita
@@ -3850,6 +3934,10 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
             cmd += ["-video_size", f"{w}x{h}", "-i", f"{display}+{x},{y}"]
         else:
             cmd += ["-i", display]
+        if times_fd is not None:
+            # Global, and nothing else sees it: the filters number the
+            # pictures again, from 0.
+            cmd.insert(1, "-copyts")
     audio_in = None     # (input index, filter)
     if audio_fd is not None:
         if source == "test":
@@ -3898,6 +3986,9 @@ def cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp=24, audio_fd=None, key_req
                 f"expr:if(gt(abs({shift}-ld(0)),{KEY_SHIFT_S / 2}),st(0,{shift})+10,0)"]
         if encoder != "vaapi":
             cmd += ["-forced-idr", "1"]     # VAAPI makes them IDR by itself
+    if times_fd is not None:
+        cmd += ["-stats_enc_post", f"pipe:{times_fd}",
+                "-stats_enc_post_fmt", "{n} {ptsi} {tbi}"]
     cmd += ["-flush_packets", "1", "-f", "h264", "pipe:1"]
     if audio_in:
         cmd += ["-map", audio_in[0], "-af", audio_in[1], "-ar", str(CAST_RATE),
@@ -4883,9 +4974,18 @@ def cast_run(opts):
             grab.stop()
             print("stopped", flush=True)
             return
+    # The PC's part of the lag, for the Vita's label: of a screen only, and with
+    # an ffmpeg that has a picture out for each one in (6.1 and newer).
+    pc_delay = times_w = None
+    if screen and key_requests:
+        if grab:
+            pc_delay = PcDelay(grab.times, records=True)
+        else:
+            times_r, times_w = os.pipe()
+            pc_delay = PcDelay(times_r, records=False)
     cmd = cast_ffmpeg_cmd(source, fps, bitrate, encoder, qp, None if screen else afd_w,
                           key_requests, grab.video if grab else None, refresh,
-                          opts.get("delay_ms", 0))
+                          opts.get("delay_ms", 0), times_w)
     sound_cmd = cast_sound_cmd(also_local) if screen and opts["sound"] else None
     sound = bool(sound_cmd) or (afd_w is not None and f"pipe:{afd_w}" in cmd)
     if not sound and afd_w is not None:
@@ -4927,7 +5027,11 @@ def cast_run(opts):
                                     stdin=(subprocess.PIPE if key_requests else
                                            subprocess.DEVNULL),
                                     pass_fds=((afd_w,) if sound and not sound_cmd else ()) +
-                                    ((grab.video,) if grab else ()))
+                                    ((grab.video,) if grab else ()) +
+                                    ((times_w,) if times_w is not None else ()))
+            if times_w is not None:
+                os.close(times_w)
+                times_w = None
             if sound_cmd:
                 sound_proc = subprocess.Popen(sound_cmd, stdout=afd_w, stderr=flog,
                                               stdin=subprocess.DEVNULL)
@@ -4959,6 +5063,8 @@ def cast_run(opts):
 
             def send_au(au):
                 nonlocal aus, keys, sent_bytes, lost_at
+                if pc_delay:
+                    pc_delay.sent()
                 if drop_req and lost_at is None and not is_keyframe(au):
                     drop_req.pop()
                     if not marks:       # else no keyframe to wait for
@@ -5024,6 +5130,9 @@ def cast_run(opts):
                         if buf.startswith(AUD):
                             send_au(bytes(buf))
                         buf.clear()
+                    delay = pc_delay.message(now) if pc_delay else None
+                    if delay:
+                        c.send_msg(MSG_PC_DELAY, delay)
                     if map_req:
                         map_req.clear()
                         try:
@@ -5075,7 +5184,8 @@ def cast_run(opts):
                                    "also_local": sound and also_local, "elapsed": now - t0,
                                    "map": cur_map, "versions": versions,
                                    "ds4": ds4.state(), "key_requests": asker.state(),
-                                   "lost_ms": lost_ms})
+                                   "lost_ms": lost_ms,
+                                   "pc_delay_ms": pc_delay.state(now) if pc_delay else None})
                         tmp = state_file("cast.json.tmp")
                         with open(tmp, "w") as f:
                             json.dump(st, f)
@@ -5098,7 +5208,7 @@ def cast_run(opts):
                     p.kill()
         if grab:
             grab.stop()
-        for fd in (afd_r, afd_w):
+        for fd in (afd_r, afd_w, times_w, pc_delay.fd if pc_delay and not grab else None):
             if fd is not None:
                 os.close(fd)
         try:
@@ -5470,6 +5580,8 @@ def print_cast_state():
           (f" (last 0x{a['last_error'] & 0xFFFFFFFF:08X})" if a['errors'] else "") +
           f", decode avg {a['decode_avg_us'] / 1000:.1f} ms max {a['decode_max_us'] / 1000:.1f} ms"
           f", {a['au_queued']} waiting")
+    if st.get("pc_delay_ms") is not None:
+        print(f"        PC: {st['pc_delay_ms']:.0f} ms from the grab of the screen to the send")
     if st.get("sound"):
         origin = ("from the PC's output, also playing there; " if st.get("also_local") else
                   "from the PSVita output; " if st.get("sink") else "")

@@ -74,6 +74,7 @@ add_executable(VitaSyncCast
   src/kbd.c
   src/menu.c
   src/zones.c
+  src/meter.c
   src/screen.c
   src/draw.c
   src/font_data.c

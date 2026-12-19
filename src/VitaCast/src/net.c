@@ -41,6 +41,7 @@ static void *rx_mem;
 static size_t rx_size;
 static int restart_pending;		/* a new session: the next message says so */
 static int wheel_fine;
+static volatile uint32_t best_rtt;	/* of the session, us; 0: none yet */
 static uint32_t report_pkt, input_seq, nack_pkt;
 static int wifi_on;
 static char wifi_ip[16];
@@ -188,6 +189,7 @@ static void on_events(int ev, uint64_t now)
 			netrx_init(&rx, rx_mem, rx_size);
 		report_pkt = input_seq = nack_pkt = 0;
 		wheel_fine = 0;
+		best_rtt = 0;
 		restart_pending = 1;
 		peer_text(sec.cur.peer, who, sizeof(who));
 		log_line("Wi-Fi: session %08X from %s", (unsigned int)sec.cur.id, who);
@@ -263,8 +265,14 @@ static void on_datagram(const uint8_t *d, int len, const SceNetSockaddrIn *from,
 
 		memcpy(&st, d + NET_HDR_SIZE, sizeof(st));
 		netrx_sent_up_to(&rx, st.frag_next, now);
-		if (st.echo_vita_us && st.echo_vita_us <= now && now - st.echo_vita_us < 1000000)
-			netrx_set_rtt(&rx, (uint32_t)(now - st.echo_vita_us));
+		if (st.echo_vita_us && st.echo_vita_us <= now &&
+		    now - st.echo_vita_us < 1000000) {
+			uint32_t rtt = (uint32_t)(now - st.echo_vita_us);
+
+			netrx_set_rtt(&rx, rtt);
+			if (rtt && (!best_rtt || rtt < best_rtt))
+				best_rtt = rtt;
+		}
 		wheel_fine = !!(st.flags & NET_PC_WHEEL_FINE);
 		sceKernelSignalSema(msg_sema, 1);
 	}
@@ -695,6 +703,11 @@ void net_input(struct net_input *in)
 		send_session(NET_INPUT, in->seq, in, sizeof(*in));
 	}
 	give();
+}
+
+unsigned int net_best_rtt_us(void)
+{
+	return best_rtt;
 }
 
 int net_wheel_fine(void)

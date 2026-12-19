@@ -58,6 +58,10 @@ void video_draw(void (*paint)(uint32_t *fb, int pitch, void *arg), void *arg);
  * memory). NULL: nothing does. Set before the first picture. */
 void video_set_overlay(void (*paint)(uint32_t *fb, int pitch));
 
+/* Times the vblanks from now on, for meter.h: before, a picture is taken to
+ * wait half a refresh. */
+void video_time_vblanks(void);
+
 /* Fills the screen with one colour (0xAABBGGRR). */
 void video_fill(uint32_t abgr);
 

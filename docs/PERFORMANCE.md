@@ -52,6 +52,26 @@ to 960x544 before them. The time there and back also includes a button's signal 
 - **Sound** comes 2 to 42 ms after the picture.
 - **A button** pressed on the Vita reaches the PC in about 12 ms.
 
+### The label on the Vita
+
+The app's menu can show the frames a second and the delay over the picture (**FPS and
+latency**), each second, averaged over it:
+
+| part | from | to |
+|---|---|---|
+| PC | the grab of the screen | the encoded picture leaves |
+| Transfer | there | the whole picture is in the app |
+| Vita | there | the display's refresh that shows it |
+
+It reads **lower than the real delay**. It can't see what happens before the grab: the
+desktop drawing its picture, then the wait for the next grab. On the laptop (X11, 1080p)
+that's about 25 ms: 68 to 83 ms on the label, 100 there and back (2026-12-19, capturing the
+Vita's screen meanwhile). With pictures made by the test, which skip that, 62 to 71 against
+71. Under Wayland, the desktop's own copy of the screen comes before the grab too; an
+earlier test puts that at about 30 ms at 4K. The transfer is only good
+to a few ms: the two clocks aren't set to each other, so the fastest picture is taken to
+have had the shortest trip (1 ms by USB, half the best round trip over Wi-Fi).
+
 ### Over Wi-Fi
 
 Wi-Fi adds **about 16 ms**, one refresh of the screen. Measured on 2026-12-19 on the

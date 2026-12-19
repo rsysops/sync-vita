@@ -8,6 +8,7 @@
 #include "live.h"
 #include "log.h"
 #include "menu.h"
+#include "meter.h"
 #include "screen.h"
 #include "timing.h"
 #include "video.h"
@@ -120,6 +121,7 @@ static int reader(SceSize args, void *argp)
 {
 	unsigned int last_seq = 0, au_fill = 0;
 	int have_seq = 0, waiting_key = 1, skipping = 0, audio_ok = 1;
+	int fresh = 1;		/* the next picture is a stream's first */
 
 	(void)args;
 	(void)argp;
@@ -151,6 +153,7 @@ static int reader(SceSize args, void *argp)
 			waiting_key = 1;
 			au_fill = 0;
 			skipping = 0;
+			fresh = 1;
 		}
 		/* Over Wi-Fi the link knows what the missing messages were: a
 		 * lost sound or map doesn't make the pictures wait for a
@@ -179,6 +182,7 @@ static int reader(SceSize args, void *argp)
 			skipping = 0;
 			have_seq = 0;
 			key_wait = 0;	/* the next cast starts with a keyframe */
+			fresh = 1;
 			audio_flush();
 			if (au_tail - au_head < AU_SLOTS)
 				au_commit(0);
@@ -220,6 +224,9 @@ static int reader(SceSize args, void *argp)
 			if (!skipping) {
 				waiting_key = 0;
 				end_key_wait();
+				meter_arrived(au_tail % AU_SLOTS, info.pts_us, now_us(),
+					      link_trip_us(), fresh);
+				fresh = 0;
 				au_commit(au_fill);
 			}
 			au_fill = 0;
@@ -233,6 +240,10 @@ static int reader(SceSize args, void *argp)
 			break;
 		case CAST_MSG_PROFILES:
 			menu_set_profiles((const void *)msg_buf, (unsigned int)n);
+			break;
+		case CAST_MSG_PC_DELAY:
+			if (n >= (int)sizeof(struct cast_pc_delay))
+				meter_pc_delay(((const struct cast_pc_delay *)msg_buf)->tenth_ms);
 			break;
 		default:
 			break;
@@ -276,6 +287,7 @@ static int decoder(SceSize args, void *argp)
 		streaming = 1;
 		waiting = au_tail - au_head - 1;
 		timing_taken(au_head % AU_SLOTS, pts, waiting);
+		meter_taken(au_head % AU_SLOTS, pts);
 		r = video_decode(au_slot(au_head), len, pts++, waiting <= LAG_MAX);
 		__sync_synchronize();
 		au_head++;	/* the slot is free once decoded */

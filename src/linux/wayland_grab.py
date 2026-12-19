@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Grabs a Wayland desktop's screen for `vitactl.py cast start`, which starts it.
 
-wayland_grab.py FPS WIDTH HEIGHT VIDEO_FD STATUS_FD TOKEN_FILE
+wayland_grab.py FPS WIDTH HEIGHT VIDEO_FD STATUS_FD TOKEN_FILE [TIMES_FD]
 
 Asks the desktop for a screen (the ScreenCast portal), reads it from PipeWire
 with GStreamer, scales it to fit WIDTHxHEIGHT with bars, and writes raw I420
 pictures to VIDEO_FD, FPS a second. The approval is remembered in TOKEN_FILE:
 without it, the desktop asks which screen to share.
+
+On TIMES_FD, for each picture written, its number from 0 (u64) and when the
+desktop gave it (time.time(), a double; 0: the last one, sent again).
 
 On STATUS_FD, one line each:
   asking          the desktop waits for the user's choice
@@ -19,6 +22,7 @@ Apart from vitactl.py, which only needs Python's own modules: this needs gi
 """
 import os
 import signal
+import struct
 import sys
 import threading
 import time
@@ -157,6 +161,34 @@ def write_token(path, token):
     os.replace(tmp, path)
 
 
+class Times:
+    """What TIMES_FD gets. A full pipe (nobody reads it) is left alone."""
+
+    def __init__(self, fd, pipeline):
+        self.fd, self.pipeline, self.n = fd, pipeline, 0
+        if fd is not None:
+            os.set_blocking(fd, False)
+
+    def grabbed(self, sample):
+        """When the desktop gave this picture: PipeWire stamps it, and the
+        scaling comes after."""
+        now = time.time()
+        clock, pts = self.pipeline.get_clock(), sample.get_buffer().pts
+        if clock:
+            age = (clock.get_time() - self.pipeline.get_base_time() - pts) / 1e9
+            if 0 <= age < 0.5:
+                return now - age
+        return now
+
+    def wrote(self, at):
+        if self.fd is not None:
+            try:
+                os.write(self.fd, struct.pack("<Qd", self.n, at))
+            except OSError:
+                pass
+        self.n += 1
+
+
 def picture(sample):
     buf = sample.get_buffer()
     return buf.extract_dup(0, buf.get_size())
@@ -168,23 +200,27 @@ def write_all(fd, data):
         view = view[os.write(fd, view):]
 
 
-def feed(sink, second, last, fps, fd, stop, failed):
+def feed(sink, second, last, fps, fd, stop, failed, times):
     """Passes each new picture on as it comes, at most fps a second, and
     repeats the last one when none comes: a still screen may send nothing,
     and the cast needs a steady rate."""
     period = 1 / fps
     slack = period / 2
     due = time.monotonic()
+    at = 0.0            # when the picture to write was grabbed; 0 once it's written
     try:
+        times.wrote(at)
         write_all(fd, last)
         while not stop:
             wait = max(0.0, due + slack - time.monotonic())
             sample = sink.try_pull_sample(int(wait * second))
             now = time.monotonic()
             if sample:
-                last = picture(sample)
+                last, at = picture(sample), times.grabbed(sample)
                 if now < due - slack:
                     continue        # too early: kept, in case nothing newer comes
+            times.wrote(at)
+            at = 0.0
             write_all(fd, last)
             due = max(due + period, now + slack)
     except OSError:
@@ -195,6 +231,7 @@ def feed(sink, second, last, fps, fd, stop, failed):
 def main():
     fps, width, height, video_fd, status_fd = (int(a) for a in sys.argv[1:6])
     token_file = sys.argv[6]
+    times_fd = int(sys.argv[7]) if len(sys.argv) > 7 else None
     status = Status(status_fd)
     stop = []
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -245,7 +282,7 @@ def main():
         status.say("ready", f"{about.get_int('width')[1]}x{about.get_int('height')[1]} {name}")
         feeder = threading.Thread(target=feed, daemon=True,
                                   args=(sink, Gst.SECOND, picture(first), fps, video_fd,
-                                        stop, failed))
+                                        stop, failed, Times(times_fd, pipeline)))
         feeder.start()
         context = GLib.MainContext.default()
         while not stop and not failed:

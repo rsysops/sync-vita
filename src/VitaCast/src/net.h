@@ -53,6 +53,9 @@ void net_set_busy(int busy);
 void net_report(struct net_report *r);
 void net_input(struct net_input *in);
 
+/* The session's shortest round trip so far, in us; 0: none yet. */
+unsigned int net_best_rtt_us(void);
+
 /* The PC takes the wheel in 1/120 notch (its last PC_STATE). */
 int net_wheel_fine(void);
 

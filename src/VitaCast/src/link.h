@@ -19,6 +19,10 @@ enum link_src { LINK_NONE, LINK_USB, LINK_WIFI };
 /* Which holds the stream now. */
 int link_holder(void);
 
+/* The shortest trip from the PC to here over that link, in us: half the best
+ * round trip of the Wi-Fi session, or about what a picture takes by USB. */
+unsigned int link_trip_us(void);
+
 /* As vsc_next (info->type untouched when nothing came; the reader thread
  * only), and what was lost before it (gap). */
 int link_next(struct vsc_info *info, void *buf, unsigned int max, unsigned int timeout_us,

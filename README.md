@@ -277,11 +277,18 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   Or from the Vita, while casting: hold START + SELECT for 1 s. The app's
   menu lists the profiles; ↑ and ↓ move, × picks one, ○ closes (or tap; a
   long list scrolls with the finger). The picture goes on behind it, and the
-  PC gets none of the controls meanwhile. Turn on **Remember for next
-  casts** there to start the next casts with the profile in use: each later
+  PC gets none of the controls meanwhile. Turn on **Remember last
+  profile** there to start the next casts with the profile in use: each later
   change, from the menu or with `cast map PROFILE`, replaces it.
   `cast start --map` still wins, for that cast only. The menu needs the
   plugin, the app and `vitactl.py` of 2.0.0 (cast protocol 9).
+
+  **FPS and latency**, in the same menu, shows a label at the top right of the
+  picture; the Vita keeps the choice. **Short** is the frames shown a second on
+  the Vita, then the delay in ms: `60|105`. **Detail** splits the delay into the
+  PC's part, the transfer and the Vita's: `60|40:5:60`. `>` or `?` means that
+  the PC's part isn't known: a file or the test pattern is cast, or ffmpeg is
+  older than 6.1. [What it doesn't count](docs/PERFORMANCE.md#the-label-on-the-vita).
 
   Key names are Linux's (`KEY_ESC`, `KEY_LEFTALT+KEY_TAB`), so they name
   places on a **US keyboard**: on AZERTY, `KEY_Q` types "a". Esc, Enter, Tab,
@@ -595,7 +602,8 @@ Open problems are listed in [TODO.md](TODO.md).
   `src/VitaSync/include/net_proto.h`.
 - `testing/net_proto_test.py`, `net_sec_test.py` and `net_cast_test.py` test the
   cast over Wi-Fi on the PC alone, with a made-up Vita; `soundbuf_test.py`, the app's
-  sound player; `zones_test.py`, the front screen's corners.
+  sound player; `zones_test.py`, the front screen's corners and the app's menu;
+  `meter_test.py`, its FPS and latency label.
 - `src/VitaCast/`: the VitaSync Cast app (`./build-cast.sh`, same Docker
   image): reader, decoder, sound and controls threads.
 - [docs/TESTING.md](docs/TESTING.md): the tests to run on a real Vita

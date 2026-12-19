@@ -44,6 +44,7 @@
 #include "live.h"
 #include "log.h"
 #include "menu.h"
+#include "meter.h"
 #include "net.h"
 #include "netprobe.h"
 #include "screen.h"
@@ -53,6 +54,7 @@
 #define DATA_DIR	"ux0:data/VitaSyncCast"
 #define TEST_FILE	DATA_DIR "/test.h264"
 #define LOG_FILE	DATA_DIR "/log.txt"
+#define METER_FILE	DATA_DIR "/overlay.bin"
 #define REF_FRAMES	1
 #define QUIT_HOLD_US	(1000 * 1000)
 #define REPORT_US	(500 * 1000)
@@ -356,10 +358,50 @@ static int live_quit(int menu)
 	return quit_requested();
 }
 
-/* Over each picture: the front screen's zones, then the menu. */
+/* The menu's "FPS and latency", kept from one start to the next: one byte.
+ * Main thread: the memory card can keep a write waiting. */
+static int meter_kept;
+
+static void meter_load(void)
+{
+	uint8_t mode = METER_OFF;
+	SceUID fd = sceIoOpen(METER_FILE, SCE_O_RDONLY, 0);
+
+	if (fd >= 0) {
+		if (sceIoRead(fd, &mode, 1) != 1)
+			mode = METER_OFF;
+		sceIoClose(fd);
+	}
+	menu_set_meter(mode);
+	meter_kept = menu_meter();
+	if (meter_kept)
+		video_time_vblanks();
+}
+
+static void meter_keep(void)
+{
+	uint8_t mode = (uint8_t)menu_meter();
+	SceUID fd;
+	int ret;
+
+	if (mode == meter_kept)
+		return;
+	meter_kept = mode;
+	if (mode)
+		video_time_vblanks();
+	fd = sceIoOpen(METER_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0666);
+	ret = fd < 0 ? fd : sceIoWrite(fd, &mode, 1);
+	if (fd >= 0)
+		sceIoClose(fd);
+	if (ret != 1)
+		log_line("label: not kept for the next start: 0x%08X", ret);
+}
+
+/* Over each picture: the front screen's zones, the label, then the menu. */
 static void paint_over(uint32_t *fb, int pitch)
 {
 	input_paint_zones(fb, pitch);
+	meter_paint(fb, pitch, menu_meter());
 	menu_paint(fb, pitch);
 }
 
@@ -378,6 +420,7 @@ static void play_live(void)
 		log_line("no menu: menu_start = 0x%08X", ret);
 		menu = 0;
 	}
+	meter_load();
 	video_set_overlay(paint_over);
 	/* Before the reader, which takes from both (link.h). Without it,
 	 * the cast comes over USB only. */
@@ -400,6 +443,7 @@ static void play_live(void)
 	if (ret < 0)
 		log_line("no keyboard: kbd_start = 0x%08X", ret);
 	while (!live_quit(menu)) {
+		meter_keep();
 		live_get_stats(&rep);
 		link_report(&rep);
 		/* Pictures shown since the last report, or the keyboard open
@@ -440,6 +484,7 @@ static void play_live(void)
 	input_stop();
 	live_stop();
 	net_stop();
+	meter_keep();
 	menu_stop();
 	audio_fini();
 	live_get_stats(&rep);

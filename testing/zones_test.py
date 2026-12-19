@@ -203,13 +203,14 @@ class View(ctypes.Structure):
     """struct menu_view"""
     _fields_ = [("count", ctypes.c_int), ("name", ctypes.c_char * 32 * 32),
                 ("current", ctypes.c_int), ("remember", ctypes.c_int),
-                ("zone_size", ctypes.c_int), ("sel", ctypes.c_int), ("first", ctypes.c_int),
+                ("zone_size", ctypes.c_int), ("meter", ctypes.c_int),
+                ("sel", ctypes.c_int), ("first", ctypes.c_int),
                 ("waiting", ctypes.c_int), ("note", ctypes.c_char * 124),
                 ("note_bad", ctypes.c_int)]
 
 
 MENU_W, MENU_H_MAX, MENU_X = 480, 520, 240
-PROFILE, SIZE, REMEMBER, QUIT = range(4)
+PROFILE, SIZE, REMEMBER, METER, QUIT = range(5)
 
 
 def view(names, size, sel=0, note=b""):
@@ -230,9 +231,9 @@ def draw(lib, v):
 def case_menu_rows(lib):
     kinds = lambda v: [lib.menu_row_kind(ctypes.byref(v), i)
                        for i in range(lib.menu_rows(ctypes.byref(v)))]
-    assert kinds(view([b"a", b"b"], 25)) == [PROFILE, PROFILE, SIZE, REMEMBER, QUIT]
-    assert kinds(view([b"a", b"b"], 0)) == [PROFILE, PROFILE, REMEMBER, QUIT]
-    assert kinds(view([], 0)) == [QUIT]
+    assert kinds(view([b"a", b"b"], 25)) == [PROFILE, PROFILE, SIZE, REMEMBER, METER, QUIT]
+    assert kinds(view([b"a", b"b"], 0)) == [PROFILE, PROFILE, REMEMBER, METER, QUIT]
+    assert kinds(view([], 0)) == [METER, QUIT]
     tallest = view([b"profile%d" % i for i in range(20)], 25, 20, b"word " * 24)
     assert draw(lib, tallest)[1] <= MENU_H_MAX, "the panel's memory"
 
@@ -243,8 +244,8 @@ def case_menu_touch(lib):
     raw, h = draw(lib, v)
     top = (H - h) // 2
     rows = [lib.menu_row_at(ctypes.byref(v), 300, top + 74 + 32 * 2 + 13 + 16 + 32 * i)
-            for i in range(3)]
-    assert rows == [2, 3, 4], rows
+            for i in range(4)]
+    assert rows == [2, 3, 4, 5], rows
     other = draw(lib, view([b"a", b"b"], 0, 2))[0]
     base = (74 + 32 * 2 + 13) * MENU_W * 4
     # The ink of "<", of the size and of ">", by columns, on the row's bar.
@@ -261,6 +262,17 @@ def case_menu_touch(lib):
     hits = [lib.menu_arrow_at(MENU_X + (p[0] + p[-1]) // 2) for p in parts]
     assert hits == [-1, 0, 1], (hits, [(p[0], p[-1]) for p in parts])
     assert raw != other
+    # The label's row: each value is drawn, and no profile is no reason not to.
+    looks = set()
+    for mode in range(3):
+        v = view([b"a", b"b"], 25, 4)
+        v.meter = mode
+        looks.add(draw(lib, v)[0])
+    assert len(looks) == 3
+    v = view([], 0)
+    top = (H - draw(lib, v)[1]) // 2
+    rows = [lib.menu_row_at(ctypes.byref(v), 300, top + 74 + 16 + 32 * i) for i in range(2)]
+    assert rows == [0, 1], rows
 
 
 def case_menu_drag(lib):
@@ -274,25 +286,25 @@ def case_menu_drag(lib):
     assert dragged(0, 0, -15) == (0, 0, 0), "under half a row: still a tap"
     assert dragged(0, 0, -16) == (1, 1, 1), "half a row, the bar kept on screen"
     assert dragged(0, 0, -6 * 32) == (1, 6, 6)
-    assert dragged(12, 6, 3 * 32) == (1, 3, 9), "down: the bar on the last one shown"
+    assert dragged(12, 6, 3 * 32) == (1, 3, 8), "down: the bar on the last one shown"
     assert dragged(8, 6, 32) == (1, 5, 8), "the bar stays if it can"
-    assert dragged(0, 0, -900) == (1, 13, 13), "not past the end"
-    assert dragged(19, 13, 900) == (1, 0, 6), "nor the start"
+    assert dragged(0, 0, -900) == (1, 14, 14), "not past the end"
+    assert dragged(19, 14, 900) == (1, 0, 5), "nor the start"
     assert dragged(21, 0, -64) == (1, 2, 21), "the bar below the list doesn't move"
-    assert dragged(0, 0, -100, names[:7]) == (0, 0, 0), "they all fit"
-    assert dragged(3, 13, 0, names[:8]) == (0, 1, 3), "a list that got shorter"
+    assert dragged(0, 0, -100, names[:6]) == (0, 0, 0), "they all fit"
+    assert dragged(3, 14, 0, names[:7]) == (0, 1, 3), "a list that got shorter"
 
     # Every row where it is drawn, and the bar in the middle with the D-pad.
     v = view(names, 0, 0)
     top = (H - draw(lib, v)[1]) // 2
     shown = lambda: [lib.menu_row_at(ctypes.byref(v), 480, top + 74 + 16 + 32 * i)
-                     for i in range(7)]
-    assert shown() == list(range(7)), shown()
+                     for i in range(6)]
+    assert shown() == list(range(6)), shown()
     before = draw(lib, v)[0]
     lib.menu_drag(ctypes.byref(v), 0, -6 * 32)
-    assert shown() == list(range(6, 13)), shown()
+    assert shown() == list(range(6, 12)), shown()
     assert draw(lib, v)[0] != before
-    for sel, first in ((0, 0), (3, 0), (4, 1), (10, 7), (16, 13), (19, 13), (21, 13)):
+    for sel, first in ((0, 0), (3, 0), (4, 1), (10, 7), (16, 13), (17, 14), (19, 14), (21, 14)):
         v.sel = sel
         lib.menu_show_bar(ctypes.byref(v))
         assert v.first == first, (sel, v.first)

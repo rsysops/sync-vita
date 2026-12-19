@@ -5,6 +5,8 @@
 #include <psp2/sysmodule.h>
 #include <psp2/videodec.h>
 #include <string.h>
+#include "log.h"
+#include "meter.h"
 #include "timing.h"
 #include "video.h"
 
@@ -15,6 +17,7 @@
 
 #define EARLY_MAX	30	/* pictures: half a second */
 #define EARLY_US	3000	/* a shorter wait isn't early */
+#define VBLANK_US	16683	/* 59.94 Hz */
 
 static SceUID fb_uid[NUM_FB] = {-1, -1, -1, -1};
 static void *fb[NUM_FB];
@@ -41,6 +44,42 @@ int module_load_result;
 static struct video_stats stats;
 static unsigned int since_drain;	/* pictures out since the last try */
 static void (*overlay)(uint32_t *fb, int pitch);	/* over each picture */
+
+/* When the display last started a vblank, low 32 bits of the process time: a
+ * 64-bit value isn't written at once. */
+static volatile uint32_t vblank_at;
+static volatile int vblank_known;
+static SceUID vblank_thread = -1;
+
+static int vblank_main(SceSize args, void *argp)
+{
+	(void)args;
+	(void)argp;
+	for (;;) {		/* the app's exit ends it */
+		sceDisplayWaitVblankStart();
+		vblank_at = (uint32_t)now_us();
+		vblank_known = 1;
+	}
+	return 0;
+}
+
+void video_time_vblanks(void)
+{
+	if (vblank_thread >= 0)
+		return;
+	/* Above every other thread: it only notes the time. */
+	vblank_thread = sceKernelCreateThread("vsc_refresh", vblank_main, 64, 0x1000, 0, 0, NULL);
+	if (vblank_thread >= 0)
+		sceKernelStartThread(vblank_thread, 0, NULL);
+}
+
+/* The vblank that shows what was set at now. */
+static uint64_t next_vblank(uint64_t now)
+{
+	if (!vblank_known)
+		return now + VBLANK_US / 2;
+	return now + VBLANK_US - ((uint32_t)now - vblank_at) % VBLANK_US;
+}
 
 static SceUID alloc(const char *name, SceKernelMemBlockType type,
 		    unsigned int size, unsigned int align, void **base)
@@ -137,6 +176,7 @@ static void show_picture(uint64_t pts)
 {
 	static unsigned int early;	/* pictures in a row that waited */
 	unsigned int waited = 0;
+	uint64_t now;
 
 	if (overlay)
 		overlay(fb[fb_next], FB_PITCH);
@@ -150,6 +190,8 @@ static void show_picture(uint64_t pts)
 		stats.shown++;
 	}
 	show(fb_next);
+	now = now_us();
+	meter_shown(pts, now, next_vblank(now), replaced);
 	timing_shown(pts, replaced, waited, fb[shown_idx], FB_PITCH);
 }
 

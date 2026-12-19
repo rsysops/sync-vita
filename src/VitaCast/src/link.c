@@ -4,6 +4,7 @@
 #include "log.h"
 
 #define USB_SLICE_US	(10 * 1000)	/* nobody holds: USB's turn, then Wi-Fi's */
+#define USB_TRIP_US	1000
 #define TOUCHPAD_ON_US	(100 * 1000)	/* the touchpad is the app's while it's fed */
 
 static volatile int holder = LINK_NONE;
@@ -29,6 +30,13 @@ static SceUInt64 touchpad_at;
 int link_holder(void)
 {
 	return holder;
+}
+
+unsigned int link_trip_us(void)
+{
+	unsigned int rtt = holder == LINK_WIFI ? net_best_rtt_us() : 0;
+
+	return rtt ? rtt / 2 : USB_TRIP_US;
 }
 
 static void hold(int src)

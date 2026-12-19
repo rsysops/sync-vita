@@ -9,6 +9,7 @@
 #include "link.h"
 #include "log.h"
 #include "menu.h"
+#include "meter.h"
 
 #define QUIT_HOLD_US	(1000 * 1000)
 #define REPEAT_FIRST_US	(400 * 1000)	/* an arrow held: the first repeat */
@@ -100,6 +101,19 @@ int menu_on_size(void)
 	return on;
 }
 
+void menu_set_meter(int mode)
+{
+	take();
+	view.meter = mode > METER_OFF && mode < METER_MODES ? mode : METER_OFF;
+	view_gen++;
+	give();
+}
+
+int menu_meter(void)
+{
+	return view.meter;
+}
+
 int menu_quit_chosen(void)
 {
 	return quit;
@@ -126,8 +140,10 @@ static void keep_bar(enum menu_kind was)
 
 	if (was == MENU_QUIT)
 		view.sel = last;
-	else if (was != MENU_PROFILE && last)	/* above "quit": "remember", then the size */
-		view.sel = was == MENU_SIZE && view.zone_size ? last - 2 : last - 1;
+	else if (was == MENU_METER || (was != MENU_PROFILE && !view.count))
+		view.sel = last - 1;
+	else if (was != MENU_PROFILE)	/* above those: "remember", then the size */
+		view.sel = was == MENU_SIZE && view.zone_size ? last - 3 : last - 2;
 	else if (view.sel > view.count - 1)
 		view.sel = view.count ? view.count - 1 : 0;
 }
@@ -255,7 +271,25 @@ static void send_choice(unsigned int choice, enum menu_kind kind)
 	log_line("menu: choice 0x%02X, number %d", choice, seq);
 }
 
-/* The row's action: profiles, remember, quit (draw.h). */
+/* The label's mode: the next one, or the one before. Around the end only if
+ * wrap. */
+static void step_meter(int by, int wrap)
+{
+	int mode;
+
+	take();
+	mode = view.meter + by;
+	if (wrap)
+		mode = (mode + METER_MODES) % METER_MODES;
+	if (mode >= METER_OFF && mode < METER_MODES) {
+		view.meter = mode;
+		view_gen++;
+	}
+	give();
+	log_line("menu: label %d", view.meter);
+}
+
+/* The row's action: profiles, remember, the label, quit (draw.h). */
 static void choose(int row)
 {
 	enum menu_kind kind;
@@ -267,6 +301,11 @@ static void choose(int row)
 	if (kind == MENU_QUIT) {
 		give();
 		do_quit("chosen");
+		return;
+	}
+	if (kind == MENU_METER) {
+		give();
+		step_meter(1, 1);
 		return;
 	}
 	if (!pending_seq && row >= 0 && kind != MENU_SIZE)
@@ -298,6 +337,16 @@ static void resize(int by)
 	give();
 }
 
+static enum menu_kind row_kind(int row)
+{
+	enum menu_kind kind;
+
+	take();
+	kind = menu_row_kind(&view, row);
+	give();
+	return kind;
+}
+
 static void move(int by)
 {
 	int rows;
@@ -315,8 +364,28 @@ static void arrow(unsigned int b)
 {
 	if (b & (SCE_CTRL_UP | SCE_CTRL_DOWN))
 		move(b & SCE_CTRL_UP ? -1 : 1);
+	else if (row_kind(view.sel) == MENU_METER)
+		step_meter(b & SCE_CTRL_LEFT ? -1 : 1, 0);
 	else
 		resize(b & SCE_CTRL_LEFT ? -1 : 1);
+}
+
+/* A tap on a row: its arrows, or the row itself. */
+static void tap(int row, int x)
+{
+	int by = menu_arrow_at(x);
+
+	if (by && row_kind(row) == MENU_METER) {
+		take();
+		view.sel = row;
+		view_gen++;
+		give();
+		step_meter(by, 0);
+		return;
+	}
+	choose(row);		/* the size row: only the bar moves */
+	if (by)
+		resize(by);
 }
 
 /* The finger, now at y, came down on a profile: the list follows it (with
@@ -364,11 +433,8 @@ static void touch_tick(void)
 	} else if (touch_was && !dragging && touch_first == touch_last) {
 		if (touch_first == MENU_OUTSIDE)
 			menu_close();
-		else if (touch_first >= 0) {
-			choose(touch_first);	/* the size row: only the bar moves */
-			if (menu_arrow_at(touch_x))
-				resize(menu_arrow_at(touch_x));
-		}
+		else if (touch_first >= 0)
+			tap(touch_first, touch_x);
 	}
 	touch_was = down;
 }

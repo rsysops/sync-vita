@@ -1137,8 +1137,8 @@ Commits: the menu's (cast protocol 9).
 
 - **Do:** with a map file that has another profile than `[default]`:
   `cast map` a map of its own, `hold START SELECT 1300` (the menu opens),
-  `press DOWN`, `press CROSS`; open it again, go down to "Remember for next
-  casts", `press CROSS` twice, `press CIRCLE`; open it again and `touch`
+  `press DOWN`, `press CROSS`; open it again, go down to "Remember last
+  profile", `press CROSS` twice, `press CIRCLE`; open it again and `touch`
   the first row; then `press START SELECT 300` and `press CROSS`; then, in
   one go (one report a step, so square never goes up between them):
   square held, the menu opened, closed with ○, ✕ pressed, square let go and
@@ -1238,14 +1238,30 @@ Commits: the size row's (`CAST_CHOICE_ZONE_SIZE`).
 Commits: the dragged list's (`menu_drag`). `testing/zones_test.py` checks the rows on the PC.
 
 - **Do:** the runner starts a cast with a map file of 20 profiles, in a temporary
-  `XDG_CONFIG_HOME` (the real one isn't touched); opens the menu, `swipe 480 347 480 155 500`
-  (six rows up), then taps the first row. It stops that cast at the end.
-- **Pass:** the swipe picks nothing (the map stays `default`); the tap picks the 7th profile,
-  `p06`; nothing reaches the PC while the menu shows.
-- **By hand, after a change to the list** (semi): with more than 7 profiles, over a moving
+  `XDG_CONFIG_HOME` (the real one isn't touched); opens the menu, swipes five rows up, then taps the first row. It stops that cast at the end.
+- **Pass:** the swipe picks nothing (the map stays `default`); the tap picks the 6th profile,
+  `p05`; nothing reaches the PC while the menu shows.
+- **By hand, after a change to the list** (semi): with more than 6 profiles, over a moving
   picture, the list follows the finger by whole rows and stops at both ends; the bar stays on
   screen; a finger lifted outside the panel after a drag doesn't close it; a tap still picks.
 - **Record:** the runner's line; what the user sees.
+
+### C33. The pictures a second and the lag, on the Vita's screen (auto, the rest semi)
+
+Commits: the label's (`CAST_MSG_PC_DELAY`). `testing/meter_test.py` checks the figures on the
+PC, with casts made up for it.
+
+- **Do:** the runner casts the screen, goes to "FPS and latency" in the menu and takes a shot
+  with each value: Off, Short, Detail, → again, then × (around to Off). It puts the Vita's
+  setting back.
+- **Pass:** no label with Off, a wider one with Detail than with Short; the PC's part is in
+  `status`; nothing reaches the PC while the menu shows.
+- **By hand, after a change to the figures** (shots, semi): with the `TIMING=1` app,
+  `testing/loop_latency.py --screen` while the label shows. The label reads lower, by what
+  it doesn't count ([PERFORMANCE.md](PERFORMANCE.md#the-label-on-the-vita)). With the PC
+  loaded, it goes up, then comes back. Over Wi-Fi, the transfer is longer. The setting is
+  still there after the app is quit and opened.
+- **Record:** the runner's line; the label's figures next to `loop_latency.py`'s.
 
 ## W: cast over Wi-Fi
 
@@ -1347,7 +1363,7 @@ Commits: 9ba05b1, c5cefaf.
 Commits: 1f80534, 3abd86b, 9ba05b1.
 
 - **Do:** `testing/net_proto_test.py`, `testing/net_sec_test.py`,
-  `testing/net_cast_test.py`, `testing/soundbuf_test.py` and `testing/zones_test.py`. They need a C compiler, and no
+  `testing/net_cast_test.py`, `testing/soundbuf_test.py`, `testing/zones_test.py` and `testing/meter_test.py`. They need a C compiler, and no
   Vita: they run the app's own receiver, sessions and sound player against the PC's side.
   `--quick` shortens the first two.
 - **Pass:** every case. Among others: 5 % of datagrams lost, late or twice; a datagram
@@ -1459,14 +1475,14 @@ Commits: 3cc6b85, 3671b70.
 | `src/VitaSync/src/audio.c`, `speaker.c`, `sceaudio.c` | A1 to A4, V4 |
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 to C19, C24 to C26, C28, C29 |
-| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C32, W2 |
+| `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C33, W2 |
 | The app's `soundbuf.c`, `audio.c` | W6, W9, C2, C9, C10 |
 | `src/VitaSync/include/net_proto.h`; the app's `net.c`, `netrx.c`, `netsec.c`, `link.c` | W1 to W4, W6 to W8 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |
 | `src/linux/vitactl.py`: input commands | I1 to I4, I6, V3, C4 |
 | `src/linux/vitactl.py`: files | F1 to F6 |
-| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25, C27 to C29 |
+| `src/linux/vitactl.py`: cast, maps, keymaps; `vitamap.py`, `cast-map.example.conf` | C1 to C14, C16, C20 to C25, C27 to C29, C33 |
 | `src/linux/vitactl.py`: `VitaCastNet`, `NetSender`, `CastHid`, pairing and search | W1 to W4, W6 to W8, C24 over Wi-Fi |
 | `src/linux/wayland_grab.py` | C11, C25 and C27 on a Wayland desktop, and the approval by hand: refused, left for a minute, accepted, stopped from the tray ([H6](HARDWARE.md#h6-the-cast-of-the-screen)) |
 | `src/linux/70-vitasync.rules` | B2, F1, C24, W2 |

@@ -2652,6 +2652,10 @@ class NetSender:
         while self.again or self.queue:
             resend = bool(self.again)
             p = self.again[0] if resend else self.queue[0]
+            if p not in self.history:       # it waited too long: NET_HISTORY newer ones
+                (self.again if resend else self.queue).popleft()
+                self.too_old += 1
+                continue
             dflags, payload = self.history[p]
             data = net_datagram(NET_FRAG, dflags | (NET_F_RESENT if resend else 0),
                                 self.session, p, payload, self.mac)

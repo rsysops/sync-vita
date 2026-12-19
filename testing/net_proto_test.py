@@ -427,6 +427,27 @@ def main():
         case("5 % arrive twice", verify(r, expect_lost=0) +
              ([] if r["stats"].duplicates else ["no duplicate counted"]), r)
 
+        # Asked for, then pushed out of the history before the pace let it go (a
+        # long pause of the Wi-Fi): skipped, where it used to stop the cast.
+        out = []
+        snd = v.NetSender(out.append, pace_bps=v.NET_PACE_BPS)
+        snd.queue_msg(v.MSG_AUDIO, bytes(v.CAST_AUDIO_BYTES))
+        while snd.queue:
+            snd.pump(len(out) * 0.01)
+        snd.nack([(0, 2)])
+        for _ in range(v.NET_HISTORY):
+            snd.queue_msg(v.MSG_AUDIO, b"x")
+        snd.queue_msg(v.MSG_VIDEO, bytes(v.NET_PIECE_MAX))
+        first, t = len(out), 10.0
+        try:
+            while (snd.queue or snd.again) and t < 20:
+                t = snd.pump(t) or t
+            pkts = [frag_info(d)[3] for d in out[first:]]
+            errs = [] if pkts == list(range(5, snd.pkt)) else [f"sent {pkts[:8]}..."]
+        except KeyError as e:
+            errs = [f"KeyError {e}"]
+        case("asked for, but no longer kept: skipped", errs)
+
         if not a.quick:
             print(f"\nRecovery at the Vita's loss rates ({a.seconds:g} s each, both ways, "
                   "paced at 20 Mbit/s): ms from a message's last datagram leaving (plus "

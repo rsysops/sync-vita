@@ -66,7 +66,9 @@ laptop, there and back, the two links in turn; medians of 200 in each of two run
 
 - **The picture also stops now and then,** when a lost packet can't be sent again in
   time: for 75 ms (median) with x264, then a few wrong blocks for about 0.2 s. Five
-  minutes of the PC's screen lost 41 messages and showed 56.9 frames/s.
+  minutes of the PC's screen lost 41 messages and showed 56.9 frames/s. Held in the
+  hands, without the cable, 8 minutes of the desktop's screen lost 53 frames, showed
+  57.2 frames/s, and the sound broke up 12 times; the user was happy with it.
 - **With VAAPI it stops for longer,** as it waits for a whole new picture: half the stops
   under 0.2 s, the longest 0.6 to 1 s. x264 did the same until 6e9d32d
   ([how it changed](NOTES.md#no-more-keyframes-the-decoder-goes-on-after-a-loss)).

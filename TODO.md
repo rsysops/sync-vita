@@ -246,10 +246,6 @@ Still to do:
   a bad patch of the radio: to measure again in a good one.
 - **A PC on Ethernet:** both PCs are on Wi-Fi too, so each packet crosses the air
   twice. One crossing should lose less and arrive sooner; not measured.
-- **Losses with the Vita held in the hands:** one cast without the cable lost 58
-  messages in 40 s (2026-12-19, about 52 pictures shown a second), where most casts with
-  the Vita on the table lost 0 to 30 in as long. One run only: whether it was the hands
-  or the radio at that moment isn't known.
 - **Battery life** of the Vita during a cast without the cable: not measured.
 
 ## Ideas (very low priority)

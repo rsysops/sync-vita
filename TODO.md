@@ -241,10 +241,12 @@ Still to do:
 
 - **A film from a PC with ffmpeg 7 or newer, over USB:** its sound should match the picture
   since 2026-12-19, as it does over Wi-Fi; not measured.
-- **Losses just after the Vita wakes:** seen once, on 2026-12-19 (W7). The cast resumed by
-  itself, then lost 42 pictures within about 4 s, some 5 s after it resumed, with 16 sound
-  underruns. Nothing like it before the sleep. Not known: whether it comes back at each
-  wake-up, and why. To try: several sleeps in a row, with `status` read every second.
+- **Losses in bursts over Wi-Fi:** seen twice on 2026-12-19, on the laptop. During W7, 42
+  pictures lost within about 4 s, some 5 s after the Vita woke up; later, 34 in a 14 s cast,
+  without a sleep. Three casts of a minute right after lost 6, 0 and 1. It is not the
+  wake-up alone, then; the cause isn't known. In between, the ping to the router itself went
+  from 1 to 115 ms. To try: `status` read every second, with a ping to the router and one to
+  the Vita next to it.
 - **A PC on Ethernet:** both PCs are on Wi-Fi too, so each packet crosses the air
   twice. One crossing should lose less and arrive sooner; not measured.
 - **Battery life** of the Vita during a cast without the cable: not measured.

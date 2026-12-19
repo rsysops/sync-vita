@@ -2,9 +2,10 @@
 """The Vita gamepad's events, as Linux numbers them (/dev/input/js*, named
 "SONY PSVita"): which buttons were pressed and how far each axis went.
 
-As a program: js_events.py SECONDS prints each press and release, then a
-summary. As a module: Capture(path) in a `with` block, then .presses and
-.axes (index: [min, max]).
+As a program: js_events.py SECONDS [--wifi] prints each press and release,
+then a summary. As a module: Capture(path) in a `with` block, then .presses
+and .axes (index: [min, max]). --wifi, or Capture(wifi=True): the gamepad of
+a cast over Wi-Fi; otherwise the one on the USB cable.
 """
 import glob
 import os
@@ -14,6 +15,9 @@ import sys
 import threading
 import time
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "linux"))
+import vitactl  # noqa: E402
+
 EVENT = struct.Struct("<IhBB")    # time ms, value, type, number
 # Linux button numbers (BTN_GAMEPAD + n) and what the default map puts there.
 BUTTONS = ["SOUTH", "EAST", "C", "NORTH", "WEST", "Z", "TL", "TR", "TL2", "TR2",
@@ -21,11 +25,14 @@ BUTTONS = ["SOUTH", "EAST", "C", "NORTH", "WEST", "Z", "TL", "TR", "TL2", "TR2",
 AXES = ["X", "Y", "RX", "RY", "HAT0X", "HAT0Y"]
 
 
-def find():
-    """The js device named exactly "SONY PSVita", or None."""
+def find(wifi=False):
+    """The js device named exactly "SONY PSVita", or None: the USB one, or
+    the Wi-Fi cast's. Both are there in a Wi-Fi cast with the cable in."""
+    phys = vitactl.CAST_HID_PHYS if wifi else None
     for path in sorted(glob.glob("/sys/class/input/js*/device/name")):
         with open(path) as f:
-            if f.read().strip() == "SONY PSVita":
+            if f.read().strip() == "SONY PSVita" and \
+                    vitactl.vita_pad_phys_ok(os.path.dirname(path), phys):
                 return "/dev/input/" + path.split("/")[4]
     return None
 
@@ -33,10 +40,10 @@ def find():
 class Capture:
     """Reads a js device in a thread from __enter__ to __exit__."""
 
-    def __init__(self, path=None):
-        self.path = path or find()
+    def __init__(self, path=None, wifi=False):
+        self.path = path or find(wifi)
         if not self.path:
-            raise OSError("no SONY PSVita gamepad (/dev/input/js*)")
+            raise OSError(f"no SONY PSVita gamepad{' over Wi-Fi' if wifi else ''} (/dev/input/js*)")
         self.presses, self.releases, self.axes, self.events = [], [], {}, []
         self._stop = threading.Event()
 
@@ -79,8 +86,9 @@ def name(num):
 
 
 def main():
-    secs = float(sys.argv[1]) if len(sys.argv) > 1 else 10
-    with Capture() as c:
+    args = [a for a in sys.argv[1:] if a != "--wifi"]
+    secs = float(args[0]) if args else 10
+    with Capture(wifi="--wifi" in sys.argv) as c:
         print(f"{c.path}: watching for {secs:g} s", flush=True)
         time.sleep(secs)
     for t, typ, num, value in c.events:

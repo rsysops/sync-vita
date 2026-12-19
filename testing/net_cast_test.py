@@ -33,6 +33,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "src", "linux"))
+import hid_events  # noqa: E402
+import js_events  # noqa: E402
 import net_proto_test as proto  # noqa: E402
 import net_sec_test as sec  # noqa: E402
 import vitactl as v  # noqa: E402
@@ -367,7 +369,13 @@ def case_hid_device(t):
         assert wait_for(lambda: os.access(path, os.R_OK)), f"can't read {path}"
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
         try:
-            h.feed(inp(vin(buttons=1)))
+            with hid_events.Tap() as tap:
+                h.feed(inp(vin(buttons=1)))
+            assert [hid_events.pad(d)[0] for _, d in tap.of(hid_events.PAD)] == [1], tap.reports
+            h.feed(inp(vin(buttons=3)))
+            assert len(tap.reports) == 1, "still tapped"
+            js = js_events.find(wifi=True)
+            assert js and js != js_events.find(), "js_events: not the Wi-Fi gamepad"
             assert wait_for(lambda: select.select([fd], [], [], 0)[0]), "no event"
             events = list(struct.iter_unpack("<qqHHi", os.read(fd, 4096)))
             assert (1, v.BTN_SOUTH, 1) in [e[2:] for e in events], events

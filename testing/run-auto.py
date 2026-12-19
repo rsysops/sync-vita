@@ -6,7 +6,8 @@ src/linux/vitactl.py, and writes what it measured to DEST/report.md.
                       [--stop-cast] [--list]
 
   --quick      the quick pass (docs/TESTING.md, "Quick pass")
-  --only IDS   these tests only, comma-separated
+  --only IDS   these tests only, comma-separated (W2 needs the Vita on Wi-Fi
+               and paired with this PC, or it is skipped)
   --dest DIR   where shots, recordings and report.md go
                (default /tmp/sync-vita-tests-DATE-TIME)
   --no-wait    don't wait for VitaSync Cast: the C tests are skipped if it
@@ -684,7 +685,13 @@ C4_REAR = [("200 100", 8), ("760 100", 9), ("200 450", 13), ("760 450", 14)]
 
 @test("C4", "The gamepad", quick=True, app=True)
 def t_c4(ctx):
-    with js_events.Capture() as js:
+    return pad_check()
+
+
+def pad_check(wifi=False):
+    """Every button, rear corner, D-pad and stick of the Vita, pressed by
+    vitactl and read on the PC's gamepad (the Wi-Fi cast's with wifi)."""
+    with js_events.Capture(wifi=wifi) as js:
         for button, _ in C4_PAD:
             vc_ok("press", button)
             time.sleep(0.15)
@@ -1178,6 +1185,58 @@ def t_c20(ctx):
     return (PASS if ok else FAIL), (f"{sound}; PSVita output {'LOADED' if null_sink else 'not loaded'}"
                                     f"; default output "
                                     f"{'kept' if after_sink == before_sink else 'CHANGED'}")
+
+
+# ---- W: cast over Wi-Fi ----
+
+@test("W2", "Cast and controls over Wi-Fi", app=True)
+def t_w2(ctx):
+    vc("cast", "stop")
+    try:
+        return w2_check(ctx)
+    finally:        # the tests after it expect a cast over USB
+        start_cast(ctx, "--test", "--map", ctx["default_map"])
+
+
+def w2_check(ctx):
+    for _ in range(5):      # the app leaves the USB cast after a moment
+        time.sleep(1)
+        try:
+            vitactl.net_choose_vita(vitactl.PairStore())
+            break
+        except vitactl.VitaError as e:
+            why = str(e)
+    else:
+        return SKIP, why
+    st = start_cast(ctx, "--test", "--wifi", "--map", ctx["default_map"])
+    if not st:
+        return FAIL, "no report from the app over Wi-Fi"
+    time.sleep(3)
+    a = cast_state()
+    time.sleep(SHOWN_S)
+    b = cast_state()
+    if not a or not b:
+        return FAIL, "no cast counters"
+    sa, sb, na, nb = a["app_stats"], b["app_stats"], a["net"], b["net"]
+    shown = (sb["shown"] - sa["shown"]) / (b["time"] - a["time"])
+    lost = nb["messages_lost"] - na["messages_lost"]
+    if not js_events.find(wifi=True):
+        return FAIL, f"no gamepad over Wi-Fi ({nb.get('controls_error') or '?'})"
+    # With the cable in, the plugin's own gamepad is there too: it must stay quiet.
+    usb = js_events.Capture() if js_events.find() else None
+    if usb:
+        with usb:
+            pad, note = pad_check(wifi=True)
+        quiet = not usb.presses
+    else:
+        (pad, note), quiet = pad_check(wifi=True), True
+    ok = b["link"] == "wifi" and shown >= 55 and sb["errors"] == 0 and pad == PASS and quiet
+    return (PASS if ok else FAIL), (
+        f"link {b['link']}; {shown:.1f} pictures shown/s, {sb['errors']} decode errors; "
+        f"{nb['datagrams'] - na['datagrams']} datagrams, {nb['asked'] - na['asked']} asked again, "
+        f"{nb['recovered'] - na['recovered']} recovered, {lost} messages lost in {SHOWN_S} s; "
+        f"{note}; USB gamepad "
+        f"{'quiet' if quiet and usb else 'absent' if not usb else 'NOT quiet: ' + str(sorted(set(usb.presses)))}")
 
 
 # ---- the run ----

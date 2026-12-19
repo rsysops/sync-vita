@@ -15,6 +15,12 @@ As a program: hid_events.py SECONDS prints every report but the
 gamepad's (add --pad for those). As a module: Capture() in a `with` block,
 then .reports: (time, id, bytes). Capture(find_ds4_hidraw(), DS4_IDS)
 reads the virtual DualShock 4 instead (GYRO = PAD): what games get.
+
+Both read the Vita on its USB cable. The devices of a cast over Wi-Fi are
+made by vitactl.py, and their hidraw node is root's alone: a script that
+runs such a cast itself takes the reports where vitactl hands them to the
+kernel, with Tap() in place of Capture(). For the Wi-Fi gamepad's buttons
+from another process: js_events.py --wifi.
 """
 import glob
 import os
@@ -77,6 +83,35 @@ class Capture:
                 continue
             if data and data[0] in self.ids:
                 self.reports.append((time.monotonic() - self.t0, data[0], data))
+
+    def of(self, rid):
+        return [(t, d) for t, i, d in self.reports if i == rid]
+
+
+class Tap:
+    """Capture's twin for a cast over Wi-Fi run by this process
+    (vitactl.cast_run): the reports CastHid writes to /dev/uhid."""
+
+    def __init__(self, ids=VITA_IDS):
+        self.ids = ids
+        self.reports = []
+
+    def __enter__(self):
+        self.t0 = time.monotonic()
+        self.inner = inner = vitactl.CastHid._input
+
+        def tapped(hid, reports):
+            reports = list(reports)
+            inner(hid, reports)
+            at = time.monotonic() - self.t0
+            self.reports.extend((at, r[0], bytes(r)) for r in reports if r[0] in self.ids)
+
+        vitactl.CastHid._input = tapped
+        return self
+
+    def __exit__(self, *exc):
+        time.sleep(0.1)
+        vitactl.CastHid._input = self.inner
 
     def of(self, rid):
         return [(t, d) for t, i, d in self.reports if i == rid]

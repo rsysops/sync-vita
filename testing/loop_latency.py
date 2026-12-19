@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """How late a cast is, there and back, without a person or a camera.
 
-loop_latency.py [--screen | --middle] [--sync MS] [--count N] [--encoder x264|vaapi] [--fps N] [--qp N] [--bitrate 8M]
+loop_latency.py [--screen | --middle] [--wifi | --vita IP] [--sync MS] [--count N]
+                [--encoder x264|vaapi] [--fps N] [--qp N] [--bitrate 8M]
 
 Needs VitaSync Cast built with `./build-cast.sh TIMING=1`, open on the Vita,
 and no cast running. The pictures carry a small marker in their top left
@@ -16,6 +17,10 @@ cast as usual, with the marker drawn over its top left corner: the wait for
 the next grab, the copy and the desktop's compositor are in it too. That is
 the delay of a game played through the cast.
 
+The cast goes over USB. With --wifi it goes over Wi-Fi, to the paired Vita
+that answers, or to the one at --vita IP; the cable may stay in. The button's
+report is then timed where vitactl hands it to the kernel.
+
 With --middle, the marker is at the left of the pictures' middle row: the Vita
 scans it half a refresh after the top, so it shows what changes when a picture
 becomes ready within a refresh. The script's own pictures only.
@@ -23,7 +28,7 @@ becomes ready within a refresh. The script's own pictures only.
 With --sync MS, the script's pictures are handed to ffmpeg MS ms after each of
 the Vita's vblanks, as the PC sees them, instead of every 1/60 s: the test app
 flips button Z at each vblank. That shows what timing the PC's pictures on the
-Vita's refresh can gain; which MS is best has to be tried.
+Vita's refresh can gain; which MS is best has to be tried. USB only.
 
 Left out: the Vita panel's own response, and what a real button adds: the
 Vita reads its buttons once per refresh of its screen, so up to 17 ms, 8 on
@@ -278,17 +283,22 @@ def delays(flips, capture):
     return out, lost
 
 
+def cast_json():
+    with open(vitactl.state_file("cast.json")) as f:
+        return json.load(f)
+
+
 def app_version():
     try:
-        with open(vitactl.state_file("cast.json")) as f:
-            state = json.load(f)
+        state = cast_json()
         return str((state.get("versions") or {}).get("app")) if state.get("app") else None
     except (OSError, ValueError):
         return None
 
 
 def measure(opts, screen, count, middle=False, sync=None):
-    """Runs a cast here and measures it. {delays, lost, error}"""
+    """Runs a cast here and measures it. {delays, lost, error}, and over
+    Wi-Fi net: the link's counters at the end."""
     result = {}
     source = None
 
@@ -304,12 +314,18 @@ def measure(opts, screen, count, middle=False, sync=None):
                                         "./build-cast.sh TIMING=1")
             marker = Screen() if screen else source
             time.sleep(1)
-            with hid_events.Capture() as capture:
+            before = cast_json().get("net")
+            with hid_events.Tap() if opts["link"] == "wifi" else hid_events.Capture() as capture:
                 for _ in range(count):
                     marker.flip()
                     time.sleep(random.uniform(*FLIP_S))
             result["delays"], result["lost"] = delays(list(marker.flips), capture)
-        except (vitactl.VitaError, OSError) as e:
+            if before:
+                time.sleep(0.6)     # cast.json: twice a second
+                after = cast_json()["net"]
+                result["net"] = {k: after[k] - before[k]
+                                 for k in ("datagrams", "asked", "recovered", "messages_lost")}
+        except (vitactl.VitaError, OSError, ValueError) as e:
             result["error"] = str(e)
         finally:
             if screen and marker:
@@ -348,8 +364,8 @@ def main():
     args = sys.argv[1:]
     opts = {"source": None, "fps": 60, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
             "sound": False, "default_sink": False, "also_local": False,
-            "av_offset": vitactl.CAST_AV_OFFSET_MS, "kbd_layout": "us"}
-    screen, middle, sync, count = False, False, None, COUNT
+            "av_offset": vitactl.CAST_AV_OFFSET_MS, "kbd_layout": "us", "link": "usb"}
+    screen, middle, sync, count, vita = False, False, None, COUNT, None
     it = iter(args)
     try:
         for a in it:
@@ -357,6 +373,9 @@ def main():
                 screen = True
             elif a == "--middle":
                 middle = True
+            elif a in ("--wifi", "--vita"):
+                opts["link"] = "wifi"
+                vita = next(it) if a == "--vita" else vita
             elif a == "--sync":
                 sync = float(next(it))
             elif a == "--count":
@@ -378,9 +397,15 @@ def main():
     if screen and (middle or sync is not None):
         print("--middle and --sync go with the script's own pictures, not --screen")
         return 2
+    if sync is not None and opts["link"] == "wifi":
+        print("--sync is for USB: it reads the Vita's vblanks before the cast starts")
+        return 2
     if vitactl.cast_pid():
         print("a cast is running: vitactl.py cast stop first")
         return 1
+    if opts["link"] == "wifi":
+        opts["vita"], _, vita_id = vitactl.net_choose_vita(vitactl.PairStore(), vita)
+        opts["vita_id"] = vita_id.hex()
     with tempfile.NamedTemporaryFile("w", suffix=".conf") as f:
         f.write("[default]\n")      # not the user's map
         f.flush()
@@ -394,10 +419,15 @@ def main():
     where = 'the screen' if screen else 'pictures made here' + (', middle row' if middle else '')
     if sync is not None:
         where += f", {sync:g} ms after the Vita's vblanks"
-    print(f"{where}, {opts['encoder']} {how}, "
+    link = "Wi-Fi" if opts["link"] == "wifi" else "USB"
+    print(f"{link}, {where}, {opts['encoder']} {how}, "
           f"{opts['fps']} fps: {statistics.median(d):.1f} ms there and back "
           f"(5% under {d[len(d) // 20]:.1f}, 5% over {d[-1 - len(d) // 20]:.1f}; "
           f"{len(d)} flips, {r['lost']} unanswered)")
+    if r.get("net"):
+        n = r["net"]
+        print(f"meanwhile: {n['datagrams']} datagrams taken, {n['asked']} asked again, "
+              f"{n['recovered']} recovered, {n['messages_lost']} messages lost")
     if r.get("clock"):
         print(r["clock"])
     return 0

@@ -503,6 +503,20 @@ static int rel_report(const struct vsc_input *want, struct cast_hid_relmouse_rep
 	return r->buttons != in_sent.rel.buttons || r->x || r->y || r->wheel || r->pan;
 }
 
+/* The touch and the absolute pointer only count while pressed, and for the
+ * release. Up, with the PC knowing it, a new position isn't news: sent, it
+ * takes the PC's cursor there (to the top left corner after a long press
+ * and the app opened again, whose positions start anew; 2026-12-19). */
+static int only_moved_up(const struct vsc_input *want, unsigned int off)
+{
+	if (off == offsetof(struct vsc_input, touch))
+		return !want->touch.tip && !in_sent.touch.tip;
+	if (off == offsetof(struct vsc_input, mouse))
+		return !want->mouse.buttons && !want->mouse.wheel &&
+		       !in_sent.mouse.buttons;
+	return 0;
+}
+
 /* One report per call at most: EP2 stays busy until the host polls it.
  * The search starts after the last report sent, so a stick moving the
  * pointer (a report every call) doesn't hold the others back. */
@@ -558,7 +572,8 @@ static void input_send_changes(const struct vsc_input *want)
 				const unsigned char *w = (const unsigned char *)want + in_reports[i].off;
 				unsigned char *sent = (unsigned char *)&in_sent + in_reports[i].off;
 
-				if (memcmp(w, sent, in_reports[i].len) == 0)
+				if (memcmp(w, sent, in_reports[i].len) == 0 ||
+				    only_moved_up(want, in_reports[i].off))
 					continue;
 				if (cast_hid_send(w, in_reports[i].len) == 0)
 					memcpy(sent, w, in_reports[i].len);

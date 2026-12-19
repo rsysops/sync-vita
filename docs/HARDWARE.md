@@ -68,6 +68,7 @@ on 2026-12-13.
 | Input (swipes, taps, volume buttons) | works | works | not tried |
 | Cast of a file or the test pattern | works | not tried | works, see [H4](#h4-a-cast-without-the-screen) |
 | Cast of the screen | works | not tried | works, see [H6](#h6-the-cast-of-the-screen) |
+| Cast over Wi-Fi (no cable: the port doesn't count) | works | works, see [H7](#h7-the-cast-over-wi-fi) | the same |
 
 The hub's ports tried were `1-6.1` and `1-6.3`; the direct one, `5-2`, belongs to
 the processor. H1's figures (the direct port, and the laptop at 960x544) are three
@@ -126,6 +127,7 @@ The order matters: H1 first, since a slow port would spoil what follows.
 | [H4](#h4-a-cast-without-the-screen) | the two PCs, casting a file | both | done (2026-12-13): both work, after two fixes for ffmpeg 9 |
 | [H5](#h5-x264-or-vaapi) | x264 or VAAPI | both | done (2026-12-13): VAAPI halves the load on both, and works on AMD |
 | [H6](#h6-the-cast-of-the-screen) | the two PCs, casting the screen | both | done (2026-12-13): works on the desktop's Wayland, as fast as on the laptop's X11 |
+| [H7](#h7-the-cast-over-wi-fi) | the two PCs, casting over Wi-Fi | both | done (2026-12-19): works on the desktop, its firewall on |
 
 ### H1. The USB port
 
@@ -417,6 +419,36 @@ medians unless said otherwise). The steps are explained in
 
 Not tried: several screens, GNOME, and a screen with other proportions than 16:9,
 where taps would be off by the width of the bars.
+
+### H7. The cast over Wi-Fi
+
+2026-12-19, at 6e9d32d, the Vita's cable in the laptop. The desktop is on Wi-Fi too
+(5 GHz, MediaTek MT7921), with ffmpeg 9.0.3.
+
+- **Finding the Vita works with firewalld on:** 3 searches out of 3. Bazzite's default
+  zone, `FedoraWorkstation`, lets in everything above port 1024. A stricter zone may
+  still block the answers.
+- **The test pattern, the two PCs in turn,** three casts of a minute each:
+
+  | | laptop | desktop |
+  |---|---|---|
+  | Pictures shown a second | 55.6, 57.9, 58.2 | 58.6, 59.2, 58.9 |
+  | Messages lost | 16, 0, 0 | 4, 0, 0 |
+
+  Half an hour earlier, the desktop alone went from 52.5 to 59.6 pictures a second from
+  one cast to the next: the radio, as on the laptop.
+- **Its 4K Wayland screen:** 55.0 pictures a second over a minute, 39 messages lost, no
+  decode error, while the desktop played a video from the Internet over the same Wi-Fi.
+- **Lost pictures:** 8 `cast _drop`, no keyframe asked for, no decode error. The session
+  cut five times: the picture is back within 0.9 s. ffmpeg 9 can take over 0.5 s to make
+  the keyframe, so one time out of five the cast started on a sweep first.
+- **The Vita's buttons** reach the desktop's Wi-Fi gamepad (8 buttons and the D-pad;
+  the corners and the sticks weren't tried).
+- **The sound breaks up a few times a minute** in a cast of the test pattern or a file:
+  9, 3 and 5 underruns a minute, two of the three with nothing lost, against 3, 0 and 0
+  on the laptop. With ffmpeg 7 and newer, such a sound is held back only 30 ms (H4), too
+  little for the Wi-Fi's uneven arrivals. The screen's is held back 80 ms: 3 in a minute,
+  with losses. See [TODO.md](../TODO.md#cast-over-wi-fi).
 
 ## What the desktop can't do yet
 

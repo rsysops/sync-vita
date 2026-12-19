@@ -1366,8 +1366,9 @@ Commits: 9ba05b1.
 - **Old commits with nothing left to test:** the Windows app and its
   tutorial (removed in 87a059f), the renames (07becda, eb87ce9), the build
   scripts (5e1bec9, a14b6cf) beyond B1, the docs and TODO commits.
-- **Wi-Fi from other PCs:** a PC on Ethernet, a Wayland desktop, and a firewall in the
-  way of the search have not been tried ([TODO.md](../TODO.md)).
+- **Wi-Fi from other PCs:** a PC on Ethernet ([TODO.md](../TODO.md)) and a firewall that
+  blocks the search have not been tried. Bazzite's lets it through
+  ([HARDWARE.md](HARDWARE.md#h7-the-cast-over-wi-fi)).
 - **Other PCs:** Wayland (the cast captures X11 only), other USB ports and
   VAAPI on other GPUs than this PC's Intel. [HARDWARE.md](HARDWARE.md) plans
   them.

@@ -235,14 +235,16 @@ and wheel. Still to do:
 
 ## Cast over Wi-Fi
 
-Works since 2026-12-19, tried on the laptop only
-([README](README.md#wi-fi), tests W1 to W8). Still to do:
+Works since 2026-12-19, on the laptop and on the Bazzite desktop
+([README](README.md#wi-fi), tests W1 to W8, [H7](docs/HARDWARE.md#h7-the-cast-over-wi-fi)).
+Still to do:
 
-- **The Bazzite desktop:** a cast of its Wayland screen over Wi-Fi, and whether
-  firewalld blocks the search for the Vita. The search's answers come from the
-  Vita's address, not from the broadcast address the PC wrote to, so a firewall may
-  drop them. `--vita IP` should work anyway.
-- **A PC on Ethernet:** the laptop is on Wi-Fi too, so each packet crosses the air
+- **The sound of a file or the test pattern breaks up** 3 to 9 times a minute with
+  ffmpeg 7 and newer, even when nothing is lost: it's held back only 30 ms, less than the
+  Wi-Fi's uneven arrivals. Holding it back longer puts it behind the picture, unless the
+  picture waits too. With `--av-offset 80`, 14 underruns in 135 s against 21 with 30, in
+  a bad patch of the radio: to measure again in a good one.
+- **A PC on Ethernet:** both PCs are on Wi-Fi too, so each packet crosses the air
   twice. One crossing should lose less and arrive sooner; not measured.
 - **Losses with the Vita held in the hands:** one cast without the cable lost 58
   messages in 40 s (2026-12-19, about 52 pictures shown a second), where most casts with

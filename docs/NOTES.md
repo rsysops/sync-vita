@@ -651,6 +651,14 @@ the time runs from the PC writing that order to the gamepad's report coming back
 it includes the order's trip to the Vita. Most of it is the wait for the Vita's next
 reading of its buttons. A real button's own electronics aren't in it.
 
+**The PC's cursor at a cast's start and stop (2026-12-19).** It jumped to the middle of the
+screen with every Wi-Fi cast. The long press has its own absolute pointer, and the app always
+sends a position for it, the middle at first. Over Wi-Fi `vitactl.py` makes that pointer anew
+for each cast, so the first position was a move. With the cable in as well, the app also gave
+the plugin 0,0 during the cast, then the middle at the end: two more jumps, through the USB
+pointer. Now `vitactl.py` only takes its position during a press, and the app keeps the last
+press's position for the plugin. USB casts alone didn't move the cursor.
+
 ## Files and raw USB speed
 
 | | speed | commit |

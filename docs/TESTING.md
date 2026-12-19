@@ -71,10 +71,10 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C1 | 2026-12-19 | 6e9d32d | 200 |
 | C2 | 2026-12-19 | 58821f5 | 200 |
 | C3 | 2026-12-19 | 58821f5 | 200 |
-| C4 | 2026-12-19 | 6e9d32d | 200 |
-| C5 | 2026-12-19 | 6e9d32d | 200 |
-| C6 | 2026-12-19 | 6e9d32d | 200 |
-| C7 | 2026-12-19 | 6e9d32d | 200 |
+| C4 | 2026-12-19 | 3cc6b85 | 200 |
+| C5 | 2026-12-19 | 3cc6b85 | 200 |
+| C6 | 2026-12-19 | 3cc6b85 | 200 |
+| C7 | 2026-12-19 | 3cc6b85 | 200 |
 | C8 | 2026-12-19 | 6e9d32d | 200 |
 | C9 | 2026-12-19 | 58821f5 | 200 |
 | C10 | 2026-12-19 | 58821f5 | 200 |
@@ -98,7 +98,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C28 | 2026-12-19 | 6e9d32d | 200 |
 | C29 | 2026-12-19 (auto part) | 6e9d32d | 200 |
 | W1 | 2026-12-19 | 563f38d | 200 |
-| W2 | 2026-12-19 | 58821f5 | 200 |
+| W2 | 2026-12-19 | 3cc6b85 | 200 |
 | W3 | 2026-12-19 | 563f38d | 200 |
 | W4 | 2026-12-19 | 6e9d32d | 200 |
 | W5 | 2026-12-19 | c5cefaf | 200 |
@@ -106,6 +106,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | W7 | 2026-12-19 | 563f38d | 200 |
 | W8 | 2026-12-19 | 6e9d32d | 200 |
 | W9 | 2026-12-19 | 58821f5 | 200 |
+| W10 | 2026-12-19 (with the cable) | 3cc6b85 | 200 |
 
 ## How to use it
 
@@ -1310,6 +1311,19 @@ Commits: 58821f5.
   counted apart, as long as it doesn't fall on a forced pause. By ear: at most a slight
   waver, no click.
 - **Record:** the four lines, and the app log's "stop; sound since the app started" line.
+
+### W10. The PC's cursor stays put (semi)
+
+Commits: 3cc6b85.
+
+- **Do:** leave the PC's cursor away from the middle of the screen and don't touch the
+  mouse. Start and stop a cast twice over USB (`cast start --usb`), then twice over Wi-Fi
+  (`--wifi`). Then, during a Wi-Fi cast, a long press on the Vita's screen.
+- **Pass:** the cursor stays where it was at each start and stop (2 px at most, about 4 s
+  after a start). The long press still opens the right-click menu under the finger.
+- **Known:** with the cable in, one jump to the top left corner at the first cast after
+  VitaSync Cast was opened again, if the plugin had sent a long press before (TODO.md).
+- **Record:** which start or stop moved it, and to where.
 
 ## Normal, not failures
 

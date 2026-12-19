@@ -244,6 +244,11 @@ Still to do:
 - **A PC on Ethernet:** both PCs are on Wi-Fi too, so each packet crosses the air
   twice. One crossing should lose less and arrive sooner; not measured.
 - **Battery life** of the Vita during a cast without the cable: not measured.
+- **One jump of the PC's cursor left, with the cable in.** The plugin remembers the last
+  position it sent for the long press's pointer; the app starts at 0,0 each time it opens. So
+  after a long press, the first cast with the app opened again takes the cursor to the top
+  left corner, once. The plugin's `vsc_input` should ignore the position when no button is
+  down, nor was in its last report, as `vitactl.py` does over Wi-Fi.
 
 ## Ideas (very low priority)
 

@@ -89,6 +89,6 @@ To make a release:
    version, and puts every release file in `dist/v<version>/`:
    `VitaSync.skprx`, `VitaSyncCast.vpk`, `vitactl.py` (stamped),
    `vitamap.py`, `wayland_grab.py`, `70-vitasync.rules`, `cast-map.example.conf`,
-   `vita-testing-skill.zip` and `SHA256SUMS`.
+   `vita-testing-skill.zip`, `LICENSE`, `THIRD-PARTY.md` and `SHA256SUMS`.
 3. Write the release notes and run the `gh release create` command it
    prints. It publishes nothing itself.

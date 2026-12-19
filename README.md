@@ -597,6 +597,12 @@ Open problems are listed in [TODO.md](TODO.md).
   (in a release: unzip `vita-testing-skill.zip` there);
   each project describes itself in `.claude/vita-testing.md`.
 
+## Licence
+
+VitaSync is under the [GNU General Public License, version 3](LICENSE). The plugin also
+contains code by xerpi and jeff, published without a licence: it stays theirs until they
+agree to this one. Everything that comes from others is in [THIRD-PARTY.md](THIRD-PARTY.md).
+
 ## ⚠️ Warning
 
 VitaSync is a prototype, not an official release. The plugin runs in the

@@ -97,9 +97,9 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C27 | 2026-12-17 | 3d406b6 | 200 |
 | C28 | 2026-12-19 | 667410d | 200 |
 | C29 | 2026-12-19 (auto part; by finger at 8fb731e) | 667410d | 200 |
-| C30 | 2026-12-19 (auto part, and the outlines in shots) | 667410d | 200 |
+| C30 | 2026-12-19 (auto part; the outlines in shots at 667410d) | a49faa2 (release build) | 200 |
 | W1 | 2026-12-19 | 563f38d | 200 |
-| W2 | 2026-12-19 | 9a5b648 | 200 |
+| W2 | 2026-12-19 | a49faa2 (release build) | 200 |
 | W3 | 2026-12-19 | 563f38d | 200 |
 | W4 | 2026-12-19 | 6e9d32d | 200 |
 | W5 | 2026-12-19 | c5cefaf | 200 |
@@ -121,6 +121,9 @@ pass keeps it.
 - **With the release's own build** (`release.sh` at d747c0d), on 2026-12-19: C26, and quick
   checks of a cast over USB and over Wi-Fi, of the capture with its sound and of PS. All
   passed; the Wi-Fi lost pictures in bursts (TODO.md).
+- **Again at a49faa2,** once the front screen's corners were in (the same plugin, a new app):
+  C30, W2, a cast over USB, and the `ds4-alt` profile (its four corners give L2, R2, L3 and R3
+  on the DualShock 4, the middle its touchpad, the rear touchpad nothing). All passed.
 
 ## How to use it
 

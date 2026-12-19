@@ -124,6 +124,10 @@ pass keeps it.
 - **Again at a49faa2,** once the front screen's corners were in (the same plugin, a new app):
   C30, W2, a cast over USB, and the `ds4-alt` profile (its four corners give L2, R2, L3 and R3
   on the DualShock 4, the middle its touchpad, the rear touchpad nothing). All passed.
+- **Again at 7619d95** (the same plugin and app; `vitactl.py` and the example map changed):
+  `net_cast_test.py`, 27 of 27, and a Wi-Fi cast of the desktop's Wayland screen, the app quit
+  and opened again twice: one keyframe each time, sent within 96 ms of the request, the
+  picture clean.
 
 ## How to use it
 

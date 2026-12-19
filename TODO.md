@@ -239,12 +239,6 @@ Works since 2026-12-19, on the laptop and on the Bazzite desktop
 ([README](README.md#wi-fi), tests W1 to W8, [H7](docs/HARDWARE.md#h7-the-cast-over-wi-fi)).
 Still to do:
 
-- **The sound of the PC's screen cuts now and then** (12 times in 8 minutes from the
-  desktop): it's held back 80 ms, and the Wi-Fi sometimes pauses for longer. A file's no
-  longer does ([docs/NOTES.md](docs/NOTES.md#cast-sound)). Today's way out is
-  `--av-offset 120`, for a sound about 40 ms later. Lead: the app playing the sound as it
-  arrives, without waiting for a late picture (a quarter to a third fewer cuts in
-  simulation).
 - **A film from a PC with ffmpeg 7 or newer, over USB:** its sound should match the picture
   since 2026-12-19, as it does over Wi-Fi; not measured.
 - **A PC on Ethernet:** both PCs are on Wi-Fi too, so each packet crosses the air

@@ -374,10 +374,31 @@ the Vita before the picture, so the app holds it back on purpose, by
   130 ms too (`CAST_FILE_DELAY_MS`, black pictures at the start), and both stay
   together. The old and the new version in turn, five minutes each: 13 cuts,
   then 1. The screen keeps 80 ms, since its lag would show.
-- **Tried in simulation only, not kept:** sending each sound message twice gains
-  nothing clear. Playing the sound as it arrives, without waiting for a picture
-  that's late, would avoid a quarter to a third of the cuts at 80 ms, but needs
-  a new app.
+- **When the reserve runs dry, the app makes sound up** (`soundbuf.c`, since
+  58821f5). It repeats the end of the last sound, over a length that matches
+  its pitch, whole for 10 ms then fading until 60, as phone calls do (ITU-T G.711,
+  appendix I). It goes on once 20 ms are there, and climbs back to 80 while it plays.
+  Before, it was silent until the 80 ms were back. Pauses forced in a cast
+  (`testing/sound_gaps.py`), ms of silence on the Vita:
+
+  | 10 pauses of | before | since |
+  |---|---|---|
+  | 60 ms | 50 | 0 |
+  | 100 ms | 135 | 0 |
+  | 150 ms | 278 | 0 |
+
+  Over the 30, the app ran dry 21 times and made up 410 ms. Then ten minutes of
+  cast in a bad patch of the radio (87 messages lost): dry 29 times, 592 ms made up, no
+  silence. In music with nine such pauses, the user heard none. A pause much longer
+  than the reserve and the fade together, 140 ms, still leaves a silence.
+- **Tried, not kept:**
+  - Marking the cast's packets as "video" for the Wi-Fi (`IP_TOS` 0xA0). From the laptop,
+    12 minutes each, in turn, at 80 ms: 23 cuts against 28, 81 messages lost
+    against 115. Too close to the radio's own ups and downs. "Voice" (0xC0), from the
+    desktop, did no better.
+  - In simulation only: sending each sound message twice gains nothing clear.
+    Playing the sound as it arrives, without waiting for a picture that's late, makes the
+    silences about a third shorter but hardly fewer: in a pause, no sound has come.
 - **A film's sound came 0.4 s early on the desktop, 0.2 on the laptop,** until
   2026-12-19, over USB too.
   ffmpeg's decoder takes in one picture for each of its threads, one per core,
@@ -678,6 +699,7 @@ The kernel has little memory to spare, and that shaped the plugin:
 | The same over Wi-Fi | the same app, then `testing/loop_latency.py --wifi` | [W5](TESTING.md#w5-the-lag-usb-against-wi-fi-semi) |
 | How long a burst of losses stops the picture | `testing/net_burst.py` | W4 |
 | What the Vita shows after a lost picture | `testing/refresh_probe.py` | W4 |
+| What the Vita plays when the Wi-Fi pauses | `testing/sound_gaps.py` | W9 |
 | A cast's sound against its picture | `testing/av_offset.py` | C10 |
 | A cast's losses and rates | `vitactl.py status` | C2, C11, C25 |
 | The raw speed to the Vita | `vitactl.py cast --bench` | C1 |

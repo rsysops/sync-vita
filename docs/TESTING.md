@@ -69,15 +69,15 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | Y3 | 2026-12-15 | 674ca1e | 200 |
 | Y4 | 2026-12-16 | 7a0ceea | 200 |
 | C1 | 2026-12-19 | 6e9d32d | 200 |
-| C2 | 2026-12-19 | 8e8be20 | 200 |
-| C3 | 2026-12-19 | 6e9d32d | 200 |
+| C2 | 2026-12-19 | 58821f5 | 200 |
+| C3 | 2026-12-19 | 58821f5 | 200 |
 | C4 | 2026-12-19 | 6e9d32d | 200 |
 | C5 | 2026-12-19 | 6e9d32d | 200 |
 | C6 | 2026-12-19 | 6e9d32d | 200 |
 | C7 | 2026-12-19 | 6e9d32d | 200 |
 | C8 | 2026-12-19 | 6e9d32d | 200 |
-| C9 | 2026-12-19 | 8e8be20 | 200 |
-| C10 | 2026-12-19 | 8e8be20 | 200 |
+| C9 | 2026-12-19 | 58821f5 | 200 |
+| C10 | 2026-12-19 | 58821f5 | 200 |
 | C11 | 2026-12-19 | 6e9d32d | 200 |
 | C12 | 2026-12-17 | f139ce4 | 200 |
 | C13 | 2026-12-17 | dfe2c1f | 200 |
@@ -86,25 +86,26 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C16 | 2026-12-17 | 5ca60b5 | 200 |
 | C17 | 2026-12-17 | 5ca60b5 | 200 |
 | C18 | 2026-12-17 | 0d2b462 | 200 |
-| C19 | 2026-12-19 | 6e9d32d | 200 |
+| C19 | 2026-12-19 | 58821f5 | 200 |
 | C20 | 2026-12-19 | 6e9d32d | 200 |
 | C21 | 2026-12-15 | 674ca1e | 200 |
 | C22 | 2026-12-17 | 5ca60b5 | 200 |
 | C23 | 2026-12-17 | dfe2c1f | 200 |
 | C24 | 2026-12-17 | dfe2c1f | 200 |
-| C25 | 2026-12-19 | 6e9d32d | 200 |
+| C25 | 2026-12-19 | 58821f5 | 200 |
 | C26 | 2026-12-17 | 0d2b462 | 200 |
 | C27 | 2026-12-17 | 3d406b6 | 200 |
 | C28 | 2026-12-19 | 6e9d32d | 200 |
 | C29 | 2026-12-19 (auto part) | 6e9d32d | 200 |
 | W1 | 2026-12-19 | 563f38d | 200 |
-| W2 | 2026-12-19 | 8e8be20 | 200 |
+| W2 | 2026-12-19 | 58821f5 | 200 |
 | W3 | 2026-12-19 | 563f38d | 200 |
 | W4 | 2026-12-19 | 6e9d32d | 200 |
 | W5 | 2026-12-19 | c5cefaf | 200 |
-| W6 | 2026-12-19 | 6e9d32d | 200 |
+| W6 | 2026-12-19 | 58821f5 | 200 |
 | W7 | 2026-12-19 | 563f38d | 200 |
 | W8 | 2026-12-19 | 6e9d32d | 200 |
+| W9 | 2026-12-19 | 58821f5 | 200 |
 
 ## How to use it
 
@@ -1264,11 +1265,13 @@ Commits: 9ba05b1, c5cefaf.
 
 Commits: 1f80534, 3abd86b, 9ba05b1.
 
-- **Do:** `testing/net_proto_test.py`, `testing/net_sec_test.py` and
-  `testing/net_cast_test.py`. They need a C compiler, and no Vita: they run the app's own
-  receiver and sessions against the PC's side. `--quick` shortens the first two.
+- **Do:** `testing/net_proto_test.py`, `testing/net_sec_test.py`,
+  `testing/net_cast_test.py` and `testing/soundbuf_test.py`. They need a C compiler, and no
+  Vita: they run the app's own receiver, sessions and sound player against the PC's side.
+  `--quick` shortens the first two.
 - **Pass:** every case. Among others: 5 % of datagrams lost, late or twice; a datagram
-  changed, replayed, or signed with another key is refused; a wrong code never pairs.
+  changed, replayed, or signed with another key is refused; a wrong code never pairs;
+  sound missing for 20 ms leaves no silence and no click.
 - **Record:** the last line of each.
 
 ### W7. The Vita goes away and comes back (semi)
@@ -1294,6 +1297,19 @@ Commits: 9ba05b1.
   option, then C2, C3 and C4.
 - **Pass:** `status` says "link: USB", and the three tests pass.
 - **Record:** their lines.
+
+### W9. The sound when the Wi-Fi pauses (by hand, then the ears)
+
+Commits: 58821f5.
+
+- **Do:** with the cable in and no cast running, `testing/sound_gaps.py`: 30 pauses of 60,
+  100 and 150 ms forced in a steady tone, and the silences in the Vita's sound. It takes 3
+  minutes. Then `testing/sound_gaps.py listen FILE` with some music, and listen to the Vita.
+- **Pass:** no silence for the pauses of 60 and 100 ms, and under 100 ms in all for the ten
+  of 150 (the app of 2026-12-18: 50, 135 and 278 ms). What the radio adds by itself is
+  counted apart, as long as it doesn't fall on a forced pause. By ear: at most a slight
+  waver, no click.
+- **Record:** the four lines, and the app log's "stop; sound since the app started" line.
 
 ## Normal, not failures
 
@@ -1350,6 +1366,7 @@ Commits: 9ba05b1.
 | `src/VitaSync/src/files.c`, `include/files.h` | F1 to F6 |
 | `src/VitaSync/src/cast.c`, `include/cast_proto.h` | C1 to C12, C17 to C19, C24 to C26, C28, C29 |
 | `src/VitaCast/**` (the app) | C2 to C13, C15 to C19, C22 to C29, W2 |
+| The app's `soundbuf.c`, `audio.c` | W6, W9, C2, C9, C10 |
 | `src/VitaSync/include/net_proto.h`; the app's `net.c`, `netrx.c`, `netsec.c`, `link.c` | W1 to W4, W6 to W8 |
 | `VERSION`, `version.sh`, the build scripts, `release.sh`, `include/version.h` | B1, B4, C19 |
 | `src/linux/vitactl.py`: watch, record, analyze | V1 to V3, A1, C2, C9, C10 |

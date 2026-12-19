@@ -4,8 +4,8 @@ over Wi-Fi, the same each time, so that two builds of the app compare.
 
 sound_gaps.py [N]             N pauses (10) of each length, in a steady tone;
                               the Vita's sound recorded and the silences measured
-sound_gaps.py listen FILE [N] the same pauses in FILE's sound, to listen to; no
-                              recording
+sound_gaps.py listen FILE [N] the same pauses in some music, N (3) of each, to
+                              listen to; no recording
 
 During a pause nothing leaves this PC: what waits goes after it, as when the
 radio stops for a moment. The sound is held back 80 ms, like the screen's.
@@ -40,13 +40,16 @@ def vc(*args):
         raise vitactl.VitaError((r.stdout + r.stderr).strip())
 
 
-def make_tone(path, seconds):
-    """A dark picture and a steady 440 Hz tone."""
+def make_clip(path, seconds, music=None):
+    """A dark picture, and a steady 440 Hz tone or the music."""
+    sound = (["-i", music] if music else
+             ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:d={seconds}",
+              "-af", "volume=8dB"])
     subprocess.run(["ffmpeg", "-v", "error", "-y",
-                    "-f", "lavfi", "-i", f"color=0x202020:s=960x544:r=60:d={seconds}",
-                    "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:d={seconds}",
-                    "-af", "volume=8dB", "-ac", "2", "-c:v", "libx264", "-preset", "veryfast",
-                    "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", path], check=True)
+                    "-f", "lavfi", "-i", f"color=0x202020:s=960x544:r=60:d={seconds}", *sound,
+                    "-map", "0:v", "-map", "1:a:0", "-t", str(seconds), "-ac", "2", "-ar", "48000",
+                    "-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                    "-c:a", "pcm_s16le", path], check=True)
 
 
 def cast(source, count, done):
@@ -118,15 +121,18 @@ def main():
             for k in range(count * len(LENGTHS)):
                 time.sleep(max(0, first + k * EVERY_S - time.monotonic()))
                 print(f"a pause of {LENGTHS[k // count]} ms", file=sys.stderr, flush=True)
-        cast(args[1], count, lambda first: threading.Thread(target=tell, args=(first,),
-                                                            daemon=True).start())
+        with tempfile.TemporaryDirectory(prefix="sound-gaps-") as tmp:
+            clip = os.path.join(tmp, "music.mkv")
+            make_clip(clip, int(FIRST_S + count * len(LENGTHS) * EVERY_S) + 30, args[1])
+            cast(clip, count, lambda first: threading.Thread(target=tell, args=(first,),
+                                                             daemon=True).start())
         return 0
 
     count = int(args[0]) if args else 10
     seconds = int(FIRST_S + count * len(LENGTHS) * EVERY_S)
     with tempfile.TemporaryDirectory(prefix="sound-gaps-") as tmp:
         clip, rec = os.path.join(tmp, "tone.mkv"), os.path.join(tmp, "rec.mkv")
-        make_tone(clip, seconds + 30)
+        make_clip(clip, seconds + 30)
         vc("watch", "start", "--audio")
         state = {}
 

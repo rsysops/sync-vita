@@ -383,8 +383,9 @@ Picture, sound, controls, profiles and the app's menu are the same over both.
   happen several times a minute, or not at all, with the Vita in the same place. If it
   bothers you, move closer to the router. With `--encoder vaapi`, the picture stops for
   0.1 to 0.3 s instead, without wrong blocks.
-- **Sound:** a video file's is steady. The PC screen's can cut for a moment, about once
-  or twice a minute: `--av-offset 120` makes that rarer, with the sound about 40 ms later.
+- **Sound:** when the Wi-Fi pauses for a moment, the app fills in the sound, so you rarely
+  hear a cut. If you still do with the PC's screen, `--av-offset 120` makes them rarer, with the
+  sound about 40 ms later.
 - **Picture quality** is a little lower than over USB at the same bitrate. `--bitrate 10M`
   makes up for it, if your Wi-Fi follows.
 - **The Vita's Wi-Fi power saving** (Settings > Power Save Settings) can stay on:
@@ -576,7 +577,8 @@ Open problems are listed in [TODO.md](TODO.md).
   `src/VitaSync/include/cast_proto.h`, and what carries it over Wi-Fi in
   `src/VitaSync/include/net_proto.h`.
 - `testing/net_proto_test.py`, `net_sec_test.py` and `net_cast_test.py` test the
-  cast over Wi-Fi on the PC alone, with a made-up Vita.
+  cast over Wi-Fi on the PC alone, with a made-up Vita; `soundbuf_test.py`, the app's
+  sound player.
 - `src/VitaCast/`: the VitaSync Cast app (`./build-cast.sh`, same Docker
   image): reader, decoder, sound and controls threads.
 - [docs/TESTING.md](docs/TESTING.md): the tests to run on a real Vita

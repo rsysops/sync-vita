@@ -134,6 +134,10 @@ pass keeps it.
   passed.
 - **Again at 196c2d8,** with the profile list dragged by a finger (the same plugin, a new app):
   `zones_test.py`, C28, C31 and C32, then the list by hand. All passed.
+- **Again at 46c6470,** with the pictures a second and the lag on the Vita's screen (the same
+  plugin, a new app): `zones_test.py`, `meter_test.py`, C25, C28, C31, C32 and C33, then the
+  label next to `loop_latency.py`, with the PC loaded, and over Wi-Fi from the two PCs. All
+  passed.
 
 ## How to use it
 

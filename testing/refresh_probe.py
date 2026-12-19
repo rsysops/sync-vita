@@ -7,9 +7,9 @@ refresh_probe.py [--mode keyframes|refresh|wave] [--cycle N] [--lose N]
                  [--times N] [--skip-first] [--seconds S] [--wifi]
                  [--no-watch] [--keep DIR] [--against REC] [--read REC]
 
-  --mode        keyframes: the cast as it is, one a second and one when asked
-                refresh: intra-refresh, and the app never waits after a loss:
-                each picture is marked as a keyframe, so it decodes the next
+  --mode        keyframes: one a second and one when asked, as a cast over USB
+                refresh: intra-refresh, as a cast over Wi-Fi: each picture is
+                marked as a keyframe, so after a loss the app decodes the next
                 one whatever is missing
                 wave: the same, but only the pictures that start a cycle are
                 marked: the app waits for the next one
@@ -26,8 +26,9 @@ refresh_probe.py [--mode keyframes|refresh|wave] [--cycle N] [--lose N]
   --read        no cast: reads a kept recording again (with the same --lose)
 
 VitaSync Cast has to be open on the Vita, the cable in, and no cast running.
-The app needs no change: it decodes any picture marked as a keyframe. The
-script casts a moving picture it knows, records the Vita's screen meanwhile
+Over Wi-Fi, keyframes and refresh are vitactl.py's own; over USB, where a cast
+has no refresh, the script marks the pictures itself, as it does for wave. It
+casts a moving picture it knows, records the Vita's screen meanwhile
 (`watch`), finds which picture each recorded one is, and how far from it.
 After each loss: how long the picture stood still, how low it fell (dB), and
 how long until it was clean again.
@@ -138,7 +139,9 @@ def cast(o, recording):
     gone = {f + i for f in lost for i in range(o["lose"])} | ({0} if o["skip"] else set())
     seconds = (lost[-1] + 150) / FPS if lost else o["seconds"]
     result = {"lost": lost, "seconds": seconds}
-    real_key, real_cmd = vitactl.is_keyframe, vitactl.cast_ffmpeg_cmd
+    real_key = vitactl.is_keyframe
+    # vitactl.py marks the pictures itself, or this script does.
+    marks = o["mode"] == "wave" or (o["mode"] == "refresh" and o["link"] == "usb")
     link_class = vitactl.VitaCastNet if o["link"] == "wifi" else vitactl.VitaCast
     real_send = link_class.send_au
 
@@ -147,7 +150,9 @@ def cast(o, recording):
         n[0] += 1
         if i == 0:
             result["t0"] = time.time()
-        current[0] = (real_key(au) if o["mode"] == "keyframes" else
+        if marks:
+            link.refresh = False
+        current[0] = (real_key(au) if not marks else
                       True if o["mode"] == "refresh" else
                       real_key(au) or b"\x00\x00\x01\x06" in au)
         if i in gone:
@@ -159,14 +164,6 @@ def cast(o, recording):
                 link.seq = (link.seq + 1) & 0xFFFFFFFF
             return False
         return real_send(link, au, pts_us)
-
-    def cmd(*args, **kw):
-        c = real_cmd(*args, **kw)
-        if o["mode"] != "keyframes":
-            i = c.index("-x264-params") + 1
-            c[i] += ":intra-refresh=1"
-            c[c.index("-g") + 1] = str(o["cycle"])
-        return c
 
     def work():
         try:
@@ -194,14 +191,14 @@ def cast(o, recording):
     opts = {"source": CLIP, "fps": FPS, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
             "sound": False, "default_sink": False, "also_local": False,
             "av_offset": vitactl.CAST_AV_OFFSET_MS, "kbd_layout": "us", "map": cast_map,
-            "link": o["link"]}
+            "link": o["link"], "refresh": 0 if o["mode"] == "keyframes" else o["cycle"]}
     if o["link"] == "wifi":
         opts["vita"], _, vita_id = vitactl.net_choose_vita(vitactl.PairStore())
         opts["vita_id"] = vita_id.hex()
-    link_class.send_au, vitactl.cast_ffmpeg_cmd = send, cmd
+    link_class.send_au = send
     vitactl.is_keyframe = lambda au: current[0]
-    if o["mode"] != "keyframes":
-        vitactl.KeyframeAsker.poll = lambda self, dropped, now: None
+    if marks:
+        vitactl.KeyframeAsker.poll = lambda *args: None
     worker = threading.Thread(target=work)
     worker.start()
     with contextlib.redirect_stdout(io.StringIO()):
@@ -247,7 +244,9 @@ def after_losses(seen, lost, clean=None):
     out = []
     for first in lost:
         before = [q for _, i, q in seen if first - 40 <= i < first - 3]
-        near = [s for s in seen if first - 3 <= s[1] < first + EVERY - 10]
+        # The decoder holds 2 pictures or more: the screen stops on one shown
+        # 3 or 4 before the lost one.
+        near = [s for s in seen if first - 10 <= s[1] < first + EVERY - 10]
         if len(before) < 10 or len(near) < 10:
             continue
         before = statistics.median(before)

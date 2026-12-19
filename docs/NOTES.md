@@ -245,7 +245,7 @@ buffer.
 | `-bf 0`, `-refs 1` | no picture waits for a later one, and the decoder has a single earlier one to keep |
 | `-profile:v main`, `-level 4.1` | what the decoder was proven with, in the first test (06a4098) |
 | `aud=1` | a delimiter starts each access unit (one picture), which is where `vitactl.py` cuts the stream |
-| `-g 60` | a keyframe each second, so a loss never lasts longer |
+| `-g 60` | a keyframe each second, so a loss never lasts longer (over Wi-Fi: [intra-refresh](#no-more-keyframes-the-decoder-goes-on-after-a-loss)) |
 | 8 Mbit/s, with a buffer of a quarter of a second (`--bitrate`) | keeps keyframes from growing too large |
 
 ### Filler after VAAPI's pictures
@@ -437,7 +437,7 @@ Measured on 2026-12-19 on the laptop, with the Vita 4 to 20 ms away (ping), by
   the controls go out 60 times a second.
 - **The losses change within minutes,** with nothing moved: from 0.5 to 6 % of datagrams
   asked again. About two thirds arrive in time.
-- **A lost picture stops the cast for 0.1 to 0.3 s:** 60 ms before the app gives up,
+- **A lost picture stops a cast with keyframes for 0.1 to 0.3 s:** 60 ms before the app gives up,
   then the request, the encoder and a keyframe of some 43 datagrams.
 - **The keyframe can be lost too,** as losses come in bursts. The app then said so only
   in its next report, up to 500 ms later. Since 563f38d it reports every 100 ms while it
@@ -451,17 +451,25 @@ Measured on 2026-12-19 on the laptop, with the Vita 4 to 20 ms away (ping), by
 x264's `intra-refresh` makes no large keyframe after the first. A band of fresh picture
 sweeps across the screen instead, a little in each picture. Measured on 2026-12-19 with
 `testing/refresh_probe.py`, which casts a moving picture it knows and records the Vita's
-screen. The app is unchanged: the script marks every picture as a keyframe, so the app
-decodes the next one whatever is missing. Ten losses a row; medians, with the extremes:
+screen. The app is unchanged: every picture is marked as a keyframe, so the app decodes
+the next one whatever is missing. Ten losses a row; medians, with the extremes:
 
 | | lost in a row | the picture stands still | clean again after |
 |---|---|---|---|
-| USB, keyframes (as today) | 1 | 150 ms (34 to 233) | at once |
+| USB, keyframes | 1 | 150 ms (34 to 233) | at once |
 | USB, refresh over 15 pictures | 1 | 34 (33 to 50) | 225 ms (101 to 400) |
 | | 3 | 67 (50 to 84) | 342 (117 to 450) |
 | | 15 | 266 (250 to 267) | 300 (167 to 467) |
 | Wi-Fi, keyframes | 1 | 258 (50 to 333) | at once |
-| Wi-Fi, refresh over 15 pictures | 1 | 75 (50 to 100) | 175 (117 to 367) |
+| Wi-Fi, refresh over 15 pictures | 1 | 75 (50 to 100) | 175 (100 to 434) |
+| Wi-Fi again, with `cast start`'s own code (6e9d32d): keyframes | 1 | 200 (83 to 284) | at once |
+| | 3 | 117 (100 to 316) | at once |
+| the same, refresh over 15 pictures | 1 | 75 (66 to 84) | 217 (67 to 400) |
+| | 3 | 117 (84 to 167) | 300 (101 to 1017: real losses followed) |
+
+Over Wi-Fi the app waits 60 ms before it gives up on a picture, so 3 pictures lost can't
+take less than 110 ms. Keyframes do as well when a regular one happens to come next, and
+much worse when it doesn't.
 
 - **The Vita's decoder takes it:** no decode error in any run, 2 pictures held as before
   (no added lag), and it even starts without the opening keyframe.
@@ -473,8 +481,23 @@ decodes the next one whatever is missing. Ten losses a row; medians, with the ex
   stays the same.
 - **It costs about 1 dB of quality** at the same bitrate with a cycle of 15 (PSNR 36.2
   against 37.5, on the PC), 0.8 with 30.
-- **Whether it loses less isn't known.** In six casts of 2 minutes over Wi-Fi, three of
-  each in turn, the radio was too good: 2 messages lost in all, both with keyframes.
+- **With real losses** (2026-12-19, six casts of 2 minutes, each in turn): with
+  keyframes, 65 gaps stopped the picture for 8.6 s in all, 0.48 s at worst, and the app
+  skipped 648 pictures. With refresh, 28 gaps, 15 ms of waiting in all and 30 pictures
+  skipped. These waits come after the 60 ms before the app gives up. 54 to 56 pictures
+  shown a second against 57 to 58. The radio also lost fewer messages during the refresh
+  casts (46 against 118), but it varies too much to say that refresh is the reason.
+- **What `cast start` does** (`cast_refresh_cycle()`): refresh over a quarter of a second,
+  over Wi-Fi and with x264 only. The cable loses almost nothing, so it would pay the
+  quality for no gain; ffmpeg's VAAPI encoder has no such mode. At 30 pictures/s it costs
+  1.9 dB instead of 1, as the cycle is only 8 pictures long.
+- **A session still starts on a keyframe.** After the app has been away, its first picture
+  would be a damaged one. So the PC marks nothing until a real keyframe has gone out; the
+  app asks for it, and the picture is back 0.2 to 0.3 s after the session. With an ffmpeg
+  older than 6.1, which can't be asked, the PC starts on a new sweep instead, 0.6 to 0.7 s
+  after the session. Both were tried five times, the session cut from the PC.
+- **A decode error asks for a keyframe too,** as no regular one would come to repair the
+  picture. None has been seen.
 
 ## Capture: video
 
@@ -622,7 +645,7 @@ The kernel has little memory to spare, and that shaped the plugin:
 | The whole lag and the button's return, without a person | `./build-cast.sh TIMING=1`, then `testing/loop_latency.py` | C27 |
 | The same over Wi-Fi | the same app, then `testing/loop_latency.py --wifi` | [W5](TESTING.md#w5-the-lag-usb-against-wi-fi-semi) |
 | How long a burst of losses stops the picture | `testing/net_burst.py` | W4 |
-| What the Vita shows after a lost picture | `testing/refresh_probe.py` | |
+| What the Vita shows after a lost picture | `testing/refresh_probe.py` | W4 |
 | A cast's sound against its picture | `testing/av_offset.py` | C10 |
 | A cast's losses and rates | `vitactl.py status` | C2, C11, C25 |
 | The raw speed to the Vita | `vitactl.py cast --bench` | C1 |

@@ -248,14 +248,6 @@ Works since 2026-12-19, tried on the laptop only
   messages in 40 s (2026-12-19, about 52 pictures shown a second), where most casts with
   the Vita on the table lost 0 to 30 in as long. One run only: whether it was the hands
   or the radio at that moment isn't known.
-- **Intra-refresh instead of keyframes.** Tested and it works
-  ([docs/NOTES.md](docs/NOTES.md#no-more-keyframes-the-decoder-goes-on-after-a-loss)):
-  after a lost picture, the cast stands still for 75 ms instead of 258, then shows a few
-  wrong blocks for about 0.2 s. `vitactl.py` alone can do it. To decide or try:
-  - over Wi-Fi only, or over USB too;
-  - the cycle: 15 pictures clean soonest, 30 cost a little less quality;
-  - the app coming back from the background: a keyframe on request, as today;
-  - VAAPI keeps its keyframes: ffmpeg 6.1's encoder has no such mode.
 - **Battery life** of the Vita during a cast without the cable: not measured.
 
 ## Ideas (very low priority)

@@ -65,10 +65,14 @@ laptop, there and back, the two links in turn; medians of 200 in each of two run
 | Frames shown a second | 58.7 to 59.9 | 56.7 to 59.0 |
 
 - **The picture also stops now and then,** when a lost packet can't be sent again in
-  time. In two casts of five minutes, with the Vita in the same place, it stopped 24
-  and 57 times: half of them for less than 0.2 s, the longest for 0.6 and 1 s. Other
-  casts of 20 s to 100 s lost nothing. Held in the hands, without the cable, one cast
-  showed about 52 frames/s for 40 s.
+  time: for 75 ms (median) with x264, then a few wrong blocks for about 0.2 s. Five
+  minutes of the PC's screen lost 41 messages and showed 56.9 frames/s.
+- **With VAAPI it stops for longer,** as it waits for a whole new picture: half the stops
+  under 0.2 s, the longest 0.6 to 1 s. x264 did the same until 6e9d32d
+  ([how it changed](NOTES.md#no-more-keyframes-the-decoder-goes-on-after-a-loss)).
+- **This costs x264 about 1 dB of quality** against USB, at the same bitrate. The lag
+  above was measured before the change; the Vita's decoder holds as many frames as
+  before, so it should be the same.
 - **The laptop is on Wi-Fi too** (5 GHz, the Vita on 2.4 GHz), so each packet crosses
   the air twice. A PC on Ethernet should do a little better; not measured.
 

@@ -36,49 +36,49 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | test | last pass | commit | plugin build |
 |---|---|---|---|
 | Quick pass | 2026-12-16 | 7a0ceea | 200 |
-| B1 | 2026-12-15 | 674ca1e | 200 |
-| B2 | 2026-12-15 | 674ca1e | 200 |
+| B1 | 2026-12-19 | 6e9d32d | 200 |
+| B2 | 2026-12-19 | 6e9d32d | 200 |
 | B3 | 2026-12-15 | 674ca1e | 200 |
-| B4 | 2026-12-16 | e9b64c8 | 200 |
+| B4 | 2026-12-19 | 6e9d32d | 200 |
 | B5 | 2026-12-15 | 674ca1e | 200 |
 | V1 | 2026-12-15 | 674ca1e | 200 |
-| V2 | 2026-12-15 | 674ca1e | 200 |
-| V3 | 2026-12-15 | 674ca1e | 200 |
+| V2 | 2026-12-19 | 6e9d32d | 200 |
+| V3 | 2026-12-19 | 6e9d32d | 200 |
 | V4 | 2026-12-15 | 674ca1e | 200 |
-| V5 | 2026-12-15 | 674ca1e | 200 |
-| A1 | 2026-12-15 | 674ca1e | 200 |
+| V5 | 2026-12-19 | 6e9d32d | 200 |
+| A1 | 2026-12-19 | 6e9d32d | 200 |
 | A2 | 2026-12-15 | 674ca1e | 200 |
 | A3 | 2026-12-15 | 674ca1e | 200 |
 | A4 | 2026-12-15 | 674ca1e | 200 |
 | I1 | 2026-12-15 | 674ca1e | 200 |
-| I2 | 2026-12-15 | 674ca1e | 200 |
-| I3 | 2026-12-15 | 674ca1e | 200 |
+| I2 | 2026-12-19 | 6e9d32d | 200 |
+| I3 | 2026-12-19 | 6e9d32d | 200 |
 | I4 | 2026-12-15 | 674ca1e | 200 |
-| I5 | 2026-12-15 | 674ca1e | 200 |
-| I6 | 2026-12-15 | 674ca1e | 200 |
+| I5 | 2026-12-19 | 6e9d32d | 200 |
+| I6 | 2026-12-19 | 6e9d32d | 200 |
 | I7 | 2026-12-15 | 674ca1e | 200 |
 | I8 | 2026-12-15 | 674ca1e | 200 |
-| F1 | 2026-12-15 | 674ca1e | 200 |
-| F2 | 2026-12-15 | 674ca1e | 200 |
-| F3 | 2026-12-15 | 674ca1e | 200 |
-| F4 | 2026-12-15 | 674ca1e | 200 |
-| F5 | 2026-12-15 | 674ca1e | 200 |
-| F6 | 2026-12-15 | 674ca1e | 200 |
+| F1 | 2026-12-19 | 6e9d32d | 200 |
+| F2 | 2026-12-19 | 6e9d32d | 200 |
+| F3 | 2026-12-19 | 6e9d32d | 200 |
+| F4 | 2026-12-19 | 6e9d32d | 200 |
+| F5 | 2026-12-19 | 6e9d32d | 200 |
+| F6 | 2026-12-19 | 6e9d32d | 200 |
 | Y1 | 2026-12-15 | 674ca1e | 200 |
 | Y2 | 2026-12-15 | 674ca1e | 200 |
 | Y3 | 2026-12-15 | 674ca1e | 200 |
 | Y4 | 2026-12-16 | 7a0ceea | 200 |
-| C1 | 2026-12-19 | 563f38d | 200 |
-| C2 | 2026-12-19 | 563f38d | 200 |
-| C3 | 2026-12-19 | 563f38d | 200 |
-| C4 | 2026-12-19 | 563f38d | 200 |
-| C5 | 2026-12-17 | 13d968b | 200 |
-| C6 | 2026-12-17 | 13d968b | 200 |
-| C7 | 2026-12-17 | 13d968b | 200 |
-| C8 | 2026-12-17 | 13d968b | 200 |
-| C9 | 2026-12-19 | 563f38d | 200 |
-| C10 | 2026-12-17 | 13d968b | 200 |
-| C11 | 2026-12-17 | 13d968b | 200 |
+| C1 | 2026-12-19 | 6e9d32d | 200 |
+| C2 | 2026-12-19 | 6e9d32d | 200 |
+| C3 | 2026-12-19 | 6e9d32d | 200 |
+| C4 | 2026-12-19 | 6e9d32d | 200 |
+| C5 | 2026-12-19 | 6e9d32d | 200 |
+| C6 | 2026-12-19 | 6e9d32d | 200 |
+| C7 | 2026-12-19 | 6e9d32d | 200 |
+| C8 | 2026-12-19 | 6e9d32d | 200 |
+| C9 | 2026-12-19 | 6e9d32d | 200 |
+| C10 | 2026-12-19 | 6e9d32d | 200 |
+| C11 | 2026-12-19 | 6e9d32d | 200 |
 | C12 | 2026-12-17 | f139ce4 | 200 |
 | C13 | 2026-12-17 | dfe2c1f | 200 |
 | C14 | 2026-12-17 | 5ca60b5 | 200 |
@@ -86,25 +86,25 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | C16 | 2026-12-17 | 5ca60b5 | 200 |
 | C17 | 2026-12-17 | 5ca60b5 | 200 |
 | C18 | 2026-12-17 | 0d2b462 | 200 |
-| C19 | 2026-12-19 | 563f38d | 200 |
-| C20 | 2026-12-17 | 13d968b | 200 |
+| C19 | 2026-12-19 | 6e9d32d | 200 |
+| C20 | 2026-12-19 | 6e9d32d | 200 |
 | C21 | 2026-12-15 | 674ca1e | 200 |
 | C22 | 2026-12-17 | 5ca60b5 | 200 |
 | C23 | 2026-12-17 | dfe2c1f | 200 |
 | C24 | 2026-12-17 | dfe2c1f | 200 |
-| C25 | 2026-12-19 | 563f38d | 200 |
+| C25 | 2026-12-19 | 6e9d32d | 200 |
 | C26 | 2026-12-17 | 0d2b462 | 200 |
 | C27 | 2026-12-17 | 3d406b6 | 200 |
-| C28 | 2026-12-19 | 563f38d | 200 |
-| C29 | — | | |
+| C28 | 2026-12-19 | 6e9d32d | 200 |
+| C29 | 2026-12-19 (auto part) | 6e9d32d | 200 |
 | W1 | 2026-12-19 | 563f38d | 200 |
-| W2 | 2026-12-19 | 563f38d | 200 |
+| W2 | 2026-12-19 | 6e9d32d | 200 |
 | W3 | 2026-12-19 | 563f38d | 200 |
-| W4 | 2026-12-19 | 563f38d | 200 |
+| W4 | 2026-12-19 | 6e9d32d | 200 |
 | W5 | 2026-12-19 | c5cefaf | 200 |
-| W6 | 2026-12-19 | 563f38d | 200 |
+| W6 | 2026-12-19 | 6e9d32d | 200 |
 | W7 | 2026-12-19 | 563f38d | 200 |
-| W8 | 2026-12-19 | 563f38d | 200 |
+| W8 | 2026-12-19 | 6e9d32d | 200 |
 
 ## How to use it
 
@@ -1220,17 +1220,29 @@ Commits: 9ba05b1.
 
 ### W4. A lost picture comes back (semi)
 
-Commits: 1f80534, 9ba05b1, 563f38d.
+Commits: 1f80534, 9ba05b1, 563f38d, 6e9d32d.
 
-- **Do:** `cast start --test --wifi`, then 8 times `cast _drop`, 1 to 2 s apart: the
-  cast holds back one picture for good. Then read `lost_ms` in
-  `$XDG_RUNTIME_DIR/vitactl/cast.json`.
-- **Then** two losses in a row, with no cast running: `testing/net_burst.py second`,
-  then `testing/net_burst.py key`.
+With x264 the picture goes on by itself; with VAAPI it waits for a keyframe. Unlock the
+Vita first: the script reads its screen.
+
+- **x264:** `cast start --test --wifi`, then 8 times `cast _drop`, about 1 s apart: the
+  cast holds back one picture for good. Then `cast stop`, and:
+  - `testing/refresh_probe.py --wifi --seconds 45 --keep DIR`
+  - `testing/refresh_probe.py --wifi --lose 1 --against DIR/refresh-15-lose0.mkv`, then
+    the same with `--lose 3`. The script makes its clip the first time (2 minutes), and
+    takes a few more to read each recording.
+- **Pass:** `cast.json` (in `$XDG_RUNTIME_DIR/vitactl/`) has 8 `dropped_aus`, one
+  keyframe and none asked for. The median standstill is under 100 ms with 1 lost and
+  under 150 with 3 (75 and 117 on 2026-12-19), and the picture is clean again within
+  0.5 s. No decode error.
+- **VAAPI:** `cast start --test --wifi --encoder vaapi`, 8 times `cast _drop`, then read
+  `lost_ms` in `cast.json`. Then `cast stop`, `testing/net_burst.py second` and
+  `testing/net_burst.py key`: two losses in a row.
 - **Pass:** each time a keyframe leaves the PC within 400 ms. After the pairs, the median
-  stop is under 250 ms with `second` and under 500 with `key` (163, and 281 and 451, on
-  2026-12-19). Natural losses add stops of their own: run it again if one is over.
-- **Record:** the delays, and the script's line. In the app's log, "gap" then "picture
+  stop is under 250 ms with `second` and under 500 with `key` (180 and 424 on
+  2026-12-19).
+- Natural losses add to both: look at the app's log and run it again if one is over.
+- **Record:** the delays, and the scripts' lines. In the app's log, "gap" then "picture
   back after N ms".
 
 ### W5. The lag, USB against Wi-Fi (semi)
@@ -1266,8 +1278,9 @@ Commits: 9ba05b1.
   - put the Vita to sleep with the power button, wait 10 s, wake it, and go back to the
     app if it isn't in front.
 - **Pass:** nothing stays pressed on the PC. Each time the cast resumes by itself within
-  a few seconds of the app being back, with its sound and its controls profile. `status`
-  says "opened again".
+  a few seconds of the app being back, with its sound and its controls profile, and a
+  clean picture from the first one. `status` says "opened again", and one keyframe asked
+  for each time.
 - **Record:** `status` while the Vita is away and after; the app's log.
 
 ### W8. USB is unchanged (auto)

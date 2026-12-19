@@ -379,8 +379,12 @@ Picture, sound, controls, profiles and the app's menu are the same over both.
 - **Lag:** about 16 ms more than over USB, so a little over 0.1 s in all
   ([measurements](docs/PERFORMANCE.md#over-wi-fi)).
 - **Losses:** the PC sends again what the radio loses. When that fails, the picture
-  stops, most often for 0.1 to 0.3 s. It can happen several times a minute, or not at
-  all, with the Vita in the same place. If it bothers you, move closer to the router.
+  stops for a little under 0.1 s, then shows a few wrong blocks for about 0.2 s. It can
+  happen several times a minute, or not at all, with the Vita in the same place. If it
+  bothers you, move closer to the router. With `--encoder vaapi`, the picture stops for
+  0.1 to 0.3 s instead, without wrong blocks.
+- **Picture quality** is a little lower than over USB at the same bitrate. `--bitrate 10M`
+  makes up for it, if your Wi-Fi follows.
 - **The Vita's Wi-Fi power saving** (Settings > Power Save Settings) can stay on:
   it made no difference while data was streaming.
 - **Battery:** without the cable, the Vita runs on its battery. How long it lasts
@@ -552,7 +556,7 @@ is one command.
 - **The cast picture freezes for up to a second** after the app was in the
   background: it waits for the next keyframe. With ffmpeg 6.1 or newer on the
   PC, the app asks for one and gets it in about 0.2 s; with an older one they
-  come once a second (`status` says so).
+  come once a second (`status` says so), or after about 0.7 s over Wi-Fi.
 
 Open problems are listed in [TODO.md](TODO.md).
 

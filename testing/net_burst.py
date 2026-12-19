@@ -9,6 +9,9 @@ net_burst.py second|key [N]        (10 pairs by default)
            that follows
   key      a picture never sent, then that keyframe too
 
+Only a cast with keyframes shows it, so this one is encoded with VAAPI: over
+Wi-Fi, x264 makes none after the first (its losses: refresh_probe.py).
+
 Casts the test pattern to the paired Vita that answers, with VitaSync Cast
 open on it and no cast running. The stops are read from the app's log, over
 USB: the cable has to be in.
@@ -77,7 +80,7 @@ def pairs(mode, count):
     threading.Thread(target=work, daemon=True).start()
     with contextlib.redirect_stdout(io.StringIO()):
         vitactl.cast_run({
-            "source": "test", "fps": 60, "bitrate": 8_000_000, "encoder": "x264", "qp": 24,
+            "source": "test", "fps": 60, "bitrate": 8_000_000, "encoder": "vaapi", "qp": 24,
             "sound": True, "default_sink": False, "also_local": False,
             "av_offset": vitactl.CAST_AV_OFFSET_MS, "kbd_layout": "us", "map": cast_map,
             "link": "wifi", "vita": ip, "vita_id": vita_id.hex()})

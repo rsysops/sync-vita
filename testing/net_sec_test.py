@@ -6,8 +6,8 @@ net_sec_test.py [--quick]
 Compiles the app's side (src/VitaCast/src/netsec.c) with gcc into a library in
 a temporary folder and runs vitactl.py's side (NetPair, NetHello, NetSession,
 PairStore) against it, datagram by datagram. netsec.c uses libsodium: its
-headers come from the vitasdk Docker image (the same the app builds with),
-and the library is this PC's libsodium.so.23.
+headers come from the vitasdk Docker image (the same the app builds with), or
+from the folder in SODIUM_INCLUDE, and the library is this PC's libsodium.
 
 Checks: X25519 against RFC 7748 and against libsodium; a whole pairing, and
 every way one must fail (wrong code, refused, tampered answers, a man in the
@@ -20,6 +20,7 @@ Exit status 0 when every case passes.
 """
 import argparse
 import ctypes
+import glob
 import os
 import stat
 import struct
@@ -34,7 +35,9 @@ sys.path.insert(0, os.path.join(ROOT, "src", "linux"))
 import vitactl as v  # noqa: E402
 
 VITASDK_IMAGE = "vitasdk/vitasdk:2026.08"
-LIBSODIUM = "/lib/x86_64-linux-gnu/libsodium.so.23"
+# Without the -dev package there's no libsodium.so to link with -lsodium.
+LIBSODIUM = next(iter(sorted(glob.glob("/lib/x86_64-linux-gnu/libsodium.so.*") +
+                             glob.glob("/usr/lib64/libsodium.so.*"))), "-lsodium")
 
 HELPERS_C = r"""
 #include <string.h>
@@ -79,7 +82,10 @@ class Stats(ctypes.Structure):
 
 
 def sodium_headers(tmp):
-    """libsodium's headers, as vitasdk has them."""
+    """libsodium's headers, as vitasdk has them; or those of the folder in
+    SODIUM_INCLUDE, on a PC without Docker."""
+    if os.environ.get("SODIUM_INCLUDE"):
+        return os.environ["SODIUM_INCLUDE"]
     inc = os.path.join(tmp, "sodium-include")
     os.makedirs(inc)
     tar = subprocess.run(["docker", "run", "--rm", VITASDK_IMAGE, "sh", "-c",

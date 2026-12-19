@@ -463,6 +463,10 @@ where taps would be off by the width of the bars.
   The desktop over USB wasn't tried: its Vita cable was in the laptop.
 - **A real video without the cable:** a game's 1080p30 cinematic, H.264 and 5.1 sound, from
   the desktop for about a minute. The user heard no cut, and the sound matched the picture.
+- **The cursor and the touches, at 1bd0b31** (tests W10, C6): three Wi-Fi casts started and
+  stopped, followed with a KWin script: no jump, 1 or 2 px from the nudge that keeps the
+  cursor visible. Then the screen's cast without the cable, by the user: picture, sound, tap,
+  right-click under the finger all fine, and the cursor stayed put.
 
 ## What the desktop can't do yet
 

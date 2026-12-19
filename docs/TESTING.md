@@ -106,7 +106,7 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 | W7 | 2026-12-19 | 563f38d | 200 |
 | W8 | 2026-12-19 | 6e9d32d | 200 |
 | W9 | 2026-12-19 | 58821f5 | 200 |
-| W10 | 2026-12-19 (with the cable) | 3671b70 | 200 |
+| W10 | 2026-12-19 | 3671b70 | 200 |
 
 ## How to use it
 

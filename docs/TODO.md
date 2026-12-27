@@ -10,7 +10,17 @@ the commit messages of plugin builds 110 to 153.
   second PC, on a USB hub or not (30 s recordings with sound, same plugin build).
   Each frame seems to take slightly longer to send than 60 a second allows. The
   second PC's USB controller or its kernel makes it slower, not its ffmpeg
-  ([docs/HARDWARE.md](docs/HARDWARE.md), H1 and H3).
+  ([HARDWARE.md](HARDWARE.md), H1 and H3).
+
+## For the release: the user guides on the GitHub wiki
+
+- **Move the user guides** ([CASTING.md](CASTING.md), [CONTROL.md](CONTROL.md) and
+  [TROUBLESHOOTING.md](TROUBLESHOOTING.md)) to the repository's GitHub wiki, one page each,
+  and link to it from the README and the release notes. The developers' docs stay in
+  `docs/`.
+- **To decide then:** whether the guides also stay in `docs/`. The wiki is a separate git
+  repository, so it doesn't follow the release tags: someone on an older release would
+  read the newest guide.
 
 ## Version 1.0: to do on the Bazzite desktop
 
@@ -78,8 +88,8 @@ of the same device a control presses.
 ### The virtual DualShock 4: what it doesn't do
 
 Since 1.0, `GYRO = PAD` makes a virtual DualShock 4 on the PC
-(`VirtualDS4` in `vitactl.py`, through `/dev/uhid`; README, test C24). Left
-out:
+(`VirtualDS4` in `vitactl.py`, through `/dev/uhid`; [CASTING.md](CASTING.md#dualshock-4),
+test C24). Left out:
 
 - **The generic gamepad stays listed.** "SONY PSVita" is grabbed and sends
   nothing, but a game that takes the first controller may take that one:

@@ -223,7 +223,7 @@ Patching gamescope's timer to follow the Vita's refresh would add the sync too.
 
 The decoder's 35 ms, the display's 17 and the PC's 47 (42 on the desktop PC, under
 Wayland: [H6](HARDWARE.md#h6-the-cast-of-the-screen)). The leads that remain
-are in [TODO.md](../TODO.md). The display's wait comes from pictures that
+are in [TODO.md](TODO.md). The display's wait comes from pictures that
 leave the PC unevenly: the grab is even (99 % within 14 to 20 ms of the one
 before), what leaves ffmpeg isn't (48 to 74 %). Shortening it was tried and
 dropped: [above](#shortening-the-displays-wait-dropped).
@@ -294,7 +294,7 @@ Its main advantage is the load it takes off the processor. x264 stays
 the default because it keeps to a bitrate and works on any PC.
 
 On this chip, controlling the bitrate needs Intel's HuC firmware: not tried,
-see [TODO.md](../TODO.md).
+see [TODO.md](TODO.md).
 
 ### MJPEG is too slow
 

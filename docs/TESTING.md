@@ -180,7 +180,7 @@ pass keeps it.
 ## Before you start
 
 - **The Vita:** henlo run, the plugin up (`lsusb` shows `054c:1337`, about
-  40 s after henlo's menu), VitaShell's USB transfer closed. For B, V, A, I
+  15 s after henlo's menu), VitaShell's USB transfer closed. For B, V, A, I
   and F, LiveArea in front. For C, **VitaSync Cast** installed
   (`ux0:app/VSCT00001`), and opened when asked; its version must match the
   plugin's cast protocol (a yellow screen says which is too old, or that
@@ -280,7 +280,7 @@ Commits: 2ccd87a.
 Commits: c367049.
 
 - **Do:** the user restarts the Vita, runs henlo and opens VitaSync Cast
-  right away, before the plugin takes USB (about 40 s). Then `$VITACTL
+  right away, before the plugin takes USB (about 15 s). Then `$VITACTL
   status`, and `watch start` with a shot.
 - **Pass:** `054c:1337` comes up as in B1, and `status` says "frame buffer:
   in video memory (the kernel's RAM was full)"; the video runs at its usual
@@ -921,7 +921,7 @@ Commits: 911cb35, 2e906ad, bd4ee8c.
   cast" (amber); "Video capture off" within a second of `watch stop`. Cable
   out: "No PC on the USB cable", and "Connect the Vita to the PC with its
   USB cable." under the spinner; back in: "PC connected" again. Opened right
-  after henlo, before the plugin takes USB (about 40 s): "USB used by the
+  after henlo, before the plugin takes USB (about 15 s): "USB used by the
   system" (amber), then "PC connected" by itself. The log has
   "plugin <version> (build N), state 0x…". Without `watch`, the screen still
   dims and goes off as in C15 (the spinner doesn't count as a cast): the
@@ -1280,7 +1280,7 @@ PC, with casts made up for it.
 
 ## W: cast over Wi-Fi
 
-The same cast, with no cable ([README](../README.md#wi-fi)). The Vita and the PC are on
+The same cast, with no cable ([CASTING.md](CASTING.md#wi-fi)). The Vita and the PC are on
 the same network, and VitaSync Cast shows its Wi-Fi address at the bottom of its idle
 screen. `vitactl`'s input, shots and file commands still need the cable: a test that
 drives the Vita leaves it in and forces Wi-Fi with `--wifi`.
@@ -1511,7 +1511,7 @@ Commits: 3cc6b85, 3671b70.
 - **Old commits with nothing left to test:** the Windows app and its
   tutorial (removed in 87a059f), the renames (07becda, eb87ce9), the build
   scripts (5e1bec9, a14b6cf) beyond B1, the docs and TODO commits.
-- **Wi-Fi from other PCs:** a PC on Ethernet ([TODO.md](../TODO.md)) and a firewall that
+- **Wi-Fi from other PCs:** a PC on Ethernet ([TODO.md](TODO.md)) and a firewall that
   blocks the search have not been tried. Bazzite's lets it through
   ([HARDWARE.md](HARDWARE.md#h7-the-cast-over-wi-fi)).
 - **Other PCs:** Wayland (the cast captures X11 only), other USB ports and

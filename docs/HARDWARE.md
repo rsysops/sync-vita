@@ -351,7 +351,7 @@ Not tried: the desktop processor's own graphics (`renderD129`) with the Vita.
   chip is of a kind not tried yet.
 - **Also on the desktop:** does its VAAPI hold a bitrate (`-rc_mode CBR` or
   `VBR`)? The laptop's doesn't without extra firmware. If it does, VAAPI could
-  aim at `--bitrate` where the driver allows it ([TODO.md](../TODO.md)).
+  aim at `--bitrate` where the driver allows it ([TODO.md](TODO.md)).
 - **And `watch` with a cast at the same time,** which starves the laptop: does
   the desktop keep up, with x264?
 - **Record:** pictures shown a second, decode errors, processor time, the
@@ -485,7 +485,7 @@ where taps would be off by the width of the bars.
 ## Adding a PC
 
 - Copy the repository there, with its `.git` folder, and install the udev rule
-  ([README](../README.md#quick-start)). `status` must show the plugin's line.
+  ([README](../README.md#install)). `status` must show the plugin's line.
 - Collect what [The PCs](#the-pcs) lists:
 
   ```bash

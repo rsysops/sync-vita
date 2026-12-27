@@ -1,10 +1,10 @@
 # Building VitaSync
 
-For developers. To install the release files instead, see the
-[quick start in the README](README.md#quick-start).
+For developers. To install the release files instead, see
+[Install in the README](README.md#install).
 
 You need Docker, and the requirements listed in the
-[README](README.md#requirements).
+[README](README.md#what-you-need).
 
 1. **Build the plugin** (Docker image `vitasdk/vitasdk:2026.08`):
 
@@ -22,7 +22,7 @@ You need Docker, and the requirements listed in the
    ```
 
 3. **Restart the Vita** completely (and run henlo, if that's how your plugins
-   load). The plugin takes over USB about 40 s later: `lsusb` shows
+   load). The plugin takes over USB about 15 s later: `lsusb` shows
    `054c:1337`.
 
 4. **Once, on the PC**, let your user reach the Vita over USB (input, files, cast)
@@ -93,3 +93,38 @@ To make a release:
    `vita-testing-skill.zip`, `LICENSE`, `THIRD-PARTY.md` and `SHA256SUMS`.
 3. Write the release notes and run the `gh release create` command it
    prints. It publishes nothing itself.
+
+## For developers
+
+The test builds, the protocols, the tests and the notes:
+
+- `./build-vita.sh DEBUG=1` adds a log in `ur0:data/VitaSync_log.txt`;
+  `./build-vita.sh PROBE=1` logs every USB call and the last control
+  requests to `ur0:data/VitaSync_probe.txt` (added to at each start). All flavours write the same
+  `src/VitaSync/VitaSync.skprx`.
+- `./build-cast.sh LOG=1` makes the VitaSync Cast app keep a log in
+  `ux0:data/VitaSyncCast/log.txt`; the normal app has none.
+- [src/VitaSync/README.md](src/VitaSync/README.md): what the plugin exposes over USB.
+  The file transfer protocol is in `src/VitaSync/include/files.h`, the input
+  report in `src/VitaSync/include/usb_descriptors.h`, the cast protocol in
+  `src/VitaSync/include/cast_proto.h`, and what carries it over Wi-Fi in
+  `src/VitaSync/include/net_proto.h`.
+- `testing/net_proto_test.py`, `net_sec_test.py` and `net_cast_test.py` test the
+  cast over Wi-Fi on the PC alone, with a made-up Vita; `soundbuf_test.py`, the app's
+  sound player; `zones_test.py`, the front screen's corners and the app's menu;
+  `meter_test.py`, its FPS and latency label.
+- `src/VitaCast/`: the VitaSync Cast app (`./build-cast.sh`, same Docker
+  image): reader, decoder, sound and controls threads.
+- [docs/TESTING.md](docs/TESTING.md): the tests to run on a real Vita
+  (start-up, video, sound, input, files, VitaShell alongside, casting), most
+  of them run by `testing/run-auto.py`, which writes a report.
+- [docs/PERFORMANCE.md](docs/PERFORMANCE.md): the lag of a cast, step by step, and
+  the frame rates of a capture, on two PCs.
+- [docs/NOTES.md](docs/NOTES.md): the details behind them, what improved them and
+  what didn't.
+- [docs/HARDWARE.md](docs/HARDWARE.md): the PCs VitaSync was tried on, and the
+  plan to compare them (USB port, X11 or Wayland, ffmpeg, encoder).
+- `.claude/skills/vita-testing/`: a Claude Code skill that tests homebrew
+  builds on the Vita with all this. Copy the folder to `~/.claude/skills/`
+  (in a release: unzip `vita-testing-skill.zip` there);
+  each project describes itself in `.claude/vita-testing.md`.

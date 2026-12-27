@@ -24,7 +24,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 RATE, GRAIN, MSG = 48000, 256, 960
 MS = RATE // 1000
 
-# The player before soundbuf.c (audio.c up to 2.0.0-dev of 2026-12-19), without the
+# The player before soundbuf.c (audio.c up to 2026-12-19), without the
 # Vita's calls.
 OLD_C = r"""
 #include <string.h>

@@ -175,7 +175,7 @@ Download the new release, then:
 and restart the Vita. For the app, install the new `VitaSyncCast.vpk` as the
 first time. If `70-vitasync.rules` changed, install it again too. Always use the plugin, the app and `vitactl.py` of the same
 release: `./vitactl.py version` shows the three versions (one release
-version for all, from 2.0.0) and warns when they differ.
+version for all) and warns when they differ.
 
 ## Use
 
@@ -228,8 +228,8 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   Vita holds the sound back to match the picture. A Bluetooth headset adds its own delay
   (often 100 to 200 ms): with one, a lower value may sound better.
 - **Controls:** while a cast plays, the PC has a gamepad and a touchscreen
-  ("SONY PSVita" and "SONY PSVita Touchscreen"), and from plugin build 162 a
-  mouse the sticks can move ("SONY PSVita Mouse"), a pointer for the long
+  ("SONY PSVita" and "SONY PSVita Touchscreen"), and a mouse the
+  sticks can move ("SONY PSVita Mouse"), a pointer for the long
   press (a second "SONY PSVita", absolute) and a keyboard ("SONY PSVita
   Keyboard"). A tap on the
   Vita clicks the same spot of the picture on the PC, a finger that moves
@@ -282,7 +282,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   profile** there to start the next casts with the profile in use: each later
   change, from the menu or with `cast map PROFILE`, replaces it.
   `cast start --map` still wins, for that cast only. The menu needs the
-  plugin, the app and `vitactl.py` of 2.0.0 (cast protocol 9).
+  plugin, the app and `vitactl.py` of the same release.
 
   **FPS and latency**, in the same menu, shows a label at the top right of the
   picture; the Vita keeps the choice. **Short** is the frames shown a second on
@@ -318,9 +318,9 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   where the cursor is, about 30 characters a second; the ✕ at the top left
   closes it without typing. `KEYBOARD_LINES` (□ in `desktop`) opens it
   over several lines: its ↵ ("Saut de ligne" in French) starts a new line,
-  which the PC gets as Enter, and ○ or the collapse button types it all
-  (app 2.0.0+). It covers the whole screen while it
-  shows (the sound goes on), and the controls don't reach the PC, nor does
+  which the PC gets as Enter, and ○ or the collapse button types it all.
+  It covers the whole screen while it shows (the sound goes on), and the
+  controls don't reach the PC, nor does
   the press that closes it. To open the app's menu from it, close it
   first. The text goes as key
   presses, so `cast start` tells the app the PC's layout: the desktop's
@@ -330,7 +330,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   are skipped. Leave Caps Lock off on the PC.
 - **Aiming with the gyroscope:** `GYRO = MOUSE` moves the pointer as the
   Vita turns: turn it right and the pointer goes right, tilt the top
-  towards you and it goes up (app 2.0.0+). `GYRO_SPEED_X` and
+  towards you and it goes up. `GYRO_SPEED_X` and
   `GYRO_SPEED_Y` set the speed across and up and down, 1 to 100 pixels per
   degree (default 20: a 10° turn moves it 200 pixels). A control mapped to
   `GYRO_HOLD` turns the gyro on only while it's held, so the Vita can be
@@ -360,7 +360,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   target, `TOUCHPAD_CLICK`, for a button, a rear corner or PS
   (`SELECT = TOUCHPAD_CLICK`, say). The touchpad needs a plugin of cast
   protocol 10; `cast start` warns if the plugin is older. It needs the
-  plugin, the app and the udev rule of 2.0.0: install the rule again
+  plugin, the app and the udev rule of the same release: install the rule again
   if yours is older (step 3 of [Cast the PC to the
   Vita](#cast-the-pc-to-the-vita)), then run `sudo modprobe uhid` once or
   restart the PC. `vitactl.py status` says if the DualShock 4 is there, or
@@ -380,7 +380,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   short press, for the games that use them. While pictures come,
   the PS button goes to the PC only (`MODE` by default, Steam's guide
   button; Super in the `desktop` profile), not to LiveArea: quit the app
-  or stop the cast to have it back (plugin build 168+, app 01.02+). The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.
+  or stop the cast to have it back. The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.
 - `status` shows how a cast goes: what the PC sent, the Vita's queue and
   drops, pictures decoded and shown, and the sound buffer.
 
@@ -562,7 +562,7 @@ is one command.
 - **Bluetooth headset:** the Vita's sound isn't captured while one is
   connected (the headset needs the route the capture would take): the PC
   gets silence, `record` and `status` say why, and the capture starts by
-  itself once the headset goes. Plugins before 2.0.0 took the route anyway,
+  itself once the headset goes. Plugins before 1.0 took the route anyway,
   which left the Vita's sound distorted until a restart.
 - **The Vita stays awake while the video or sound streams**, on purpose: a
   short press on the power button does nothing then. `watch stop` first to
@@ -570,9 +570,9 @@ is one command.
 - **VitaSync Cast shows a yellow screen:** there's no cast in the plugin,
   and no test file to play instead. "The VitaSync plugin isn't loaded": run
   henlo without holding L, and check that `ur0:tai/config.txt` has
-  `ur0:tai/VitaSync.skprx` under `*KERNEL` (a plugin older than build 144
-  gives this screen too). "Too old": install the plugin and the app from the
-  same release (the plugin must be build 162 or newer).
+  `ur0:tai/VitaSync.skprx` under `*KERNEL` (a plugin older than 1.0
+  may give this screen too). "Too old": install the plugin and the app from the
+  same release.
 - **VitaSync Cast says "USB used by the system":** the plugin hasn't taken
   USB yet (it does about 40 s after henlo), or VitaShell's USB transfer has
   it.

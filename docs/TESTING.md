@@ -35,81 +35,81 @@ laptop: other PCs have their results in [HARDWARE.md](HARDWARE.md).
 
 | test | last pass | commit | plugin build |
 |---|---|---|---|
-| Quick pass | 2026-12-19 | 9a5b648 | 200 |
-| B1 | 2026-12-19 | 9a5b648 | 200 |
-| B2 | 2026-12-19 | 9a5b648 | 200 |
-| B3 | 2026-12-15 | 674ca1e | 200 |
-| B4 | 2026-12-19 | 9a5b648 | 200 |
-| B5 | 2026-12-15 | 674ca1e | 200 |
-| V1 | 2026-12-19 | 9a5b648 | 200 |
-| V2 | 2026-12-19 | 9a5b648 | 200 |
-| V3 | 2026-12-19 | 9a5b648 | 200 |
-| V4 | 2026-12-15 | 674ca1e | 200 |
-| V5 | 2026-12-19 | 9a5b648 | 200 |
-| A1 | 2026-12-19 | 9a5b648 | 200 |
-| A2 | 2026-12-15 | 674ca1e | 200 |
-| A3 | 2026-12-15 | 674ca1e | 200 |
-| A4 | 2026-12-15 | 674ca1e | 200 |
-| I1 | 2026-12-19 | 9a5b648 | 200 |
-| I2 | 2026-12-19 | 9a5b648 | 200 |
-| I3 | 2026-12-19 | 9a5b648 | 200 |
-| I4 | 2026-12-15 | 674ca1e | 200 |
-| I5 | 2026-12-19 | 9a5b648 | 200 |
-| I6 | 2026-12-19 | 9a5b648 | 200 |
-| I7 | 2026-12-15 | 674ca1e | 200 |
-| I8 | 2026-12-15 | 674ca1e | 200 |
-| F1 | 2026-12-19 | 9a5b648 | 200 |
-| F2 | 2026-12-19 | 9a5b648 | 200 |
-| F3 | 2026-12-19 | 9a5b648 | 200 |
-| F4 | 2026-12-19 | 9a5b648 | 200 |
-| F5 | 2026-12-19 | 9a5b648 | 200 |
-| F6 | 2026-12-19 | 9a5b648 | 200 |
-| Y1 | 2026-12-15 | 674ca1e | 200 |
-| Y2 | 2026-12-15 | 674ca1e | 200 |
-| Y3 | 2026-12-15 | 674ca1e | 200 |
-| Y4 | 2026-12-16 | 7a0ceea | 200 |
-| C1 | 2026-12-19 | 9a5b648 | 200 |
-| C2 | 2026-12-19 | 667410d | 200 |
-| C3 | 2026-12-19 | 9a5b648 | 200 |
-| C4 | 2026-12-19 | 667410d | 200 |
-| C5 | 2026-12-19 | 667410d | 200 |
-| C6 | 2026-12-19 | 667410d | 200 |
-| C7 | 2026-12-19 | 667410d | 200 |
-| C8 | 2026-12-19 | 667410d | 200 |
-| C9 | 2026-12-19 | 9a5b648 | 200 |
-| C10 | 2026-12-19 | 9a5b648 | 200 |
-| C11 | 2026-12-19 | 9a5b648 | 200 |
-| C12 | 2026-12-19 | 8fb731e | 200 |
-| C13 | 2026-12-19 | 0cc5374 | 200 |
-| C14 | 2026-12-19 | 8fb731e | 200 |
-| C15 | 2026-12-17 | dfe2c1f | 200 |
-| C16 | 2026-12-19 | 0cc5374 | 200 |
-| C17 | 2026-12-19 | 0cc5374 | 200 |
-| C18 | 2026-12-19 | 8fb731e | 200 |
-| C19 | 2026-12-19 | 9a5b648 | 200 |
-| C20 | 2026-12-19 | 9a5b648 | 200 |
-| C21 | 2026-12-15 | 674ca1e | 200 |
-| C22 | 2026-12-19 | 0cc5374 | 200 |
-| C23 | 2026-12-19 | 0cc5374 | 200 |
-| C24 | 2026-12-19 | 8fb731e | 200 |
-| C25 | 2026-12-19 | 9a5b648 | 200 |
-| C26 | 2026-12-19 | d747c0d (release build) | 200 |
-| C27 | 2026-12-17 | 3d406b6 | 200 |
-| C28 | 2026-12-19 | 667410d | 200 |
-| C29 | 2026-12-19 (auto part; by finger at 8fb731e) | 667410d | 200 |
-| C30 | 2026-12-19 (auto part; the outlines in shots at 667410d) | a49faa2 (release build) | 200 |
-| W1 | 2026-12-19 | 563f38d | 200 |
-| W2 | 2026-12-19 | a49faa2 (release build) | 200 |
-| W3 | 2026-12-19 | 563f38d | 200 |
-| W4 | 2026-12-19 | 6e9d32d | 200 |
-| W5 | 2026-12-19 | c5cefaf | 200 |
-| W6 | 2026-12-19 | 9a5b648 | 200 |
-| W7 | 2026-12-19 | 8fb731e | 200 |
-| W8 | 2026-12-19 | 6e9d32d | 200 |
-| W9 | 2026-12-19 | 58821f5 | 200 |
-| W10 | 2026-12-19 | 3671b70 | 200 |
+| Quick pass | 2026-12-19 | 9a5b648 | 100 |
+| B1 | 2026-12-19 | 9a5b648 | 100 |
+| B2 | 2026-12-19 | 9a5b648 | 100 |
+| B3 | 2026-12-15 | 674ca1e | 100 |
+| B4 | 2026-12-19 | 9a5b648 | 100 |
+| B5 | 2026-12-15 | 674ca1e | 100 |
+| V1 | 2026-12-19 | 9a5b648 | 100 |
+| V2 | 2026-12-19 | 9a5b648 | 100 |
+| V3 | 2026-12-19 | 9a5b648 | 100 |
+| V4 | 2026-12-15 | 674ca1e | 100 |
+| V5 | 2026-12-19 | 9a5b648 | 100 |
+| A1 | 2026-12-19 | 9a5b648 | 100 |
+| A2 | 2026-12-15 | 674ca1e | 100 |
+| A3 | 2026-12-15 | 674ca1e | 100 |
+| A4 | 2026-12-15 | 674ca1e | 100 |
+| I1 | 2026-12-19 | 9a5b648 | 100 |
+| I2 | 2026-12-19 | 9a5b648 | 100 |
+| I3 | 2026-12-19 | 9a5b648 | 100 |
+| I4 | 2026-12-15 | 674ca1e | 100 |
+| I5 | 2026-12-19 | 9a5b648 | 100 |
+| I6 | 2026-12-19 | 9a5b648 | 100 |
+| I7 | 2026-12-15 | 674ca1e | 100 |
+| I8 | 2026-12-15 | 674ca1e | 100 |
+| F1 | 2026-12-19 | 9a5b648 | 100 |
+| F2 | 2026-12-19 | 9a5b648 | 100 |
+| F3 | 2026-12-19 | 9a5b648 | 100 |
+| F4 | 2026-12-19 | 9a5b648 | 100 |
+| F5 | 2026-12-19 | 9a5b648 | 100 |
+| F6 | 2026-12-19 | 9a5b648 | 100 |
+| Y1 | 2026-12-15 | 674ca1e | 100 |
+| Y2 | 2026-12-15 | 674ca1e | 100 |
+| Y3 | 2026-12-15 | 674ca1e | 100 |
+| Y4 | 2026-12-16 | 7a0ceea | 100 |
+| C1 | 2026-12-19 | 9a5b648 | 100 |
+| C2 | 2026-12-19 | 667410d | 100 |
+| C3 | 2026-12-19 | 9a5b648 | 100 |
+| C4 | 2026-12-19 | 667410d | 100 |
+| C5 | 2026-12-19 | 667410d | 100 |
+| C6 | 2026-12-19 | 667410d | 100 |
+| C7 | 2026-12-19 | 667410d | 100 |
+| C8 | 2026-12-19 | 667410d | 100 |
+| C9 | 2026-12-19 | 9a5b648 | 100 |
+| C10 | 2026-12-19 | 9a5b648 | 100 |
+| C11 | 2026-12-19 | 9a5b648 | 100 |
+| C12 | 2026-12-19 | 8fb731e | 100 |
+| C13 | 2026-12-19 | 0cc5374 | 100 |
+| C14 | 2026-12-19 | 8fb731e | 100 |
+| C15 | 2026-12-17 | dfe2c1f | 100 |
+| C16 | 2026-12-19 | 0cc5374 | 100 |
+| C17 | 2026-12-19 | 0cc5374 | 100 |
+| C18 | 2026-12-19 | 8fb731e | 100 |
+| C19 | 2026-12-19 | 9a5b648 | 100 |
+| C20 | 2026-12-19 | 9a5b648 | 100 |
+| C21 | 2026-12-15 | 674ca1e | 100 |
+| C22 | 2026-12-19 | 0cc5374 | 100 |
+| C23 | 2026-12-19 | 0cc5374 | 100 |
+| C24 | 2026-12-19 | 8fb731e | 100 |
+| C25 | 2026-12-19 | 9a5b648 | 100 |
+| C26 | 2026-12-19 | d747c0d (release build) | 100 |
+| C27 | 2026-12-17 | 3d406b6 | 100 |
+| C28 | 2026-12-19 | 667410d | 100 |
+| C29 | 2026-12-19 (auto part; by finger at 8fb731e) | 667410d | 100 |
+| C30 | 2026-12-19 (auto part; the outlines in shots at 667410d) | a49faa2 (release build) | 100 |
+| W1 | 2026-12-19 | 563f38d | 100 |
+| W2 | 2026-12-19 | a49faa2 (release build) | 100 |
+| W3 | 2026-12-19 | 563f38d | 100 |
+| W4 | 2026-12-19 | 6e9d32d | 100 |
+| W5 | 2026-12-19 | c5cefaf | 100 |
+| W6 | 2026-12-19 | 9a5b648 | 100 |
+| W7 | 2026-12-19 | 8fb731e | 100 |
+| W8 | 2026-12-19 | 6e9d32d | 100 |
+| W9 | 2026-12-19 | 58821f5 | 100 |
+| W10 | 2026-12-19 | 3671b70 | 100 |
 
-**For 2.0.0,** not every test is run again: one whose code hasn't changed since its last
+**For 1.0,** not every test is run again: one whose code hasn't changed since its last
 pass keeps it.
 
 - **Kept:** B3, B5, V4, A2 to A4, I4, I7, I8, Y1 to Y4 (the plugin outside `cast.c`, the
@@ -268,7 +268,7 @@ Commits: 7cea219, 1965fbc (visible again).
 Commits: 2ccd87a.
 
 - **Do:** `$VITACTL version`, and `status` for the build.
-- **Pass:** the plugin's version is vitactl's (`2.0.0-dev` from the
+- **Pass:** the plugin's version is vitactl's (`1.0-dev` from the
   repository, the plain version from a release), its build is the one
   `status` shows, and no `warning:` line.
 - **Record:** the output.
@@ -409,8 +409,8 @@ Commits: 96f82a3, 1b049fe.
 
 - **Do:** on LiveArea: `swipe 480 450 480 100` and a shot, `swipe 480 100
   480 450` and a shot, `press VOLUP` and a shot right away, `press VOLDOWN`.
-- **Pass:** the page changes, then comes back; the volume bar shows (from
-  build 126 the system's overlay is in the picture, over games too).
+- **Pass:** the page changes, then comes back; the volume bar shows (the
+  system's overlay is in the picture, over games too).
 - **Record:** what each shot shows.
 
 ### I2. Buttons held, sticks left alone (auto)
@@ -496,7 +496,7 @@ Commits: 54a0ffd.
 
 ## F: files over USB
 
-The plugin's own file transfer, over the cable (build 121+). The runner
+The plugin's own file transfer, over the cable. The runner
 works in `ux0:data/VitaSync-test/<run>/`; by hand, use a new folder there
 too.
 
@@ -677,8 +677,8 @@ Commits: 02a55bf, 7cea219.
   the reports.
 - **Pass:** the tap: tip down at panel 960,544, then up at the same place
   (a tap is held 16 ms at least); the drag: tip down from about 200,200 to
-  about 1200,800, released where it last was (not at 0,0: build 150 moved
-  the pointer to the corner); no mouse button.
+  about 1200,800, released where it last was (not at 0,0, which would
+  move the pointer to the corner); no mouse button.
 - **Record:** the reports.
 
 ### C6. Long press: a right-click under the finger (auto)
@@ -766,8 +766,7 @@ Commits: 02a55bf, 29988a8.
 - **Do:** with a cast and `testing/hid_events.py 15 --pad` running, the
   user holds ×, then START + SELECT for 1 s as well (the app's menu
   opens), and only then lets go; then picks "Quit the app", and opens the
-  app again. (Until build 162 this was done with PS, which goes to the PC
-  during a cast since build 168; until the menu, START + SELECT quit.)
+  app again. (Not with PS, which goes to the PC during a cast.)
 - **Pass:** when the menu opens, one gamepad report with no button, with
   every button released at once, and nothing after it; the cast goes on
   after coming back (the map is sent again: the cast's log says "app
@@ -912,7 +911,7 @@ Commits: 911cb35, 2e906ad, bd4ee8c.
   the four `vitactl.py cast` commands and the footer with the app's
   version; they differ only in the spinner under the state line. After
   `cast stop`: "The cast stopped" in both shots, and "stop" in the app's
-  log (up to 01.03's first build, STOP was taken for a timeout: "No
+  log (before 1.0, STOP was taken for a timeout: "No
   picture for 2 s" and "no stream for 2 s" instead). After the kill: "No
   picture for 2 s".
   The spinner turns on all of them. Above the footer, the plugin's version
@@ -934,7 +933,7 @@ Commits: 2ccd87a.
 - **Do:** with the app reading a cast, `$VITACTL version`; the cast's
   `cast.json` has the same under `versions`.
 - **Pass:** the Cast app's version is vitactl's, no `warning:` line. An
-  app older than 2.0.0 shows as "older than 2.0.0" with a warning.
+  app older than 1.0 shows as "older than 1.0" with a warning.
 - **Record:** the output.
 
 ### C20. Sound on both (auto, whole run only)
@@ -1024,7 +1023,7 @@ Commits: the `GYRO` one.
   each time the finger lifts.
 - **Record:** how the pointer moved, the log lines.
 
-On 2026-12-11 (ec46533, plugin build 200): the pointer followed the Vita
+On 2026-12-11 (ec46533, plugin build 100): the pointer followed the Vita
 with the finger on and stayed put with it off, at 10 across and 5 up and
 down, and the sticks moved it and scrolled. With GYRO_PAUSE it followed
 the Vita until the finger touched. Held still, 10 s windows logged
@@ -1468,11 +1467,11 @@ Commits: 3cc6b85, 3671b70.
   during a cast the PC gets a short press of the one that went down first
   (Esc or Alt+Tab with the `desktop` profile), and both, when they're let
   go, if that was sooner than 1 s. Without
-  a cast running (or with a plugin older than build 168), PS alone only
+  a cast running, PS alone only
   puts the app in the background: to replace its eboot, peel off its
   LiveArea page too. During a cast PS goes to the PC (C17).
 - **Long captures with sound:** no underrun or overflow in 35 minutes of
-  `watch --audio` (2026-12-13, build 200, a game's menu), nor in 2 minutes
+  `watch --audio` (2026-12-13, build 100, a game's menu), nor in 2 minutes
   with the volume bar up: the plugin's
   buffer absorbs the two clocks' drift. Over hours, one now and then would
   be that drift (a jump of about 40 ms), not a fault.

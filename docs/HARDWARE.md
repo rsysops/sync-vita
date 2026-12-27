@@ -50,7 +50,7 @@ These are expectations, to be checked by the plan below.
 
 ## Results so far
 
-Same Vita (firmware 3.74, plugin 2.0.0-dev, build 200). The desktop was tested
+Same Vita (firmware 3.74, plugin 1.0-dev, build 100). The desktop was tested
 on 2026-12-13.
 
 | | laptop | desktop, behind the hub | desktop, direct port |
@@ -252,7 +252,7 @@ distrobox enter vitasync-ffmpeg6 -- python3 ~/vitasync-test/src/linux/vitactl.py
 
 Casting a file or the test pattern needs no X11, so both PCs can do it today.
 
-**Both PCs on 2026-12-13,** plugin and app 2.0.0-dev; the desktop on its direct
+**Both PCs on 2026-12-13,** plugin and app 1.0-dev; the desktop on its direct
 port, with ffmpeg 9.0.2:
 
 | | laptop | desktop |
@@ -359,7 +359,7 @@ Not tried: the desktop processor's own graphics (`renderD129`) with the Vita.
 
 ### H6. The cast of the screen
 
-Done on the desktop (2026-12-13), build 200: `vitactl.py` now reads a Wayland
+Done on the desktop (2026-12-13), build 100: `vitactl.py` now reads a Wayland
 screen through the desktop's own screen sharing (the ScreenCast portal, then
 PipeWire), in `src/linux/wayland_grab.py`.
 
@@ -400,7 +400,7 @@ PipeWire), in `src/linux/wayland_grab.py`.
 - **The sound's offset** was measured with a clip played by `ffplay`, whose own
   offset isn't known. So `CAST_AV_OFFSET_MS` stays at 80.
 
-**Both PCs on the same day** (2026-12-14, build 200, the desktop on its direct port,
+**Both PCs on the same day** (2026-12-14, build 100, the desktop on its direct port,
 medians unless said otherwise). The steps are explained in
 [PERFORMANCE.md](PERFORMANCE.md#casting-pc-to-vita):
 

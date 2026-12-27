@@ -40,7 +40,7 @@ void cast_get_version(struct cast_version *out);
 #define VSC_E_FAULT		((int)0x8001000E)	/* EFAULT */
 #define VSC_E_TOO_BIG		((int)0x80010022)	/* ERANGE: didn't fit, dropped */
 
-/* Starts reading: empties the queue. Returns VSC_PROTOCOL. An app 2.0.0+
+/* Starts reading: empties the queue. Returns VSC_PROTOCOL. An app from 1.0
  * passes VSC_OPEN_MAGIC and its version string (at most 31 characters),
  * which the PC reads with CAST_REQ_VERSION; with anything else in magic,
  * the app's version shows as VSC_APP_OLDER. */
@@ -64,7 +64,7 @@ int vsc_close(void);
  * vsc_input, report IDs forced): each report goes out when it differs from
  * what the PC last got. Call it every few ms while a stream plays; 300 ms
  * without a call and the PC gets everything released. Returns flags
- * (VSC_IN_PS_KNOWN, VSC_IN_PS: cast_proto.h; build 168+; VSC_IN_WHEEL_FINE:
+ * (VSC_IN_PS_KNOWN, VSC_IN_PS: cast_proto.h; VSC_IN_WHEEL_FINE:
  * protocol 7), or < 0. */
 int vsc_input(const struct vsc_input *in);
 
@@ -91,7 +91,7 @@ int vsc_status(struct vsc_status *out);
 
 /* uvc_thread, every loop: retries reports EP2 was too busy for, and
  * releases everything when the app stopped calling vsc_input, and reads
- * the PS button for vsc_input (build 168+). */
+ * the PS button for vsc_input. */
 void cast_input_tick(void);
 
 /* main.c: queues one HID input report on EP2 (0, or < 0 if EP2 is busy or

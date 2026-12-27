@@ -264,7 +264,7 @@ static void status_row(uint32_t *fb, int pitch, const struct draw_status *st)
 }
 
 /* The footer's three texts. The middle one is centred on the screen, unless
- * a longer version (2.0.0-dev+timing: over "menu)" on 2026-12-17) comes
+ * a longer version ("2.0.0-dev+timing": over "menu)" on 2026-12-17) comes
  * within FOOTER_GAP of it: then it is centred between its neighbours, and
  * the version loses "VitaSync Cast " if that's still too close. */
 static void footer(uint32_t *fb, int pitch, uint32_t rgb)

@@ -13,7 +13,7 @@ through **jeff**'s [VitaSync](https://github.com/jeff20001-new/VitaSync).
 | Interface | Class | What it carries |
 |---|---|---|
 | 0, 1 | Video (UVC) | the Vita's screen, NV12, 960x544 to 480x272, up to 60 frames/s |
-| 2 | HID | input from the PC (buttons, sticks, touch, PS, volume) and a status report from the Vita every ~0.5 s (report IDs 2 and 1, vendor); during a cast, the Vita's controls as a gamepad (ID 3), a touchscreen (ID 4), an absolute pointer for the long press (ID 5, build 156+), a keyboard (ID 6, build 156+) and a relative mouse for the sticks (ID 7, build 159+) |
+| 2 | HID | input from the PC (buttons, sticks, touch, PS, volume) and a status report from the Vita every ~0.5 s (report IDs 2 and 1, vendor); during a cast, the Vita's controls as a gamepad (ID 3), a touchscreen (ID 4), an absolute pointer for the long press (ID 5), a keyboard (ID 6) and a relative mouse for the sticks (ID 7) |
 | 3, 4 | Audio (UAC 1.0) | the Vita's sound, 48 kHz stereo 16-bit |
 | 5 | Vendor | file transfer (protocol in `include/files.h`) |
 | 6 | Vendor | cast: the PC's picture and sound for the VitaSync Cast app, one bulk OUT endpoint (protocol in `include/cast_proto.h`) |
@@ -21,8 +21,8 @@ through **jeff**'s [VitaSync](https://github.com/jeff20001-new/VitaSync).
 Linux binds its own drivers to the camera, the sound card and the HID
 interface (hid-generic makes one input device per application collection:
 gamepad, touchscreen, pointer, mouse, keyboard. Two collections with the same
-application usage become one device: build 159 gave both mice "Mouse", so
-from build 162 the absolute one is a "Pointer"); `src/linux/vitactl.py` talks to the file and cast
+application usage become one device, so the relative mouse is a "Mouse" and
+the absolute one a "Pointer"); `src/linux/vitactl.py` talks to the file and cast
 interfaces directly.
 
 ## Casting
@@ -43,7 +43,7 @@ What each Vita control becomes is the app's business: the PC sends it a map
 queue is full, messages are dropped: the PC is never held up.
 
 The queue's 1 MiB is taken when the app first opens the stream, never at
-boot: build 141, which took 4.25 MiB at boot, stopped taiHEN from starting.
+boot: an early build, which took 4.25 MiB at boot, stopped taiHEN from starting.
 
 ## How the video works
 

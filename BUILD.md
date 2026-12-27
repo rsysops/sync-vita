@@ -41,7 +41,7 @@ You need Docker, and the requirements listed in the
    ```
 
    then install `ux0:downloads/VitaSyncCast.vpk` with VitaShell. It needs
-   plugin build 162 or newer. The fonts of its idle screen are in
+   the plugin of the same version. The fonts of its idle screen are in
    `src/VitaCast/src/font_data.c`, made with PIL by
    `python3 src/VitaCast/tools/make_font.py` (only to change a font or a
    size). `./build-cast.sh TIMING=1` is a test build: every 10 s it logs
@@ -57,22 +57,21 @@ and copy only the new `src/VitaCast/build/eboot.bin` over
 ## Versions and releases
 
 One version covers the whole release: the plugin, the VitaSync Cast app and
-`vitactl.py`. It lives in the `VERSION` file at the top (`2.0.0`), and the
+`vitactl.py`. It lives in the `VERSION` file at the top (`1.0`), and the
 builds stamp it:
 
-- `./build-vita.sh` and `./build-cast.sh` stamp `2.0.0-dev`, so a build
+- `./build-vita.sh` and `./build-cast.sh` stamp `1.0-dev`, so a build
   from the repository is never taken for the release. `vitactl.py` run from
   `src/linux/` reads `VERSION` and says the same.
-- `./release.sh` stamps the plain `2.0.0` everywhere.
+- `./release.sh` stamps the plain `1.0` everywhere.
 
-The app's `param.sfo` gets `MAJOR.MINOR` as `APP_VER` (`02.00`). The
-plugin's **build number** follows the version too: MAJOR×100 + MINOR×10 +
-PATCH, so 2.0.0 is build 200 (`./version.sh --build`), and MINOR and PATCH
-stay between 0 and 9. Builds up to 173 were numbered by hand; their list is
-in `src/VitaSync/include/version.h`. `vitactl.py` checks the build for
-features, and `status` shows it. The test-only flavours (`PROBE=1`,
-`PLANES=1`, `TIMING=1`, `BOOT=1`) keep the build and add `+probe`,
-`+planes`, `+timing` or `+boot` to the version.
+The app's `param.sfo` gets it as `APP_VER` (`01.00`). The plugin's **build
+number** follows the version too: MAJOR×100 + MINOR, so 1.0 is build 100 and
+1.1 is build 101 (`./version.sh --build`), and MINOR stays under 100. `status`
+shows it. The numbers restarted at 1.0: the other build numbers in the code's
+comments are older ones, listed in `src/VitaSync/include/version.h`. The
+test-only flavours (`PROBE=1`, `PLANES=1`, `TIMING=1`, `BOOT=1`) keep the
+build and add `+probe`, `+planes`, `+timing` or `+boot` to the version.
 To start the next version's work, raise `VERSION` first: the builds in
 between are `-dev` builds of it.
 

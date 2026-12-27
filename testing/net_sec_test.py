@@ -154,7 +154,7 @@ class Vita:
         self.c = c
         self.s = ctypes.create_string_buffer(c.ns_size())
         self.rnd = RNDFN(lambda p, n: ctypes.memmove(p, os.urandom(n), n))
-        ver = v.CAST_VERSION.pack(321, 0, b"2.1.0-dev", b"2.1.0-dev+test")
+        ver = v.CAST_VERSION.pack(101, 0, b"1.1-dev", b"1.1-dev+test")
         self.init_events = c.netsec_init(self.s, self.rnd, ver, file, len(file) if file else 0)
         c.netsec_set_idle(self.s, idle)
         self.now = SEC
@@ -457,7 +457,7 @@ def case_announce(c, _):
     p, _ = pair(vita)
     a = v.net_parse_announce(vita.recv(v.net_probe(p.pc_id))[1])
     assert a["paired"] and a["pairing_open"] and not a["busy"]
-    assert a["vita_id"] == p.vita_id and a["app"] == "2.1.0-dev+test"
+    assert a["vita_id"] == p.vita_id and a["app"] == "1.1-dev+test"
     assert not v.net_parse_announce(vita.recv(v.net_probe(os.urandom(8)))[1])["paired"]
     vita.idle(False)
     assert not v.net_parse_announce(vita.recv(v.net_probe(p.pc_id))[1])["pairing_open"]
@@ -487,7 +487,7 @@ def case_session(c, _):
     assert vita.recv(h.datagram())[1] == ans    # the same HELLO: the same answer
     sess = h.take(ans)
     assert sess.vita_id == p.vita_id
-    assert sess.version == {"plugin": "2.1.0-dev", "build": 321, "app": "2.1.0-dev+test"}
+    assert sess.version == {"plugin": "1.1-dev", "build": 101, "app": "1.1-dev+test"}
     assert vita.cur_id() == 0                   # not until a datagram passes
     out = []
     frag = v.NetSender(out.append, session=sess.session, pace_bps=0, mac=sess.mac)

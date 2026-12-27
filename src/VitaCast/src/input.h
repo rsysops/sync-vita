@@ -14,10 +14,10 @@
  * touchpad's quadrants as on a PS TV (upper left TL2, upper right TR2, lower
  * left THUMBL, lower right THUMBR); the front panel's first finger as the
  * touchscreen, and a still finger held 500 ms as the mouse's right button;
- * PS as MODE (plugin build 168+: then the shell doesn't get PS while a
+ * PS as MODE (the shell doesn't get PS while a
  * stream plays).
  * The map can make a stick move the pointer or turn the wheel (a relative
- * mouse, plugin build 159+); buttons mapped to mouse buttons click there,
+ * mouse); buttons mapped to mouse buttons click there,
  * where the pointer is, and the long press where the finger is.
  * With GYRO = PAD, TOUCHPAD makes the front or rear panel the PC's virtual
  * DualShock 4's touchpad (two fingers, vsc_touchpad; protocol 10): that

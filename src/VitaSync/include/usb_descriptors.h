@@ -258,7 +258,7 @@ static unsigned char hid_report_descriptor[] __attribute__((aligned(64))) = {
 
 	0xC0,
 
-	/* Cast (build 150+): the Vita's controls as a gamepad and a single-
+	/* Cast: the Vita's controls as a gamepad and a single-
 	 * touch touchscreen, sent while the VitaSync Cast app plays a stream
 	 * (cast_proto.h, struct cast_hid_gamepad / cast_hid_touch). Linux's
 	 * hid-generic makes one input device per application collection. */
@@ -350,11 +350,10 @@ static unsigned char hid_report_descriptor[] __attribute__((aligned(64))) = {
 	0xC0,
 	0xC0,
 
-	/* Build 159+: a relative mouse, for the sticks and mapped buttons:
-	 * "SONY PSVita Mouse" on Linux (from build 162). Since 2.0.0-dev
-	 * (protocol 7) the wheel is 16-bit, with a horizontal wheel (AC Pan)
-	 * and a Resolution Multiplier: Linux sets it to 1 at probe (a feature
-	 * SET_REPORT), and from then on a wheel unit is 1/120 notch
+	/* A relative mouse, for the sticks and mapped buttons:
+	 * "SONY PSVita Mouse" on Linux. Since protocol 7 the wheel is
+	 * 16-bit, with a horizontal wheel (AC Pan) and a Resolution
+	 * Multiplier: Linux sets it to 1 at probe (a feature SET_REPORT), and from then on a wheel unit is 1/120 notch
 	 * (REL_WHEEL_HI_RES, smooth scrolling). Until it does, units are whole
 	 * notches (cast.c sends those). */
 	0x05, 0x01,             /* Usage Page (Generic Desktop) */

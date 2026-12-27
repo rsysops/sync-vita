@@ -23,11 +23,8 @@ picks one of them for a run. Below, `FTP="ftp://$VITA_IP:$FTP_PORT"`.
 - FTP paths look like `$FTP/ux0:/data/...`. A URL ending in `/` lists a
   folder (`ls -l` style). The server refuses `--list-only` (`502`) and
   answers `curl -sSI` with the file's `Content-Length`.
-- **USB transfer freeze:** with plugin build 110 or older (`$VITACTL status`),
-  opening USB transfer in a boot where vitactl sent input or ran `status`
-  freezes the Vita until it's forced off. In that boot, use FTP, or have
-  the Vita rebooted. From build 111 it works, but VitaShell rarely hangs
-  ~30 s (PS frees it). After a hang while closing, the Vita hasn't re-read
+- **USB transfer freeze:** with the plugin from 1.0 on, it works, but VitaShell
+  rarely hangs ~30 s (PS frees it). After a hang while closing, the Vita hasn't re-read
   `ux0:`: have it rebooted before anything is written to `ux0:`.
 
 ## Opening the link
@@ -93,7 +90,6 @@ closed with `press CIRCLE`, which is always safe.
   to FTP" and SELECT. A shot must show `$VITA_IP` in the dialog, then
   `press CROSS` (OK, background). Leave the video on.
 - Claude never opens USB transfer itself; with `LINK=usb`, ask the user.
-  (With build 110 or older, after input in this boot, use FTP instead.)
 
 ## Bringing results back
 

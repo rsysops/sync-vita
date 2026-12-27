@@ -132,7 +132,7 @@ static int reader(SceSize args, void *argp)
 
 		/* vsc_next returns the payload's length, so 0 both on a timeout
 		 * and for a message without one (STOP): only a message fills
-		 * in info. Before 01.03, STOP was taken for a timeout and the
+		 * in info. Before 1.0, STOP was taken for a timeout and the
 		 * app noticed the end of a cast only 2 s later. link_next is
 		 * vsc_next, or the same from the Wi-Fi (link.h). */
 		info.type = NO_MSG;

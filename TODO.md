@@ -9,7 +9,7 @@ the commit messages of plugin builds 110 to 153.
 Sound works since plugin build 101 (`src/audio.c`); `record` corrects the
 sound/picture offset (17 ms, `AUDIO_DELAY_S` in `vitactl.py`). Still to do:
 
-- **Sound capture with a Bluetooth headset.** Since build 200 (2.0.0) the
+- **Sound capture with a Bluetooth headset.** Since 1.0 the
   capture refuses the route while a headset holds it (both mixers in
   readback) and starts again once it goes, so the PC gets silence then.
   Capturing alongside the headset would mean sharing its readback
@@ -165,7 +165,7 @@ probe flavour writes its lines directly instead.
   off 0.3-1.5 s in and followed by a full pull; 120 pulls with System
   Shock's profile build in game. No failure; the thread always reported
   0 timeouts and 0 cancels not returned. If it comes back, run
-  `vitactl.py status` before rebooting: its "file thread" line (build 135+)
+  `vitactl.py status` before rebooting: its "file thread" line
   says where the thread stopped (in a SceUdcd call, in the filesystem, or
   waiting) and counts timeouts and cancels. Weak spot in the code, not seen
   to fire: `cancel_in()`/`cancel_out()` in `files.c` reuse the request
@@ -251,6 +251,22 @@ Still to do:
   twice. One crossing should lose less and arrive sooner; not measured.
 - **Battery life** of the Vita during a cast without the cable: not measured.
 
+## Version 1.0: to do on the Bazzite desktop
+
+The version went from 2.0.0-dev to 1.0 (build 100) while the desktop couldn't be
+reached: built and tested on the laptop only. On the desktop:
+
+- **The release files:** copy those of 1.0 to `~/vitasync-1.0`, install its
+  `70-vitasync.rules` again if it changed, and remove `~/vitasync-2.0.0` once 1.0
+  works.
+- **The test copy,** `~/vitasync-test`: update it.
+- **Check:** `vitactl.py version` (1.0 three times, no warning), `status`, then a
+  short cast over USB and another over Wi-Fi.
+
+Until then, its `vitactl.py` 2.0.0 should still work with a Vita on 1.0 (the protocols
+are the same), but it warns that the versions differ, and its `status` leaves lines
+out: it takes build 100 for an old one.
+
 ## Ideas (very low priority)
 
 Not things to fix: ways the project could grow, kept with what was found.
@@ -300,7 +316,7 @@ of the same device a control presses.
 
 ### The virtual DualShock 4: what it doesn't do
 
-Since 2.0.0, `GYRO = PAD` makes a virtual DualShock 4 on the PC
+Since 1.0, `GYRO = PAD` makes a virtual DualShock 4 on the PC
 (`VirtualDS4` in `vitactl.py`, through `/dev/uhid`; README, test C24). Left
 out:
 

@@ -9,12 +9,17 @@
  * "-dev" unless release.sh builds). The PC reads it with CAST_REQ_VERSION.
  *
  * VITASYNC_BUILD: the build number. Up to 173 it was bumped by hand for
- * every plugin change, test-only flavours included; from 2.0.0 it follows
- * the version: MAJOR*100 + MINOR*10 + PATCH (make BUILD=...: version.sh
- * --build), so 2.0.0 is build 200. Test-only flavours keep the number and
+ * every plugin change, test-only flavours included; from 1.0 it follows
+ * the version: MAJOR*100 + MINOR (make BUILD=...: version.sh --build), so
+ * 1.0 is build 100. Test-only flavours keep the number and
  * add "+probe", "+planes", "+timing" or "+boot" to the version. The PC reads it with
  * CAST_REQ_VERSION, and in the heartbeat's byte 63 (VITASYNC_HB_BUILD, at
- * most 255: vitactl.py's feature checks all ask for less). Build ids:
+ * most 255: past 2.55, only CAST_REQ_VERSION has it).
+ *
+ * The numbers restarted at 1.0: "build 90" to "build 200" in the comments
+ * are the old ones, listed here. 2.0.0-dev (build 200) is what 1.0 was called
+ * during its development, never released; docs/ calls it 1.0, build 100. Old
+ * ids:
  * 90 PS, 91 all inputs, 95 debug breadcrumbs, 96 USB audio (silence), 97 Vita
  * sound, 101 one audio request in flight, 105 = 101 + awake during sound
  * capture (102-104 withdrawn: video hangs), 106 no 1280x720, 107 speaker
@@ -62,9 +67,9 @@
  * (test only), 168 = 165 with PS read in uvc_thread, 169 = 168 + USB probe
  * (test only), 170 = 168 + display planes probe (test only), 171 the screen
  * lit when the video or sound starts (display-on request), 172 = 171 + USB
- * probe (test only), 173 = 171 + display planes probe (test only); 200 =
- * 2.0.0: versions (VERSION file, the app's, CAST_REQ_VERSION, cast protocol
- * 6); the build follows the version from here.
+ * probe (test only), 173 = 171 + display planes probe (test only), 200
+ * versions (VERSION file, the app's, CAST_REQ_VERSION, cast protocol 6): 1.0
+ * under its development name, 2.0.0-dev.
  */
 
 #ifndef VITASYNC_VERSION

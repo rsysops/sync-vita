@@ -957,7 +957,7 @@ static void pc_hid_send_input_heartbeat(void)
 	hb[3] = (unsigned char)(pc_hid_recv_ok & 0xFF);
 	hb[4] = (unsigned char)((pc_hid_recv_ok >> 8) & 0xFF);
 	/* hb[59] low nibble and hb[61] bits 3-7: the quit-the-game state up
-	 * to build 126, then 0; the sound route since build 200 (set below).
+	 * to build 126, then 0; the sound route since 1.0 (set below).
 	 * hb[5], hb[6], hb[58]: the same up to build 126, the file thread's
 	 * state since build 135 (set below). */
 	hb[7] = (unsigned char)(pc_buttons & 0xFF);
@@ -2012,7 +2012,7 @@ static int frame_convert_to_nv12(struct uvc_frame *frame,
  * cleared transparent target). To stay cheap while nothing shows, one row
  * per band of 8 is sampled, one band in OVERLAY_ROUND each frame (so a new
  * overlay shows within 6 frames), the sampled row moving through the band
- * from one round to the next (always the middle row up to 2.0.0: bands
+ * from one round to the next (always the middle row before 1.0: bands
  * with content off that row were missed, strips of the keyboard missing).
  * Only bands with content and their neighbours are blended.
  *
@@ -2024,7 +2024,7 @@ static int frame_convert_to_nv12(struct uvc_frame *frame,
  * the system keyboard up, 28 with the volume bar, 49 in a game without
  * overlay (52 on LiveArea).
  *
- * After 2.0.0 the overlay is kept converted, at the frame's size, in the
+ * Since then the overlay is kept converted, at the frame's size, in the
  * overlay cache (below; cached CDRAM, the kernel's memory having no room):
  * premultiplied luma, 255 - alpha, premultiplied chroma, and per row the
  * first and last group of 4 pixels with content. Before the send,

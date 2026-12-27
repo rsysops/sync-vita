@@ -460,7 +460,7 @@ def case_choose(t):
 
     def an(i, **kw):
         return {"vita_id": ids[i], "protocol": 1, "paired": i < 2, "pairing_open": True,
-                "busy": False, "app": "2.0.0"} | kw
+                "busy": False, "app": "1.0"} | kw
 
     def choose(found, **kw):
         return v.net_choose_vita(store, find=lambda s, ip: found, **kw)
@@ -522,7 +522,7 @@ def case_stats(t):
     assert USB_STATS <= set(st), USB_STATS - set(st)
     assert st["online"] and st["app"] and st["link"] == "wifi" and st["vita"] == LOCAL
     assert set(st["app_stats"]) == set(v.APP_STATS)
-    assert c.version() == {"plugin": "2.1.0-dev", "build": 321, "app": "2.1.0-dev+test"}
+    assert c.version() == {"plugin": "1.1-dev", "build": 101, "app": "1.1-dev+test"}
     f.deaf = True
     assert wait_for(lambda: not c.stats()["online"], 2), "still online without REPORTs"
 

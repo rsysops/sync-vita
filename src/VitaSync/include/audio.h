@@ -35,7 +35,7 @@ void audio_heartbeat(unsigned char *state, unsigned char *packets_div4,
 		     unsigned char *errors, unsigned char *xruns,
 		     unsigned char *last_error_low);
 
-/* What the last capture found of the Vita's sound route (build 200+). */
+/* What the last capture found of the Vita's sound route. */
 #define AUDIO_ROUTE_NONE	0	/* no capture since boot */
 #define AUDIO_ROUTE_FREE	1	/* both mixers local: taken */
 #define AUDIO_ROUTE_UNCHECKED	2	/* SceAudio unknown: taken unchecked */

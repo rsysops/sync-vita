@@ -34,7 +34,7 @@
  * KEYMAP and the KEYBOARD target concern only the app and vitactl.py: the
  * plugin passes every message through whatever its type, so they kept
  * protocol 5 (an older app ignores both, and PC_DELAY). So did the GYRO source and the
- * GYRO_PAUSE and GYRO_HOLD targets (app 2.0.0-dev): an older app drops
+ * GYRO_PAUSE and GYRO_HOLD targets: an older app drops
  * the map entries past its own count, and ignores kinds it doesn't know.
  * seq counts every message the PC sends; a gap means some were dropped.
  * pts_us: the PC's monotonic clock when the message was made.
@@ -49,7 +49,7 @@
  * VSC_PROTOCOL is what vsc_open() returns to the app. An app goes live
  * only when vsc_open() returns the number it was built with, so
  * VSC_PROTOCOL changes only when the app's side changes: protocol 6 is
- * PC-side only, and a 01.03 app still runs on a plugin that speaks it.
+ * PC-side only, and an app of protocol 5 still runs on a plugin that speaks it.
  */
 
 #include <stdint.h>
@@ -74,9 +74,9 @@ enum cast_msg_type {
 	CAST_MSG_AUDIO	= 2,
 	CAST_MSG_STOP	= 3,
 	CAST_MSG_INPUT_MAP = 4,	/* struct cast_input_map (protocol 4) */
-	CAST_MSG_KEYMAP	= 5,	/* struct cast_keymap (app 01.01) */
-	CAST_MSG_PROFILES = 6,	/* struct cast_profiles (app 2.0.0-dev) */
-	CAST_MSG_PC_DELAY = 7,	/* struct cast_pc_delay (app 2.0.0-dev) */
+	CAST_MSG_KEYMAP	= 5,	/* struct cast_keymap */
+	CAST_MSG_PROFILES = 6,	/* struct cast_profiles */
+	CAST_MSG_PC_DELAY = 7,	/* struct cast_pc_delay */
 };
 
 #define CAST_F_KEYFRAME		0x01
@@ -127,8 +127,8 @@ struct vsc_app_stats {
 	uint32_t hidden;	/* pictures decoded but not shown (catching up) */
 	uint32_t errors;	/* decodes that failed */
 	uint32_t dropped;	/* access units skipped (gaps, waiting for a keyframe);
-				 * reported at once when skipping starts and stops (app
-				 * 2.0.0-dev): vitactl.py makes a keyframe when it grows */
+				 * reported at once when skipping starts and stops:
+				 * vitactl.py makes a keyframe when it grows */
 	int32_t  last_error;
 	uint32_t decode_avg_us;	/* over the last report period */
 	uint32_t decode_max_us;	/* over the last report period */
@@ -142,7 +142,7 @@ struct vsc_app_stats {
 	uint32_t audio_overflows; /* AUDIO messages that didn't fit */
 } __attribute__((packed));
 
-/* The Vita's controls to the PC (plugin build 150+): the app fills these
+/* The Vita's controls to the PC: the app fills these
  * HID input reports and hands them over with vsc_input(); the plugin sends
  * each on the HID interface when it changes. Layouts follow the report
  * descriptor (usb_descriptors.h). */
@@ -164,7 +164,7 @@ struct vsc_app_stats {
 #define CAST_PAD_THUMBR		(1u << 14)	/* rear touch, lower right */
 /* Bit 15 is padding in the descriptor: hid-generic ignores it, hidraw
  * carries it. vitactl.py's virtual DualShock 4 reads it as the touchpad's
- * click (target TOUCHPAD_CLICK, CAST_T_PAD code 15; app 2.0.0-dev). */
+ * click (target TOUCHPAD_CLICK, CAST_T_PAD code 15). */
 #define CAST_PAD_TOUCHPAD	(1u << 15)
 #define CAST_HAT_NONE		8		/* 0 up, then clockwise to 7 */
 
@@ -284,7 +284,7 @@ struct cast_hid_touchpad {
 	struct cast_touchpad_finger finger[CAST_TOUCHPAD_FINGERS];	/* unused: zeroes */
 } __attribute__((packed));
 
-/* vsc_input's return value (plugin build 168+; it kept protocol 5: an
+/* vsc_input's return value (it kept protocol 5: an
  * older app ignores it, and an older plugin returns 0). The PS button
  * goes to the PC through the plugin, since an app can't read it. */
 #define VSC_IN_PS		0x1	/* the PS button is down */
@@ -302,12 +302,12 @@ enum cast_src {
 	CAST_SRC_LONGPRESS,	/* a finger held still on the front panel */
 	CAST_SRC_LSTICK, CAST_SRC_RSTICK,	/* ON, NONE, POINTER or SCROLL */
 	CAST_SRC_TOUCH,				/* ON or NONE */
-	CAST_SRC_PS,		/* plugin build 168+, app 01.02+ */
-	CAST_SRC_GYRO,		/* turning the Vita (app 2.0.0-dev): NONE; POINTER,
+	CAST_SRC_PS,
+	CAST_SRC_GYRO,		/* turning the Vita: NONE; POINTER,
 				 * code and mods the speed across and up and down;
 				 * or ON, the motion itself (vsc_motion, protocol 8),
 				 * for a virtual DualShock 4 on the PC */
-	CAST_SRC_TOUCHPAD,	/* the DS4's touchpad (app 2.0.0-dev, protocol 10;
+	CAST_SRC_TOUCHPAD,	/* the DS4's touchpad (protocol 10;
 				 * only with GYRO ON): NONE, or ON with code
 				 * CAST_TOUCHPAD_FRONT or CAST_TOUCHPAD_REAR. That
 				 * panel then does nothing else: FRONT, no PC
@@ -340,7 +340,7 @@ enum cast_target_kind {
 #define CAST_TOUCHPAD_FRONT	0
 #define CAST_TOUCHPAD_REAR	1
 
-/* CAST_T_KEYBOARD's code (app 2.0.0-dev): a multi-line keyboard, whose ↵
+/* CAST_T_KEYBOARD's code: a multi-line keyboard, whose ↵
  * is a new line. An older app ignores the code and opens one line. */
 #define CAST_KEYBOARD_LINES	1
 
@@ -416,8 +416,8 @@ struct cast_profiles {
 	char     name[][CAST_PROFILE_NAME];	/* ASCII, NUL-terminated */
 } __attribute__((packed));
 
-/* The plugin's state, for the app's idle screen (vsc_status, plugin
- * 2.0.0-dev): only the app sees it, so both protocol numbers stayed. With
+/* The plugin's state, for the app's idle screen (vsc_status):
+ * only the app sees it, so both protocol numbers stayed. With
  * an older plugin the call fails. */
 #define VSC_ST_USB		0x1	/* the Vita's USB is the plugin's */
 #define VSC_ST_PC		0x2	/* a PC is connected to it */
@@ -456,10 +456,10 @@ struct cast_stats {
 } __attribute__((packed));
 
 /* CAST_REQ_VERSION's answer (protocol 6). Versions are the release's
- * (the VERSION file), NUL-terminated: "2.0.0", or "2.0.0-dev" for a build
+ * (the VERSION file), NUL-terminated: "1.0", or "1.0-dev" for a build
  * that isn't a release. app is the last app to open the stream since the
  * Vita started (it stays after the app quits): empty if none did,
- * VSC_APP_OLDER if it was older than 2.0.0 (it passes no version). */
+ * VSC_APP_OLDER if it was older than 1.0 (it passes no version). */
 struct cast_version {
 	uint16_t plugin_build;		/* the heartbeat's build number */
 	uint16_t reserved;
@@ -468,7 +468,7 @@ struct cast_version {
 } __attribute__((packed));
 
 /* vsc_open()'s arguments: an app that passes its version sets magic to
- * VSC_OPEN_MAGIC (plugin build 200+; an older plugin ignores both, and an
+ * VSC_OPEN_MAGIC (a plugin older than 1.0 ignores both, and an
  * older app leaves whatever is in the registers, which the plugin reads
  * only after the magic matches). */
 #define VSC_OPEN_MAGIC		0x56435356u	/* "VSCV" */

@@ -26,7 +26,7 @@
  * setter (the system's routing: Bluetooth, HDMI) sees the system take the
  * route during a capture: the capture then stops at once and leaves the
  * route alone (a Bluetooth headset puts both mixers in readback: seen
- * 2026-12-10). Before build 200 a capture took the route anyway, and its
+ * 2026-12-10). Before 1.0 a capture took the route anyway, and its
  * stop broke the headset's sound until a reboot. Where the mode bytes are
  * (sceaudio.c) and the hook come from vitastream (src/audio_route.c).
  *

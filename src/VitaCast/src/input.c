@@ -124,7 +124,7 @@ void input_paint_zones(uint32_t *fb, int pitch)
 /* ---- The PS button ---- */
 
 /* The app can't read PS (in user mode its bit means "intercepted"): the
- * plugin reports it in vsc_input's return value (build 168+). While a
+ * plugin reports it in vsc_input's return value. While a
  * stream plays, the shell is kept from taking it (no LiveArea, no quick
  * menu), so it only reaches the PC. START + SELECT opens the app's own
  * menu (menu.h), and the lock goes when the stream stops. The shell drops

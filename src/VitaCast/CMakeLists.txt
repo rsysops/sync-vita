@@ -14,14 +14,14 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 set(VITA_APP_NAME "VitaSync Cast")
 set(VITA_TITLEID  "VSCT00001")
 # The release version (VERSION file at the top of the repository, through
-# build-cast.sh: version.sh), e.g. 2.0.0 or 2.0.0-dev. The app shows it
+# build-cast.sh: version.sh), e.g. 1.0 or 1.0-dev. The app shows it
 # (log's first line, idle screen) and passes it to the plugin; param.sfo's
-# APP_VER takes MAJOR.MINOR as NN.NN (2.0.0 -> 02.00).
+# APP_VER takes MAJOR.MINOR as NN.NN (1.0 -> 01.00).
 if(NOT VSC_VERSION)
   message(FATAL_ERROR "VSC_VERSION not set: build with ./build-cast.sh")
 endif()
-if(NOT VSC_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.[0-9]+")
-  message(FATAL_ERROR "VSC_VERSION '${VSC_VERSION}' is not MAJOR.MINOR.PATCH")
+if(NOT VSC_VERSION MATCHES "^([0-9]+)\\.([0-9]+)(-dev)?$")
+  message(FATAL_ERROR "VSC_VERSION '${VSC_VERSION}' is not MAJOR.MINOR or MAJOR.MINOR-dev")
 endif()
 math(EXPR VSC_MAJOR "${CMAKE_MATCH_1}")
 math(EXPR VSC_MINOR "${CMAKE_MATCH_2}")

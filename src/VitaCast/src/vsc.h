@@ -21,7 +21,7 @@ static inline int vsc_present(const void *stub)
 }
 
 /* magic = VSC_OPEN_MAGIC, version = APP_VERSION: the PC reads it through
- * the plugin (build 200+; an older plugin ignores both). Returns
+ * the plugin (one older than 1.0 ignores both). Returns
  * VSC_PROTOCOL when the plugin can stream to this app. */
 int vsc_open(uint32_t magic, const char *version);
 int vsc_next(struct vsc_info *info, void *buf, unsigned int max,
@@ -34,7 +34,7 @@ int vsc_select(unsigned int choice);			/* protocol 9: the menu */
 int vsc_touchpad(const struct cast_hid_touchpad *t);	/* protocol 10 */
 
 /* The plugin's state: needs no vsc_open. Returns 0, or < 0. Plugins from
- * before 2.0.0 don't have it. */
+ * before 1.0 don't have it. */
 int vsc_status(struct vsc_status *out);
 
 #endif

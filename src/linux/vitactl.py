@@ -9,10 +9,10 @@ send it buttons, sticks and touches over USB.
              start --size WxH          video size: 960x544 (default), 896x504,
                                        864x488, 480x272 (all ~60 frames/s);
                                        shots are always 960x544
-             start --audio             also the Vita's sound (plugin build 101+),
-                                       kept with the video for `record`; the Vita
-                                       keeps playing it (build 107+; before, or on
-                                       an unknown firmware, silent until `watch stop`)
+             start --audio             also the Vita's sound, kept with the
+                                       video for `record`; the Vita keeps playing
+                                       it (on an unknown firmware, it's silent
+                                       until `watch stop`)
   vitactl.py press BTN... [ms]         tap buttons (default 150 ms)
   vitactl.py hold BTN... ms            hold buttons
   vitactl.py stick L|R x y ms          move a stick (0-255, 128 = centre)
@@ -37,9 +37,7 @@ send it buttons, sticks and touches over USB.
                                        app's versions, and whether they match
 
 Cast the PC's screen and sound to the Vita, the Vita's controls back as a
-gamepad, touchscreen, mouse and keyboard (plugin build 153+; 156+ for the
-mouse and keyboard, 159+ for the sticks as a mouse; VitaSync Cast app
-running):
+gamepad, touchscreen, mouse and keyboard (VitaSync Cast app running):
   vitactl.py cast start [SOURCE] [--usb | --wifi | --vita IP] [--fps N]
                        [--bitrate 8M] [--encoder x264|vaapi]
                        [--qp N] [--no-sound] [--no-default-sink | --also-local]
@@ -103,46 +101,41 @@ running):
   The map file is ~/.config/vitasync/cast-map.conf: [default], then profiles
   that change some of its lines, as in cast-map.example.conf. On the Vita,
   START + SELECT held for 1 s during a cast opens a menu that changes the
-  profile too (plugin and app 2.0.0 of protocol 9); with its "Remember"
-  on, `cast start` without --map takes the last profile used. A line is
-  CONTROL = TARGET. Controls: CROSS CIRCLE TRIANGLE SQUARE L R SELECT START
-  UP DOWN LEFT RIGHT REAR_UL REAR_UR REAR_LL REAR_LR LONGPRESS (a finger held
-  still on the screen), LSTICK RSTICK (on, none, MOUSE: moves the pointer,
-  SCROLL: the wheel, up/down and left/right, smooth with plugin and app
-  2.0.0 of protocol 7; plugin build 159+), TOUCH (on or none), PS (plugin
-  build 168+: during a cast the Vita's shell doesn't get it), GYRO (turning
-  the Vita, app 2.0.0: none; MOUSE, which moves the pointer; or PAD, a
-  virtual DualShock 4 on the PC, with the gamepad's buttons and sticks and
-  the motion, for games that read a controller's gyro: plugin 2.0.0 of
-  protocol 8, and the udev rule's /dev/uhid line), FRONT_UL FRONT_UR
-  FRONT_LL FRONT_LR (corners of the front screen, as buttons; none, the
-  default, leaves them to the touchscreen; app 2.0.0). Targets: none;
+  profile too; with its "Remember" on, `cast start` without --map takes the
+  last profile used. A line is CONTROL = TARGET. Controls: CROSS CIRCLE
+  TRIANGLE SQUARE L R SELECT START UP DOWN LEFT RIGHT REAR_UL REAR_UR REAR_LL
+  REAR_LR LONGPRESS (a finger held still on the screen), LSTICK RSTICK (on,
+  none, MOUSE: moves the pointer, SCROLL: the wheel, up/down and left/right),
+  TOUCH (on or none), PS (during a cast the Vita's shell doesn't get it), GYRO
+  (turning the Vita: none; MOUSE, which moves the pointer; or PAD, a virtual
+  DualShock 4 on the PC, with the gamepad's buttons and sticks and the motion,
+  for games that read a controller's gyro: needs the udev rule's /dev/uhid
+  line), FRONT_UL FRONT_UR FRONT_LL FRONT_LR (corners of the front screen, as
+  buttons; none, the default, leaves them to the touchscreen). Targets: none;
   gamepad SOUTH EAST NORTH WEST TL TR TL2 TR2 SELECT START MODE THUMBL THUMBR
   HAT_UP HAT_DOWN HAT_LEFT HAT_RIGHT; MOUSE_LEFT MOUSE_RIGHT MOUSE_MIDDLE;
-  Linux key names, KEY_ESC or KEY_LEFTALT+KEY_TAB (US key positions: on
-  AZERTY, KEY_Q types "a"); KEYBOARD (not for the sticks or TOUCH) opens
-  the Vita's own keyboard, whose text is typed on the PC with OK;
-  KEYBOARD_LINES the same over several lines: its ↵ is a new line, ○ types
-  it all (app 2.0.0+; an older app opens one line); GYRO_PAUSE (the gyro
-  stops while it is held) and GYRO_HOLD (the gyro works only while it is
-  held), for a button, a corner or PS. Plus LONGPRESS_MS (0: no long
-  press, the finger touches at once), MOVE_THRESHOLD (front panel units,
-  1920 across), STICK_SPEED (1-100, default 20: 1000 pixels/s, 15 wheel
-  notches/s at full tilt), GYRO_SPEED_X and GYRO_SPEED_Y (1-100, default
-  20: pixels per degree turned, across and up and down), FRONT_SIZE (the
-  front corners' size, 10-50 % of the screen, default 25). Mouse buttons click
-  where the pointer is; the long press, where the finger is.
+  Linux key names, KEY_ESC or KEY_LEFTALT+KEY_TAB (US key positions: on AZERTY,
+  KEY_Q types "a"); KEYBOARD (not for the sticks or TOUCH) opens the Vita's own
+  keyboard, whose text is typed on the PC with OK; KEYBOARD_LINES the same over
+  several lines: its ↵ is a new line, ○ types it all; GYRO_PAUSE (the gyro
+  stops while it is held) and GYRO_HOLD (the gyro works only while it is held),
+  for a button, a corner or PS. Plus LONGPRESS_MS (0: no long press, the finger
+  touches at once), MOVE_THRESHOLD (front panel units, 1920 across),
+  STICK_SPEED (1-100, default 20: 1000 pixels/s, 15 wheel notches/s at full
+  tilt), GYRO_SPEED_X and GYRO_SPEED_Y (1-100, default 20: pixels per degree
+  turned, across and up and down), FRONT_SIZE (the front corners' size, 10-50 %
+  of the screen, default 25). Mouse buttons click where the pointer is; the
+  long press, where the finger is.
 
-  Casting over Wi-Fi (app 2.0.0): the PC and the Vita pair once; then
-  every datagram of a cast is signed with a key only they have, so nobody
-  else on the network can cast to the Vita or type on this PC through it.
-  Nothing is encrypted (the Wi-Fi is). The keys are in
-  ~/.config/vitasync/paired.json. The Vita listens on UDP port 20000; a
-  firewall on this PC may block the search's answers, not the cast: then
-  --vita IP. The Vita's controls arrive as the same "SONY PSVita" devices
-  as over USB, made through /dev/uhid (the udev rule).
+  Casting over Wi-Fi: the PC and the Vita pair once; then every datagram of a
+  cast is signed with a key only they have, so nobody else on the network can
+  cast to the Vita or type on this PC through it. Nothing is encrypted (the
+  Wi-Fi is). The keys are in ~/.config/vitasync/paired.json. The Vita listens
+  on UDP port 20000; a firewall on this PC may block the search's answers, not
+  the cast: then --vita IP. The Vita's controls arrive as the same "SONY
+  PSVita" devices as over USB, made through /dev/uhid (the udev rule).
 
-Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
+Files on the Vita, over the same USB cable (no VitaShell):
   vitactl.py ls [PATH]                 list a folder (default ux0:)
   vitactl.py stat PATH                 size, date and mode (0606: apps may read/write)
   vitactl.py pull [-r] REMOTE [LOCAL]  copy to the PC (-r: a folder)
@@ -160,10 +153,10 @@ Files on the Vita, over the same USB cable (plugin build 119+, no VitaShell):
   last 64 KiB match). --no-resume starts over.
 
 Buttons: SELECT START UP RIGHT DOWN LEFT L R TRIANGLE CIRCLE CROSS SQUARE,
-PS VOLUP VOLDOWN (plugin build 90+/91+), L3 R3 (PS TV and controllers only).
+PS VOLUP VOLDOWN, L3 R3 (PS TV and controllers only).
 
 Touch positions are screenshot pixels (960x544). T is optional:
-  --rear      the rear touchpad, at the point behind that screen pixel (build 91+)
+  --rear      the rear touchpad, at the point behind that screen pixel
   --force N   pressure 1-128 (default 128)
 
 Input works with or without `watch`; `shot` and `record` need it. While it
@@ -228,7 +221,7 @@ RESEND_S = 0.1            # the plugin drops input after 1 s without reports
 # transfer opened, cable pulled, reboot).
 USB_GONE_ERRNOS = (errno.ENODEV, errno.EPROTO, errno.ESHUTDOWN)
 SCREEN_W, SCREEN_H = 960, 544
-AUDIO_DEVICE = "hw:CARD=PSVita,DEV=0"   # the plugin's USB sound card (build 101+)
+AUDIO_DEVICE = "hw:CARD=PSVita,DEV=0"   # the plugin's USB sound card
 # How much later the sound reaches the PC than the picture of the same moment
 # (its time in the Vita's buffers, minus the video's own delay); `record`
 # shifts the sound back by this much. Measured on 2026-11-23 with build 106 at
@@ -459,7 +452,8 @@ def start_ffmpeg(size, audio, stop=()):
     if not video:
         raise VitaError("Vita video not found (no /dev/video* named PSVita). Is the plugin running?")
     if audio and not audio_card_present():
-        raise VitaError("no PSVita sound card (arecord -l); the plugin needs build 101 or later")
+        raise VitaError("no PSVita sound card (arecord -l): is the plugin from the same "
+                        "release as vitactl.py?")
     latest = state_file("latest.png")
     log_path = state_file("ffmpeg.log")
     ring = ring_dir()
@@ -607,7 +601,8 @@ def watch_start(size="960x544", audio=False):
     if not find_video():
         raise VitaError("Vita video not found (no /dev/video* named PSVita). Is the plugin running?")
     if audio and not audio_card_present():
-        raise VitaError("no PSVita sound card (arecord -l); the plugin needs build 101 or later")
+        raise VitaError("no PSVita sound card (arecord -l): is the plugin from the same "
+                        "release as vitactl.py?")
     remove_state("watch.state", "watch.log", "ffmpeg.pid")
     with open(state_file("size"), "w") as f:
         f.write(size)
@@ -806,7 +801,7 @@ def run_quiet(cmd, what):
 
 
 def warn_audio_route():
-    """A note when the plugin isn't capturing the Vita's sound (build 200+)."""
+    """A note when the plugin isn't capturing the Vita's sound."""
     hid = find_hidraw()
     try:
         hb = read_heartbeat(hid, timeout=1.0) if hid else None
@@ -1282,7 +1277,7 @@ def cmd_stick(args):
 
 def rear_bounds():
     """Rear touchpad active area (min X, max X, min Y, max Y) in panel units,
-    as the plugin reads it from the Vita (heartbeat bytes 38-45, build 91+).
+    as the plugin reads it from the Vita (heartbeat bytes 38-45).
     Cached in the state folder: it never changes."""
     cache = state_file("rear_bounds")
     try:
@@ -1298,9 +1293,9 @@ def rear_bounds():
         # (build 92 debug log: X 0-1919, Y 108-889).
         return REAR_BOUNDS_FALLBACK
     b = tuple(int.from_bytes(hb[i:i + 2], "little", signed=True) for i in (38, 40, 42, 44))
-    if hb[63] < 91 or b[1] <= b[0] or b[3] <= b[2]:
+    if b[1] <= b[0] or b[3] <= b[2]:
         raise VitaError(f"the plugin (build {hb[63]}) doesn't report the rear touchpad; "
-                        "--rear needs build 91 or later")
+                        "--rear needs the plugin from the same release as vitactl.py")
     with open(cache, "w") as f:
         f.write(" ".join(str(v) for v in b))
     return b
@@ -1426,9 +1421,9 @@ def read_heartbeat(dev, timeout=1.5):
 
 
 # The Vita's sound route (heartbeat byte 59 low nibble, byte 61 bits 2 and
-# 4-7; plugin build 200+, src/VitaSync/include/audio.h). The capture refuses
-# a route someone else holds: a Bluetooth headset reads the mix in readback
-# mode itself, HDMI uses mode 1.
+# 4-7; src/VitaSync/include/audio.h). The capture refuses a route someone else
+# holds: a Bluetooth headset reads the mix in readback mode itself, HDMI uses
+# mode 1.
 AUDIO_ROUTES = {0: "no capture since boot",
                 1: "checked and taken",
                 2: "taken unchecked (SceAudio not recognised)",
@@ -1451,7 +1446,7 @@ def button_names(mask):
     return " ".join(n for n, b in BUTTONS.items() if mask & b) or "none"
 
 
-# ---- versions (release 2.0.0+) ----
+# ---- versions ----
 #
 # One release version for vitactl.py, the plugin and the VitaSync Cast app:
 # the VERSION file at the top of the repository. Builds stamp it with "-dev"
@@ -1504,13 +1499,13 @@ def version_warnings(v):
     if v["note"]:
         return out
     if not v["plugin"]:
-        out.append(f"the plugin is older than 2.0.0 (vitactl.py is {mine}): "
+        out.append(f"the plugin is older than 1.0 (vitactl.py is {mine}): "
                    "install the plugin from the same release")
     elif not same_release(v["plugin"], mine):
         out.append(f"the plugin is {v['plugin']}, vitactl.py {mine}: "
                    "use the same release for both")
     if v["app"] == CAST_APP_OLDER:
-        out.append(f"the VitaSync Cast app is older than 2.0.0 (vitactl.py is {mine}): "
+        out.append(f"the VitaSync Cast app is older than 1.0 (vitactl.py is {mine}): "
                    "install the app from the same release")
     elif v["app"] and not same_release(v["app"], mine):
         out.append(f"the VitaSync Cast app is {v['app']}, vitactl.py {mine}: "
@@ -1523,8 +1518,8 @@ def print_versions(v, short=False):
         plugin = app = f"? ({v['note']})"
     else:
         plugin = f"{v['plugin']} (build {v['build']})" if v["plugin"] else \
-            "older than 2.0.0" + ("" if short else " (its build: vitactl.py status)")
-        app = ("older than 2.0.0" if v["app"] == CAST_APP_OLDER else v["app"]) or \
+            "older than 1.0" + ("" if short else " (its build: vitactl.py status)")
+        app = ("older than 1.0" if v["app"] == CAST_APP_OLDER else v["app"]) or \
             ("none since the Vita started" if v["plugin"] else "? (the plugin can't tell)")
     if short:
         print(f"versions: vitactl {v['vitactl']}, plugin {plugin}, Cast app {app}")
@@ -1550,8 +1545,7 @@ def cmd_status():
         print(f"heartbeat: none within 1.5 s{note}")
         return
     # Byte 29: bit 0 front finger, 1 PS, 2 VOL+, 3 VOL-, 4 rear finger,
-    # 5 stick emulation on (build 123+), 6 system overlay in the picture
-    # (build 126+).
+    # 5 stick emulation on, 6 system overlay in the picture.
     held = hb[7] | (hb[8] << 8)
     for bit, name in ((0x02, "PS"), (0x04, "VOLUP"), (0x08, "VOLDOWN")):
         if hb[29] & bit:
@@ -1561,74 +1555,59 @@ def cmd_status():
         build = versions["build"]     # past 255 (version.h): the version request has it
     print(f"plugin: build {build}, video stream {'on' if hb[21] else 'off'}, "
           f"input {'active' if hb[2] else 'idle'}, {hb[3] | (hb[4] << 8)} reports received")
-    if build < 91:
-        print(f"  (build {build} predates " +
-              ("PS, " if build < 90 else "") +
-              "VOLUP/VOLDOWN, two fingers, the rear touchpad and pressure)")
+    if not versions["plugin"] and not versions["note"]:
+        # Older than 1.0 (warned above): other bytes may mean something else.
+        return
     print(f"held by vitactl: {button_names(held)}; "
-          f"front touch {'down' if hb[29] & 0x01 else 'up'}" +
-          (f", rear touch {'down' if hb[29] & 0x10 else 'up'}" if build >= 91 else ""))
-    if build >= 91:
-        b = [int.from_bytes(hb[i:i + 2], "little", signed=True) for i in (38, 40, 42, 44)]
-        print(f"touch reads patched in the last 0.5 s: front {hb[30]}, rear {hb[31]}; "
-              f"rear touchpad X {b[0]}-{b[1]}, Y {b[2]}-{b[3]}")
-    # Before build 96, hb[9] held a debug probe, so SELECT, START and the
-    # D-pad (bits 0-7) weren't reported.
-    console = (hb[10] << 8) | (hb[11] << 16) | (hb[12] << 24)
-    if build >= 96:
-        console |= hb[9]
-    note = "" if build >= 96 else " (SELECT, START and D-pad not reported)"
-    emulation = f" (stick emulation {'on' if hb[29] & 0x20 else 'off'})" if build >= 123 else ""
+          f"front touch {'down' if hb[29] & 0x01 else 'up'}, "
+          f"rear touch {'down' if hb[29] & 0x10 else 'up'}")
+    b = [int.from_bytes(hb[i:i + 2], "little", signed=True) for i in (38, 40, 42, 44)]
+    print(f"touch reads patched in the last 0.5 s: front {hb[30]}, rear {hb[31]}; "
+          f"rear touchpad X {b[0]}-{b[1]}, Y {b[2]}-{b[3]}")
+    console = hb[9] | (hb[10] << 8) | (hb[11] << 16) | (hb[12] << 24)
     # The kernel buttons too (PS, VOL+, VOL-): the plugin's read sees a
     # real PS, locked or not, but not vitactl's emulated one (2026-12-09).
-    print(f"console sees: {button_names(console)}{note}; "
-          f"sticks L {hb[13]},{hb[14]} R {hb[15]},{hb[16]}{emulation}")
-    # Byte 47 bits 2-3 (later 2.0.0-dev builds; 0 before, or not up yet).
-    mem = (hb[47] >> 2) & 3 if build >= 200 else 0
+    print(f"console sees: {button_names(console)}; "
+          f"sticks L {hb[13]},{hb[14]} R {hb[15]},{hb[16]} "
+          f"(stick emulation {'on' if hb[29] & 0x20 else 'off'})")
+    # Byte 47 bits 2-3 (0: not up yet).
+    mem = (hb[47] >> 2) & 3
     if mem:
         print("frame buffer: " + {1: "in the kernel's RAM",
                                   2: "in video memory (the kernel's RAM was full)",
                                   3: "none, no memory left: no video (retried at each "
                                      "second of a capture)"}[mem])
-    if build >= 126 and hb[21]:
+    if hb[21]:
         print("system overlay (keyboard, volume, notifications): " +
               ("in the picture" if hb[29] & 0x40 else "none"))
-    if build >= 97:
-        st = hb[19]
-        words = [w for bit, w in ((0x01, "PC listening"), (0x02, "streaming"),
-                                  (0x08, "capturing the Vita's sound"),
-                                  (0x10, "route taken back once"),
-                                  (0x20, "monitor functions not found, silence"),
-                                  (0x40, "capture failed, silence"),
-                                  (0x80, "a stream had to start with old requests queued")
-                                  if build >= 99 else (0, ""))
-                 if st & bit]
-        if not st & 0x04:
-            words.insert(0, "NOT READY")
-        if build >= 98:
-            errors = f"{hb[62]} failed, last code ends in {hb[18]:02X}" if hb[62] \
-                else "no failures"
-        else:
-            errors = f"{hb[62] >> 4} failed completions, {hb[62] & 0x0F} failed sends"
-        print(f"audio: {', '.join(words) or 'idle'}; last 0.5 s: {hb[60] * 4} packets, "
-              f"{errors}, {hb[59] >> 4} underruns/overflows")
-        if build >= 200 and st & 0x40 and hb[61] & 0x08:
-            print("  (the capture failed: the route was reset 5 times within about 1 s "
-                  "of capture)")
-        if build >= 200:
-            # The hook is installed at the first capture: "not watched"
-            # before one is normal.
-            print(f"audio route (last capture): {audio_route(hb)[1]}; mixers now: "
-                  f"SrcMix1 {MIX_MODES[(hb[61] >> 4) & 3]}, "
-                  f"SrcMix0 {MIX_MODES[(hb[61] >> 6) & 3]}; "
-                  f"system routing {'watched' if hb[61] & 0x04 else 'not watched'}")
-        if build >= 107 and st & 0x08:
-            speaker = {0: "muted", 1: "playing the captured sound",
-                       2: "muted (firmware not recognised)",
-                       3: "muted (playing it failed)"}[hb[61] & 3]
-            print(f"Vita speaker: {speaker}")
-    if build >= 135:
-        print_files_state(hb[5], hb[6], hb[58])
+    st = hb[19]
+    words = [w for bit, w in ((0x01, "PC listening"), (0x02, "streaming"),
+                              (0x08, "capturing the Vita's sound"),
+                              (0x10, "route taken back once"),
+                              (0x20, "monitor functions not found, silence"),
+                              (0x40, "capture failed, silence"),
+                              (0x80, "a stream had to start with old requests queued"))
+             if st & bit]
+    if not st & 0x04:
+        words.insert(0, "NOT READY")
+    errors = f"{hb[62]} failed, last code ends in {hb[18]:02X}" if hb[62] else "no failures"
+    print(f"audio: {', '.join(words) or 'idle'}; last 0.5 s: {hb[60] * 4} packets, "
+          f"{errors}, {hb[59] >> 4} underruns/overflows")
+    if st & 0x40 and hb[61] & 0x08:
+        print("  (the capture failed: the route was reset 5 times within about 1 s "
+              "of capture)")
+    # The hook is installed at the first capture: "not watched" before one is
+    # normal.
+    print(f"audio route (last capture): {audio_route(hb)[1]}; mixers now: "
+          f"SrcMix1 {MIX_MODES[(hb[61] >> 4) & 3]}, "
+          f"SrcMix0 {MIX_MODES[(hb[61] >> 6) & 3]}; "
+          f"system routing {'watched' if hb[61] & 0x04 else 'not watched'}")
+    if st & 0x08:
+        speaker = {0: "muted", 1: "playing the captured sound",
+                   2: "muted (firmware not recognised)",
+                   3: "muted (playing it failed)"}[hb[61] & 3]
+        print(f"Vita speaker: {speaker}")
+    print_files_state(hb[5], hb[6], hb[58])
 
 
 FILES_WHERE = ("waits for the PC", "waits for a request", "waits for a response to go",
@@ -1638,7 +1617,7 @@ FILES_WHERE = ("waits for the PC", "waits for a request", "waits for a response 
 
 
 def print_files_state(st, cancels, timeouts):
-    """Heartbeat bytes 5, 6, 58 (build 135+): the plugin's file thread."""
+    """Heartbeat bytes 5, 6, 58: the plugin's file thread."""
     where = FILES_WHERE[st & 0x0F] if (st & 0x0F) < len(FILES_WHERE) else f"state {st & 0x0F}"
     queued = [w for bit, w in ((0x20, "receive"), (0x10, "send")) if st & bit]
     print(f"file thread: {where}, {'moving' if st & 0x80 else 'still'}"
@@ -1648,7 +1627,7 @@ def print_files_state(st, cancels, timeouts):
           f"{cancels >> 4} returned late")
 
 
-# ---- files over USB (plugin build 119+) ----
+# ---- files over USB ----
 #
 # The plugin's vendor interface 5 (one bulk IN, one bulk OUT endpoint; the
 # Vita numbers them itself, so they're read from sysfs), claimed through
@@ -1785,8 +1764,8 @@ class VitaUsb:
 class VitaFiles(VitaUsb):
     def __init__(self):
         super().__init__(FILES_IF, "file",
-                         "the plugin has no file transfer (build 119 or newer needed; "
-                         "vitactl.py status shows the build)", FILES_CHUNK)
+                         "the plugin has no file transfer: install the plugin "
+                         "from the same release as vitactl.py", FILES_CHUNK)
         if self.ep_in is None or self.ep_out is None:
             self.close()
             raise VitaError("the plugin's file interface has no bulk endpoints")
@@ -2293,7 +2272,7 @@ def run_file_command(cmd, args):
             cmd_mv(v, args[0], args[1], yes)
 
 
-# ---- cast (PC to Vita, plugin build 153+; mouse and keyboard 156+) ----
+# ---- cast (PC to Vita) ----
 #
 # The plugin's vendor interface 6 (one bulk OUT endpoint): each USB transfer
 # is one message for the VitaSync Cast app (src/VitaCast). Counters: vendor
@@ -2313,7 +2292,7 @@ def run_file_command(cmd, args):
 
 CAST_IF = 6
 CAST_REQ_STATS = 0x01
-CAST_REQ_VERSION = 0x02                 # protocol 6 (plugin 2.0.0, build 200)
+CAST_REQ_VERSION = 0x02                 # protocol 6
 CAST_STATS_SIZE = 96                    # 100 from protocol 9: the menu's choice
 CAST_VERSION = struct.Struct("<HH28s32s")   # plugin build, reserved, plugin, app
 CAST_APP_OLDER = "older"                # the last app passed no version
@@ -2382,8 +2361,8 @@ APP_STATS = ("decoded", "shown", "hidden", "errors", "dropped", "last_error",
 class VitaCast(VitaUsb):
     def __init__(self):
         super().__init__(CAST_IF, "cast",
-                         "the plugin has no cast interface (build 138 or newer needed; "
-                         "vitactl.py status shows the build)", CAST_MSG_MAX)
+                         "the plugin has no cast interface: install the plugin "
+                         "from the same release as vitactl.py", CAST_MSG_MAX)
         if self.ep_out is None:
             self.close()
             raise VitaError("the plugin's cast interface has no bulk OUT endpoint")
@@ -3217,7 +3196,7 @@ class VitaCastNet:
                  port=NET_PORT, first_report_s=NET_FIRST_REPORT_S):
         self.address, self.vita_id, self.key, self.pc_id = address, vita_id, key, pc_id
         self.pace_bps = pace_bps
-        self.protocol = CAST_PROTOCOL_TOUCHPAD  # the Wi-Fi app is 2.0.0: all of it
+        self.protocol = CAST_PROTOCOL_TOUCHPAD  # the Wi-Fi app is 1.0 or later: all of it
         self.control_names = {MSG_CONFIG: "config", MSG_INPUT_MAP: "input_map",
                               MSG_KEYMAP: "keymap", MSG_PROFILES: "profiles"}
         self.lock = threading.RLock()
@@ -4259,9 +4238,8 @@ CAST_TOUCH_PROP = "Coordinate Transformation Matrix"
 
 def cast_pointer_ids():
     """X input ids of the Vita's absolute pointers, both on the Vita's
-    screen: the touchscreen (plugin build 150+) and the absolute mouse
-    ("SONY PSVita Mouse" in builds 156-158, "SONY PSVita" from 162). Not the
-    relative mouse (162+, "SONY PSVita Mouse"): a matrix would scale its
+    screen: the touchscreen and the absolute mouse ("SONY PSVita"). Not the
+    relative mouse ("SONY PSVita Mouse"): a matrix would scale its
     movement."""
     try:
         out = subprocess.run(["xinput", "list", "--long"], capture_output=True, text=True,
@@ -4325,7 +4303,7 @@ def cast_touch_map_new(matrix, before, stop, wait_s=10.0):
 
 # ---- the gyro as a gamepad: a virtual DualShock 4 (GYRO = PAD) ----
 #
-# With GYRO = PAD in the map (app 2.0.0, plugin protocol 8), the app
+# With GYRO = PAD in the map (plugin protocol 8), the app
 # sends the Vita's motion, which the plugin passes on as vendor input
 # report 9 (struct cast_hid_motion: 1/16 degree a second, 1/8192 g). The
 # cast then makes a wired DualShock 4 (054c:05c4) through /dev/uhid, which
@@ -5045,7 +5023,7 @@ class Ds4Sync:
             print(self.note, flush=True)
         if want and (protocol or 0) < CAST_PROTOCOL_MOTION:
             self.error = (f"GYRO = PAD needs the plugin of cast protocol "
-                          f"{CAST_PROTOCOL_MOTION} (2.0.0; this one speaks {protocol})")
+                          f"{CAST_PROTOCOL_MOTION} (1.0; this one speaks {protocol})")
             print(self.error, flush=True)
             want = False
         if want and not self.ds4:
@@ -5832,7 +5810,7 @@ def print_cast_state():
                 print(f"        note: {d['touchpad_note']}")
 
 
-# ---- cast controls map (plugin build 156+, protocol 4) ----
+# ---- cast controls map (protocol 4) ----
 #
 # What each Vita control does on the PC during a cast: a gamepad button,
 # a D-pad direction, a key or key combination, a mouse button, or nothing.
@@ -5861,9 +5839,9 @@ MAP_DEFAULTS = {
     "UP": "HAT_UP", "DOWN": "HAT_DOWN", "LEFT": "HAT_LEFT", "RIGHT": "HAT_RIGHT",
     "REAR_UL": "TL2", "REAR_UR": "TR2", "REAR_LL": "THUMBL", "REAR_LR": "THUMBR",
     "LONGPRESS": "MOUSE_RIGHT", "LSTICK": "on", "RSTICK": "on", "TOUCH": "on",
-    "PS": "MODE",       # plugin build 168+, app 01.02+
-    "GYRO": "none",     # app 2.0.0
-    "TOUCHPAD": "none",  # app 2.0.0, protocol 10: only with GYRO = PAD
+    "PS": "MODE",
+    "GYRO": "none",
+    "TOUCHPAD": "none",  # protocol 10: only with GYRO = PAD
     "FRONT_UL": "none", "FRONT_UR": "none", "FRONT_LL": "none", "FRONT_LR": "none",
 }
 MAP_SOURCES = list(MAP_DEFAULTS)
@@ -5876,7 +5854,7 @@ GYRO_TARGETS = {"MOUSE": T_POINTER, "PAD": T_ON}
 MAP_TOUCHPAD = "TOUCHPAD"                       # none, FRONT or REAR
 TOUCHPAD_FRONT, TOUCHPAD_REAR = 0, 1            # its code (CAST_TOUCHPAD_*)
 TOUCHPAD_TARGETS = {"FRONT": TOUCHPAD_FRONT, "REAR": TOUCHPAD_REAR}
-# Corner zones of the front screen (app 2.0.0): as buttons; none leaves the
+# Corner zones of the front screen: as buttons; none leaves the
 # corner to the touchscreen. FRONT_SIZE, their size, goes in their entries.
 MAP_FRONT = ("FRONT_UL", "FRONT_UR", "FRONT_LL", "FRONT_LR")
 # Button targets that steer the gyro (any control but the sticks, TOUCH,
@@ -5904,7 +5882,7 @@ PAD_TARGETS = {"SOUTH": 0, "EAST": 1, "C": 2, "NORTH": 3, "WEST": 4, "Z": 5, "TL
                "TR": 7, "TL2": 8, "TR2": 9, "SELECT": 10, "START": 11, "MODE": 12,
                "THUMBL": 13, "THUMBR": 14,
                # Bit 15 is the generic gamepad's padding: only the virtual
-               # DS4 reads it (app 2.0.0; an older app ignores it).
+               # DS4 reads it.
                "TOUCHPAD_CLICK": 15}
 HAT_TARGETS = {"HAT_UP": 0, "HAT_RIGHT": 1, "HAT_DOWN": 2, "HAT_LEFT": 3}
 MOUSE_TARGETS = {"MOUSE_LEFT": 1, "MOUSE_RIGHT": 2, "MOUSE_MIDDLE": 4}
@@ -6078,8 +6056,8 @@ def map_build(sections, profile, path=None, label=None):
         except ValueError as e:
             raise VitaError(f"{where(num)}{key}: {e}")
         if key == MAP_GYRO and entry[0] == T_POINTER:
-            # code: pixels per degree across; mods: up and down (app
-            # 2.0.0 reads mods, 0 meaning the same as code).
+            # code: pixels per degree across; mods: up and down
+            # (0: the same as code).
             entry = (entry[0], numbers["GYRO_SPEED_X"], numbers["GYRO_SPEED_Y"])
         elif entry[0] in (T_POINTER, T_SCROLL):
             entry = (entry[0], numbers["STICK_SPEED"], 0)
@@ -6660,7 +6638,7 @@ def find_vita_js():
         except OSError:
             os.close(fd)
     raise VitaError("no SONY PSVita gamepad in /dev/input/js* (cast running, app in front, "
-                    "plugin build 153+?)")
+                    "plugin of the same release?)")
 
 
 def learn_wait_control(fd, buttons, axes):

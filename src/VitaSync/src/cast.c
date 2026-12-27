@@ -82,7 +82,7 @@ static volatile int app_open;
 static volatile SceInt64 app_last_call;	/* last vsc_next, system time */
 static struct vsc_app_stats app_stats;
 /* The version of the last app that opened the stream since boot (empty:
- * none; VSC_APP_OLDER: an app older than 2.0.0); kept after it quits. */
+ * none; VSC_APP_OLDER: an app older than 1.0); kept after it quits. */
 static char app_version[32];
 /* The last choice in the app's menu (vsc_select): its number (low byte, 0:
  * none) and the choice, in one word so the PC never reads half of it. */
@@ -768,12 +768,19 @@ void cast_get_stats(struct cast_stats *out)
 	}
 }
 
+/* The version, after a prefix that release.sh looks for in the plugin: a
+ * version as short as "1.0" can't be searched for alone, and the compiler
+ * may turn it into a constant in the code. */
+#define VERSION_PREFIX	"VitaSync plugin "
+static const char plugin_version[] __attribute__((used)) =
+	VERSION_PREFIX VITASYNC_VERSION;
+
 /* out: zeroed, size bytes. */
 static void copy_version(char *out, unsigned int size)
 {
 	/* A literal: its size counts the NUL. */
-	memcpy(out, VITASYNC_VERSION, sizeof(VITASYNC_VERSION) < size ?
-	       sizeof(VITASYNC_VERSION) : size - 1);
+	memcpy(out, plugin_version + sizeof(VERSION_PREFIX) - 1,
+	       sizeof(VITASYNC_VERSION) < size ? sizeof(VITASYNC_VERSION) : size - 1);
 }
 
 void cast_get_version(struct cast_version *out)

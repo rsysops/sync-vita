@@ -28,8 +28,8 @@ Otherwise, ask the user (AskUserQuestion, one question at a time):
      for the user and brings the results back.
 2. **How should files reach the Vita?**
    - **VitaSync file transfer (Recommended):** over the plugin's own cable,
-     no VitaShell, PS stays free, works while an app runs. Needs plugin
-     build 119+ and the udev rule. Don't offer it with Manual (it uses
+     no VitaShell, PS stays free, works while an app runs. Needs
+     VitaSync 1.0 or later and the udev rule. Don't offer it with Manual (it uses
      vitactl).
    - **VitaShell FTP:** VitaShell's FTP server, over Wi-Fi.
    - **VitaShell USB transfer:** VitaShell's USB mode mounts the card.
@@ -173,7 +173,7 @@ One check, for `$LINK` only:
 
 If it fails, say why and how to fix it, then wait for the user:
 
-- plugin: "no file transfer" means build 119+ is needed; "no permission"
+- plugin: "no file transfer" means the plugin is too old (1.0 or later needed); "no permission"
   means the udev rule (the message says how to install it); nothing on
   `lsusb | grep 054c:1337` means the plugin isn't running (reboot + henlo).
 - ftp / usb: see [vitashell.md](vitashell.md), "Opening the link".
@@ -310,10 +310,9 @@ If a copy fails, say which one and leave the rest alone.
   (`ux0:` `ur0:` `uma0:` `imc0:` `xmc0:` `grw0:`). File commands: `ls`,
   `stat`, `pull [-r]`, `push [-r]`, `mkdir`, `rm`, `rmdir`, `mv`. `-r` never
   replaces a file.
-- `$VITACTL status` shows the plugin build. It can press PS (build 90+).
-  Input works again about 1 s after `watch stop` (build 115+); with older
-  builds, send input before stopping the video.
-- From plugin build 107 the Vita keeps its sound while `--audio` runs; if
+- `$VITACTL status` shows the plugin's version and build. It can press PS.
+  Input works again about 1 s after `watch stop`.
+- The Vita keeps its sound while `--audio` runs; if
   `status` says muted, tell the user, and `watch stop` gives the sound back.
 
 ## Finding the Vita's IP address

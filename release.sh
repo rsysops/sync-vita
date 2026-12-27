@@ -30,12 +30,14 @@ RELEASE=1 ./build-vita.sh
 RELEASE=1 ./build-cast.sh
 
 # Every part must carry the release's version.
-grep -qaF "$VERSION" src/VitaSync/VitaSync.elf || die "the plugin doesn't carry $VERSION"
-grep -qaF -- "$VERSION-dev" src/VitaSync/VitaSync.elf && die "the plugin is a -dev build"
-grep -qaF "VitaSync Cast $VERSION" src/VitaCast/build/VitaSyncCast.velf ||
-    die "the app doesn't carry $VERSION"
-grep -qaF "VitaSync Cast $VERSION-dev" src/VitaCast/build/VitaSyncCast.velf &&
-    die "the app is a -dev build"
+# Whole strings: "1.0" alone could match anything, and "-dev" or a test
+# flavour ("+timing") must not pass. No grep -q: under pipefail, strings
+# would fail once grep stops reading.
+carries() { strings -a "$1" | grep -xF -- "$2" >/dev/null; }
+carries src/VitaSync/VitaSync.elf "VitaSync plugin $VERSION" ||
+    die "the plugin isn't a $VERSION release build"
+carries src/VitaCast/build/VitaSyncCast.velf "VitaSync Cast $VERSION" ||
+    die "the app isn't a $VERSION release build"
 unzip -p src/VitaCast/build/VitaSyncCast.vpk sce_sys/param.sfo | grep -qaF "$APP_VER" ||
     die "the app's param.sfo lacks APP_VER $APP_VER"
 

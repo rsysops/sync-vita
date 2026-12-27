@@ -44,7 +44,8 @@ You need Docker, and the requirements listed in the
    the plugin of the same version. The fonts of its idle screen are in
    `src/VitaCast/src/font_data.c`, made with PIL by
    `python3 src/VitaCast/tools/make_font.py` (only to change a font or a
-   size). `./build-cast.sh TIMING=1` is a test build: every 10 s it logs
+   size). The app keeps no log; `./build-cast.sh LOG=1` is a test build that
+   does. `./build-cast.sh TIMING=1` is another: every 10 s it logs
    where each picture's time goes, from the USB message to the screen
    (`ux0:data/VitaSyncCast/log.txt`, test C27).
 
@@ -70,8 +71,9 @@ number** follows the version too: MAJOR×100 + MINOR, so 1.0 is build 100 and
 1.1 is build 101 (`./version.sh --build`), and MINOR stays under 100. `status`
 shows it. The numbers restarted at 1.0: the other build numbers in the code's
 comments are older ones, listed in `src/VitaSync/include/version.h`. The
-test-only flavours (`PROBE=1`, `PLANES=1`, `TIMING=1`, `BOOT=1`) keep the
-build and add `+probe`, `+planes`, `+timing` or `+boot` to the version.
+test-only flavours (`PROBE=1`, `PLANES=1`, `TIMING=1`, `BOOT=1`; the app's
+`LOG=1`) keep the build and add `+probe`, `+planes`, `+timing`, `+boot` or
+`+log` to the version.
 To start the next version's work, raise `VERSION` first: the builds in
 between are `-dev` builds of it.
 

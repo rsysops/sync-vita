@@ -340,11 +340,14 @@ void draw_screen(uint32_t *fb, int pitch, enum screen_kind kind, const char *det
 		text(fb, pitch, &font_small, CMD_X - 20, y + 30, C_TEXT,
 		     "On the PC, this shows both versions:");
 		text(fb, pitch, &font_mono, CMD_X, y + 60, C_CMD, "vitactl.py version");
-	} else if (kind == SCREEN_FAILED) {
+	}
+#ifdef APP_LOG
+	else if (kind == SCREEN_FAILED) {
 		text(fb, pitch, &font_small, CMD_X - 20, y, C_TEXT, "More in the app's log:");
 		text(fb, pitch, &font_mono, CMD_X, y + 30, C_CMD,
 		     "ux0:data/VitaSyncCast/log.txt");
 	}
+#endif
 
 	rule(fb, pitch, RULE_Y);
 	if (st)

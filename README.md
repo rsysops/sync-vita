@@ -380,7 +380,7 @@ connected, whether `watch` is capturing, and the Vita's Wi-Fi address. Then:
   short press, for the games that use them. While pictures come,
   the PS button goes to the PC only (`MODE` by default, Steam's guide
   button; Super in the `desktop` profile), not to LiveArea: quit the app
-  or stop the cast to have it back. The app keeps a log in `ux0:data/VitaSyncCast/log.txt`.
+  or stop the cast to have it back.
 - `status` shows how a cast goes: what the PC sent, the Vita's queue and
   drops, pictures decoded and shown, and the sound buffer.
 
@@ -598,6 +598,8 @@ Open problems are listed in [TODO.md](TODO.md).
   `./build-vita.sh PROBE=1` logs every USB call and the last control
   requests to `ur0:data/VitaSync_probe.txt` (added to at each start). All flavours write the same
   `src/VitaSync/VitaSync.skprx`.
+- `./build-cast.sh LOG=1` makes the VitaSync Cast app keep a log in
+  `ux0:data/VitaSyncCast/log.txt`; the normal app has none.
 - [src/VitaSync/README.md](src/VitaSync/README.md): what the plugin exposes over USB.
   The file transfer protocol is in `src/VitaSync/include/files.h`, the input
   report in `src/VitaSync/include/usb_descriptors.h`, the cast protocol in

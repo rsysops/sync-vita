@@ -25,7 +25,8 @@ refresh_probe.py [--mode keyframes|refresh|wave] [--cycle N] [--lose N]
                 just before the loss, which some parts of the clip change
   --read        no cast: reads a kept recording again (with the same --lose)
 
-VitaSync Cast has to be open on the Vita, the cable in, and no cast running.
+VitaSync Cast, built with `./build-cast.sh LOG=1` (its log is read), has to be
+open on the Vita, the cable in, and no cast running.
 Over Wi-Fi, keyframes and refresh are vitactl.py's own; over USB, where a cast
 has no refresh, the script marks the pictures itself, as it does for wave. It
 casts a moving picture it knows, records the Vita's screen meanwhile

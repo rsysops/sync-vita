@@ -184,7 +184,9 @@ pass keeps it.
   and F, LiveArea in front. For C, **VitaSync Cast** installed
   (`ux0:app/VSCT00001`), and opened when asked; its version must match the
   plugin's cast protocol (a yellow screen says which is too old, or that
-  the plugin isn't loaded, otherwise).
+  the plugin isn't loaded, otherwise). A test that reads the app's log
+  needs the app built by `./build-cast.sh LOG=1` (or `TIMING=1`): the
+  normal build, and the release's, keep none.
 - **The PC:** the udev rule installed (`src/linux/70-vitasync.rules`),
   ffmpeg, PulseAudio or PipeWire (`pactl`), and an X11 session with `xinput`, or a
   Wayland one on KDE.

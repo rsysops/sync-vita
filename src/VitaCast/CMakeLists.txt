@@ -15,7 +15,7 @@ set(VITA_APP_NAME "VitaSync Cast")
 set(VITA_TITLEID  "VSCT00001")
 # The release version (VERSION file at the top of the repository, through
 # build-cast.sh: version.sh), e.g. 1.0 or 1.0-dev. The app shows it
-# (log's first line, idle screen) and passes it to the plugin; param.sfo's
+# (idle screen) and passes it to the plugin; param.sfo's
 # APP_VER takes MAJOR.MINOR as NN.NN (1.0 -> 01.00).
 if(NOT VSC_VERSION)
   message(FATAL_ERROR "VSC_VERSION not set: build with ./build-cast.sh")
@@ -37,6 +37,14 @@ endif()
 set(VITA_VERSION  "${VSC_MAJOR}.${VSC_MINOR}")
 
 set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -O2 -std=gnu11")
+# Test only (build-cast.sh LOG=1): the app's log (src/log.h). The two test
+# builds below write to it too.
+if(LOG OR TIMING OR NETPROBE)
+  add_compile_definitions(APP_LOG)
+endif()
+if(LOG)
+  set(VSC_VERSION "${VSC_VERSION}+log")
+endif()
 # Test only (build-cast.sh TIMING=1): where each picture's time goes, in the
 # app's log (src/timing.h).
 if(TIMING)

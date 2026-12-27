@@ -14,7 +14,7 @@ Wi-Fi, x264 makes none after the first (its losses: refresh_probe.py).
 
 Casts the test pattern to the paired Vita that answers, with VitaSync Cast
 open on it and no cast running. The stops are read from the app's log, over
-USB: the cable has to be in.
+USB: the cable has to be in, and the app built with `./build-cast.sh LOG=1`.
 """
 import contextlib
 import io

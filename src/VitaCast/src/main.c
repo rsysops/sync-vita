@@ -25,7 +25,7 @@
  * screen, typed on the PC, then cross on the Vita) and every datagram is
  * signed; the plugin is still needed (PS, the controls' syscalls).
  *
- * Events and counters go to LOG_FILE.
+ * In a test build (log.h), events and counters go to LOG_FILE.
  */
 #include <psp2/ctrl.h>
 #include <psp2/io/fcntl.h>
@@ -59,6 +59,7 @@
 #define QUIT_HOLD_US	(1000 * 1000)
 #define REPORT_US	(500 * 1000)
 
+#ifdef APP_LOG
 /* The log. log_line only queues the line in memory, under a lock held for
  * the copy; a thread of the lowest priority writes it to the memory card.
  * The card can keep a write waiting for 100 ms and more: written by the
@@ -213,6 +214,7 @@ void log_line(const char *fmt, ...)
 	if (log_thread >= 0)
 		sceKernelSignalSema(log_sema, 1);
 }
+#endif /* APP_LOG */
 
 static SceUInt64 held_since;
 
@@ -532,11 +534,13 @@ int main(void)
 	struct vsc_status st;
 	int ret, size, loaded;
 
+	sceIoMkdir(DATA_DIR, 0777);	/* paired.bin and overlay.bin too */
+#ifdef APP_LOG
 	log_lock = sceKernelCreateMutex("vsc_log", 0, 0, NULL);
-	sceIoMkdir(DATA_DIR, 0777);
 	log_fd = sceIoOpen(LOG_FILE, SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC, 0777);
 	if (log_lock >= 0)
 		log_start();
+#endif
 	log_line("VitaSync Cast " APP_VERSION " (video, sound, controls, keyboard and PS to the PC)");
 	ret = screen_init();
 	if (ret < 0)
@@ -599,8 +603,10 @@ int main(void)
 
 done:
 	log_line("quit");
+#ifdef APP_LOG
 	if (log_lock >= 0)
 		log_end();
+#endif
 	video_fini();
 	screen_fini();
 	if (file_uid >= 0)
